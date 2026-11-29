@@ -46,6 +46,13 @@ class SpeechPolicy(StrictModel):
     secret_symbol_pattern: str
     secret_minimum_characters: int = Field(gt=0)
     secret_mask: Nonempty
+    # Web text (``scrub_prose``): an address is kept whole, markdown emphasis around a word is
+    # not part of it, a long name is short parts joined by these, and a URL-encoded character
+    # joins the words of an encoded title.
+    web_address_pattern: str
+    web_emphasis: str
+    web_name_join_pattern: str
+    web_encoded_pattern: str
 
     @model_validator(mode="after")
     def regex_grammar(self) -> Self:
@@ -60,6 +67,9 @@ class SpeechPolicy(StrictModel):
             self.quote_pattern,
             self.secret_word_pattern,
             self.secret_symbol_pattern,
+            self.web_address_pattern,
+            self.web_name_join_pattern,
+            self.web_encoded_pattern,
         ]
         try:
             for pattern in patterns:

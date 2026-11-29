@@ -13,6 +13,7 @@ from anamnema.memory_rating import NoteRating, effective_trust, priority
 from anamnema.retrieval_config import RetrievalSettings
 from anamnema.setup_config import SetupError
 from anamnema.usefulness import entity_types, faded, usefulness_policy
+from anamnema.web_notes import web_header
 
 
 class Ranker(Protocol):
@@ -161,6 +162,7 @@ class Retriever:
                     "source_ids",
                 )
             }
+            header.update(web_header(note))
             header.update(priority=score, similarity=similarity[note["id"]])
             if faded(note, types.get(str(note["id"]), set()), self.usefulness):
                 header["faded"] = True  # the prompt hook leaves it out; a search still shows it

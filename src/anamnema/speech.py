@@ -72,6 +72,56 @@ def scrub(text: str, policy: SpeechPolicy) -> tuple[str, int]:
     return result, int(result != text)
 
 
+def _mixed(word: str) -> bool:
+    return bool(re.search(r"[a-z]", word) and re.search(r"[A-Z]", word) and re.search(r"\d", word))
+
+
+def secret_in_prose(word: str, policy: SpeechPolicy) -> bool:
+    """A password's shape, or a token's: one run of the minimum length between joins.
+
+    A model name is short readable parts joined by dashes (``Phi-4-mini-Instruct-2026``); an API
+    key keeps a long random run of its own. URL-encoding joins the words of an encoded title
+    (``Thermal%20TandemVu``), so each word is judged alone.
+    """
+    encoded = re.split(policy.web_encoded_pattern, word)
+    if len(encoded) > 1:
+        return any(secret_in_prose(part, policy) for part in encoded if part)
+    if re.search(policy.secret_symbol_pattern, word):
+        return _mixed(word)
+    parts = re.split(policy.web_name_join_pattern, word)
+    return any(len(p) >= policy.secret_minimum_characters and _mixed(p) for p in parts)
+
+
+def scrub_prose(text: str, policy: SpeechPolicy) -> tuple[str, int]:
+    """Web text masked by the same rule: addresses whole, markdown emphasis set aside.
+
+    Ported from the source project (``redact.scrub_prose``, 2026-11-29): a web result writes names in bold,
+    and ``*`` is one of the rule's symbols, so the plain rule masked model names.
+    """
+    cleaned = sanitize_model_input(text)
+    masked = 0
+
+    def mask(match: re.Match[str]) -> str:
+        nonlocal masked
+        word = match.group()
+        core = word.strip(policy.web_emphasis)
+        if not core or not secret_in_prose(core, policy):
+            return word
+        masked += 1
+        start = word.index(core)
+        return word[:start] + policy.secret_mask + word[start + len(core) :]
+
+    pieces: list[str] = []
+    last = 0
+    for address in re.finditer(policy.web_address_pattern, cleaned):
+        pieces.append(re.sub(policy.secret_word_pattern, mask, cleaned[last : address.start()]))
+        pieces.append(address.group())
+        last = address.end()
+    pieces.append(re.sub(policy.secret_word_pattern, mask, cleaned[last:]))
+    result = "".join(pieces)
+    return result, masked
+
+
 def model_row(row: Row, policy: SpeechPolicy) -> tuple[Row | None, int]:
     """Filter and sanitize a native reader's attributed row without changing source."""
     if row.speaker == "owner":

@@ -61,5 +61,9 @@
   "secret_word_pattern": "(?<![\\w/.=-])[A-Za-z0-9!@#$%^&*+_-]{8,}(?![\\w/.=(-])",
   "secret_symbol_pattern": "[!@#$%^&*+]",
   "secret_minimum_characters": 20,
-  "secret_mask": "[secret]"
+  "secret_mask": "[secret]",
+  "web_address_pattern": "https?://[^\\s\"'<>)\\]]+",
+  "web_emphasis": "*_",
+  "web_name_join_pattern": "[-_]",
+  "web_encoded_pattern": "%[0-9A-Fa-f]{2}"
 }

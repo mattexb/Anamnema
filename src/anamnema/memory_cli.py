@@ -95,6 +95,7 @@ from anamnema.speech_policy import speech_policy
 from anamnema.substrates.claude import ClaudeAdapter
 from anamnema.substrates.claude_speech import ClaudeSpeechReader
 from anamnema.turn_cli import add_turn_arguments, run_turn
+from anamnema.web_store import WebRepeatMerger, WebServices, WebStorer, web_store_policy
 from anamnema.window_store import WindowStore
 
 COMMANDS = (
@@ -102,6 +103,7 @@ COMMANDS = (
     "name-notes",
     "capture",
     "store",
+    "web-store",
     "search",
     "source",
     "check",
@@ -143,6 +145,7 @@ def add_memory_commands(commands: CommandParsers) -> None:
         "name-notes": "name owned notes from verified sources; dry-run by default",
         "capture": "capture marked self-notes without a notes-model call; dry-run by default",
         "store": "store already-extracted closed Claude stretches; dry-run by default",
+        "web-store": "store extracted web facts as web notes, judged against older web notes",
         "search": "search your source-linked notes by meaning, words and identifiers",
         "source": "open a note's exact original archive records",
         "check": "apply an accountable source-backed correction from JSON",
@@ -286,6 +289,12 @@ def add_memory_commands(commands: CommandParsers) -> None:
         if name == "serve-reranker":
             command.add_argument("--model-dir", type=Path, required=True)
             command.add_argument("--onnx-config", type=Path)
+        if name == "web-store":
+            command.add_argument("--merge-config", type=Path)
+            command.add_argument("--merge-model-file", type=Path)
+            command.add_argument("--extraction-config", type=Path)
+            command.add_argument("--facts-dir", type=Path, required=True)
+            command.add_argument("--limit", type=int, default=1, help="facts files to store")
         if name == "store":
             command.add_argument("--merge-config", type=Path)
             command.add_argument("--merge-model-file", type=Path)
@@ -411,6 +420,9 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
         if args.command == "store":
             graph.ensure_schema()
             return _store(args, original, graph, sources, encoder)
+        if args.command == "web-store":
+            graph.ensure_schema()
+            return _web_store(args, original, graph, encoder)
         if args.command == "image":
             images = (image_policy(args.images_config), speech_policy(args.speech_config))
             return run_image(args, graph, encoder, images)
@@ -642,6 +654,18 @@ def _store(
         parts = chunks(rows, bindings(rows, notes), notes)
         results.append(loader.window(window, parts, args.run))
     return {"mode": "apply", "windows": results}
+
+
+def _web_store(
+    args: argparse.Namespace, archive: MongoArchive, graph: GraphStore, encoder: CPUEncoder
+) -> dict[str, Any]:
+    """Store up to ``--limit`` facts files; the merge judge runs when the merge is enabled."""
+    merger = _merger(args, graph)
+    web = WebRepeatMerger(graph, merger.policy, merger.judge) if merger else None
+    storer = WebStorer(
+        WebServices(graph, archive, encoder, web), web_store_policy(), args.instance, args.facts_dir
+    )
+    return storer.run(args.limit)
 
 
 def _merger(args: argparse.Namespace, graph: GraphStore) -> RepeatMerger | None:

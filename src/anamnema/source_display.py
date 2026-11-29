@@ -29,6 +29,8 @@ class SourceDisplay:
         """Show bounded context or an explicit unavailable reason, never a guessed window."""
         if note.get("substrate") == MANUAL_SUBSTRATE:
             return manual_rows(cited)
+        if note.get("substrate") == WEB_SUBSTRATE:
+            return web_rows(cited)
         if not note.get("window"):
             if (
                 note.get("capture_mode") == "marked"
@@ -108,6 +110,37 @@ def manual_rows(cited: tuple[Record, ...]) -> dict[str, JsonValue]:
             "status": "partial",
             "source_only": True,
             "reason": "handwritten entry: its own original, no conversation window",
+        },
+    }
+
+
+WEB_SUBSTRATE = "web"
+
+
+def web_rows(cited: tuple[Record, ...]) -> dict[str, JsonValue]:
+    """A web fact as its own original: who the page or search says said it, how it was read,
+    the page's date, and the capture it came from (kept in the install's own folder)."""
+    rows: list[JsonValue] = [
+        {
+            "speaker": str(record.source.get("source") or "web"),
+            "at": str(record.source.get("at") or record.timestamp),
+            "text": str(record.source.get("text") or ""),
+            "basis": str(record.source.get("basis") or ""),
+            "page_date": str(record.source.get("date") or ""),
+            "tool": str(record.source.get("tool") or ""),
+            "capture": str(record.source.get("capture") or ""),
+            "fetch": str(record.source.get("fetch") or ""),
+            "cited": True,
+        }
+        for record in cited
+        if record.substrate == WEB_SUBSTRATE
+    ]
+    return {
+        "rows": rows,
+        "context": {
+            "status": "partial",
+            "source_only": True,
+            "reason": "web fact: its own original; the saved search is in the capture folder",
         },
     }
 

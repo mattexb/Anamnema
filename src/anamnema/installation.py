@@ -45,6 +45,8 @@ from anamnema.setup_config import SetupError
 from anamnema.snapshot_policy import producer_policy, worker_config
 from anamnema.turn_review import review_binding, turn_review_policy
 from anamnema.user_services import UserServiceInstaller
+from anamnema.web_capture import web_capture_binding, web_capture_policy
+from anamnema.web_extract import web_extract_policy
 from anamnema.window_hook import window_binding, window_hook_policy
 from anamnema.worker_unit import WorkerUnit, worker_unit_policy
 
@@ -313,6 +315,9 @@ class NativeInstaller:
             refresh,
             action_binding(r.executable, p.recall_deployment_file, action_hook_policy()),
             *result_bindings(r.executable, p.recall_deployment_file, result_hook_policy()),
+            web_capture_binding(
+                r.executable, p.state_root, web_capture_policy(), self._web_chain()
+            ),
             window_binding(r.executable, p.recall_deployment_file, window_hook_policy()),
             review_binding(
                 r.executable,
@@ -320,6 +325,37 @@ class NativeInstaller:
                 p.refresh_deployment_file,
                 turn_review_policy(),
             ),
+        )
+
+    def _web_chain(self) -> tuple[str, ...]:
+        """The arguments a web save passes to the detached extraction and store run.
+
+        The judge is the nightly briefings' judge; with none configured the capture says each
+        search waits for ``web-extract``. The store uses the installed notes model as its merge
+        model, as the batch store does.
+        """
+        briefings = self.nightly.briefings
+        if briefings is None:
+            return ()
+        p, r = self.profile, self.profile.runtime.runtime
+        facts = p.state_root / web_extract_policy()[0].facts_folder
+        store = (
+            *self._common(),
+            "--extraction-config",
+            str(p.runtime.extraction_file),
+            "--merge-model-file",
+            str(p.runtime.notes_identity_file),
+        )
+        return (
+            "--facts-dir",
+            str(facts),
+            "--judge-config",
+            str(briefings.judge_config),
+            "--instance",
+            p.instance,
+            "--chain-executable",
+            str(r.executable),
+            *(f"--store-arg={value}" for value in store),
         )
 
     def _timer_units(self) -> dict[str, str]:

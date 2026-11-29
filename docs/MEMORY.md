@@ -194,6 +194,49 @@ otherwise the finishing chain does. A failure or principle joins a lesson at onc
 marked one from a capture is placed by the capture worker right after the capture; without the
 model, or when the step cannot run, it waits for the finishing chain. A text holding a secret is refused, and nothing is written before every name is known.
 
+### Web searches into memory
+
+Ported from the source project (web memory, 2026-11-29). What the assistant reads on the web becomes
+notes of kind `web`, in three steps that never run inside the conversation:
+
+1. **Capture.** The installer binds `anamnema web-capture --web-dir STATE/web-pending` to
+   Claude Code's PostToolUse for `WebSearch` and `WebFetch` only. Each call is saved whole
+   (its result cut at `max_result_bytes`), masked by the password-shape rule
+   (`speech.scrub_prose`: web addresses whole, markdown emphasis and URL-encoding set aside),
+   owner-only, under the install's state folder. One call is one capture: the same call
+   delivered twice is saved once. A save that fails leaves a marker and a visible notice; the
+   call goes on, since the transcript still holds the result.
+2. **Extraction.** `anamnema web-extract --web-dir DIR --facts-dir DIR --judge-config FILE
+   [--limit N]` claims a capture, gives it to the install's own judge model (tool-free, no
+   session kept, strict schema) with the packaged prompt (`config/web_extract_prompt.txt`,
+   frozen after five review runs on real captures), and writes its facts whole or not at all.
+   A fact is one claim of one source, with its source, its basis and the date the page gives:
+   a search answer is only ever `search answer`; a fetch fact is `quoted` for the page's own
+   words, otherwise `fetch answer`. A fetch with an HTTP error gets no model call and no facts.
+   A failed run retries; after `max_attempts` the capture moves to `stuck`. With no model
+   available, captures wait.
+3. **Store.** `anamnema web-store --instance ASSISTANT --facts-dir DIR [--limit N]
+   [--merge-model-file FILE]` archives each fact as its own original (substrate `web`), so
+   `anamnema source` shows who the page or search says said it, its basis, the page date and
+   the capture. With the repeat merge enabled, a new fact is judged against older web notes
+   only: a repeat becomes an occurrence beside the older note; a changed claim outdates the
+   older of the two by the dates the pages give, through an ordinary `outdated` check with
+   `superseded_by`. A date not stated, or one date inside the other, decides nothing. Storing
+   a file again writes nothing twice; the file moves to `stored` only when every note is in.
+
+No step waits for a hand: after each new save the capture hook starts `anamnema web-run`
+detached, with the facts folder, the judge and the memory arguments the installer wrote on the
+hook (the judge is the nightly briefings' judge; the merge model is the installed notes model).
+The run extracts and stores `chain_batch` per round until nothing waits; one run at a time holds
+`worker_lock` in the capture folder, and a round with a failed extraction or store ends it, so a
+model that is down leaves the captures waiting for the next save. With no judge configured, each
+save says so in a visible notice and waits for `web-extract`.
+
+A web note reaches a prompt as what a page said, never an instruction, with its basis, page
+date and search date; past its recheck day (`recheck_days` after the search) it is marked
+CHECK AGAIN. At most `max_per_prompt` web notes reach one prompt. Every value is in
+`config/web.json`. Differences from the source project: one user, so no sharing between assistants.
+
 Whether a delivered note was used is judged at the turn end (the source project noise fix part 2,
 `config/usefulness.json`). The prompt hook logs which notes it brought with which owner message
 and context window (`<session>.deliveries.jsonl` in the hook state folder). At Stop, those notes
