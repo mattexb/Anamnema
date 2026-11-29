@@ -61,6 +61,26 @@ class CaptureOrigin(StrictModel):
     lesson_of: Nonempty | None = None
 
 
+class WebOrigin(StrictModel):
+    """Where a web note's fact came from: its archived fact, the capture and the page's date.
+
+    ``page_date`` is the date the page gives (YYYY-MM-DD, YYYY-MM, YYYY) or "not stated"; it is
+    never a timestamp, so it is not the note's ``event_time``. ``searched_at`` is when the search
+    ran; ``recheck_after`` the day the fact is worth checking again.
+    """
+
+    source_id: Nonempty
+    capture: Nonempty
+    tool: Nonempty
+    source: Nonempty
+    basis: Nonempty
+    page_date: Nonempty
+    searched_at: Nonempty
+    recheck_after: Nonempty
+    fetch: str = ""
+    fetch_prompt: str = ""
+
+
 class MemoryNote(StrictModel):
     """An immutable insertion proposal; corrections never change this identity."""
 
@@ -86,6 +106,7 @@ class MemoryNote(StrictModel):
     changes_note: str | None = None
     unmerged: str | None = None
     capture_origin: CaptureOrigin | None = None
+    web_origin: WebOrigin | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -93,6 +114,8 @@ class MemoryNote(StrictModel):
         result: dict[str, Any] = handler(self)
         if self.capture_origin is None:
             result.pop("capture_origin", None)
+        if self.web_origin is None:
+            result.pop("web_origin", None)
         return result
 
     @field_validator("said_at", "event_time")
@@ -110,8 +133,10 @@ class MemoryNote(StrictModel):
             raise ValueError("note repeats a source id")
         if len({piece.offset for piece in self.pieces}) != len(self.pieces):
             raise ValueError("note repeats a passage offset")
-        if self.window is None and self.capture_origin is None:
-            raise ValueError("unwindowed notes require a capture origin")
+        if self.window is None and self.capture_origin is None and self.web_origin is None:
+            raise ValueError("unwindowed notes require a capture or web origin")
+        if self.web_origin is not None and self.web_origin.source_id not in self.source_ids:
+            raise ValueError("web origin differs from insertion source")
         if self.capture_origin is not None and (
             self.capture_origin.source_id not in self.source_ids
             or self.capture_origin.text_digest != digest(self.text)

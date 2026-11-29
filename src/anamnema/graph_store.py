@@ -173,7 +173,13 @@ class GraphStore:
         label = self.settings.note_label
         if self._deleted(tx, note):
             return False
-        values = note.model_dump(mode="json", exclude={"pieces", "facets", "capture_origin"})
+        values = note.model_dump(
+            mode="json", exclude={"pieces", "facets", "capture_origin", "web_origin"}
+        )
+        if note.web_origin is not None:
+            # Flat properties, so a hook line, a recall filter and the outdating read them.
+            origin = note.web_origin.model_dump(mode="json", exclude={"source_id"})
+            values.update({f"web_{key}": value for key, value in origin.items()})
         if note.capture_origin is not None:
             values.update(
                 capture_mode="marked",

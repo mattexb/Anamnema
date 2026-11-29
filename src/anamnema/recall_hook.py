@@ -39,6 +39,7 @@ from anamnema.secret_service import SecretService
 from anamnema.service_config import ServiceSettings, load_service
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_config
 from anamnema.subject_reminder import subject_reminder
+from anamnema.web_notes import WEB_KIND, cap_web, web_line, web_notes_policy
 
 WORD = re.compile(r"\w+")
 # Text a prompt quotes rather than says (KinTools dialogue.py, 2026-10-26).
@@ -246,17 +247,22 @@ def note_lines(
     ids: list[str] = []
     used = len(policy.header.encode("utf-8"))
     spent = 0
-    for note in notes[: policy.max_notes]:
+    web = web_notes_policy()
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    for note in cap_web(notes, web.max_per_prompt)[: policy.max_notes]:
         text = " ".join(str(note.get("text", "")).split())
         if len(text) > policy.max_note_characters:
             text = text[: policy.max_note_characters - 1] + "…"
-        said = note.get("said_at") or "date unknown"
-        status = "" if note.get("status") in (None, "active") else f", {note['status']}"
-        # A note's pictures go right after its kind, so a cut line keeps them (KinTools
-        # ``with_pictures``); a found picture is a line of its own, with no date.
-        head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}"
-        dated = "" if note.get("kind") == PICTURE else f" ({said})"
-        line = f"{head}{dated} [{note.get('id')}]"
+        if note.get("kind") == WEB_KIND:
+            line = web_line(note, text, today, web)
+        else:
+            said = note.get("said_at") or "date unknown"
+            status = "" if note.get("status") in (None, "active") else f", {note['status']}"
+            # A note's pictures go right after its kind, so a cut line keeps them (KinTools
+            # ``with_pictures``); a found picture is a line of its own, with no date.
+            head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}"
+            dated = "" if note.get("kind") == PICTURE else f" ({said})"
+            line = f"{head}{dated} [{note.get('id')}]"
         size = len(line.encode("utf-8")) + 1
         if used + size > policy.max_context_bytes or spent + size > budget:
             break

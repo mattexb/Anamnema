@@ -30,6 +30,9 @@ from anamnema.setup_plan import inspect_host, plan
 from anamnema.setup_wizard import Questions, WizardCancelled, collect, review
 from anamnema.turn_review import add_flag, add_review_hook, run_flag, run_review_hook
 from anamnema.usage_cli import add_usage, hook_bound, run_usage, timed_hook
+from anamnema.web_capture import add_web_capture_hook, run_web_capture
+from anamnema.web_chain import add_chain_arguments, add_web_run, chain_starter, run_web_run
+from anamnema.web_extract import add_web_extract, run_web_extract
 from anamnema.window_hook import add_window_hook, run_window_hook
 from anamnema.windows_cli import add_windows, run_windows
 
@@ -75,6 +78,13 @@ def _parser() -> argparse.ArgumentParser:
     add_action_hook(
         commands.add_parser("action-hook", help="PreToolUse lessons by fit; native JSON on stdin")
     )
+    capture_parser = commands.add_parser(
+        "web-capture", help="save a web search for memory; JSON on stdin"
+    )
+    add_web_capture_hook(capture_parser)
+    add_chain_arguments(capture_parser)
+    add_web_run(commands.add_parser("web-run", help="extract and store waiting web searches"))
+    add_web_extract(commands.add_parser("web-extract", help="turn saved web searches into facts"))
     add_result_hook(
         commands.add_parser("result-hook", help="notes after a tool failure; JSON on stdin")
     )
@@ -175,6 +185,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "continuity":
             print(json.dumps(run_continuity(args, sys.stdin)))
             return 0
+        if args.command == "web-capture":
+            print(json.dumps(run_web_capture(args, sys.stdin, chain_starter(args))))
+            return 0
+        if args.command == "web-run":
+            print(json.dumps(run_web_run(args), indent=2))
+            return 0
+        if args.command == "web-extract":
+            result = run_web_extract(args)
+            print(json.dumps(result, indent=2))
+            return 2 if result["failed"] else 0
         if args.command == "link-entities":
             print(json.dumps(run_link_entities(args), indent=2))
             return 0
