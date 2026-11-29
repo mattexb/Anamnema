@@ -13,9 +13,10 @@ checkpoint is documentation-only, not a working application release.
 2. A bug or gap found in KinTools stops the affected work. Record evidence here
    and discuss the possible fix with Matteo. No source fix, silent workaround or
    automatic carry-back; an Anamnema grant does not authorize source changes.
-3. Local commits only until the whole agreed code is present and verified.
-   No push, remote branch/tag, release, publication or deployment. Matteo must
-   explicitly reopen publication and provide fresh push authorization later.
+3. Work is pushed only to `development`, and only under a `kin-commit` grant
+   with push. Nobody commits or pushes directly to `staging` or `main`; they
+   change only by merge, as "Branch Flow" below sets. No release, tag or
+   deployment without Matteo's explicit word.
 4. System installation, deployed hook changes and live database/transcript
    mutations require separate authorization. Tests use synthetic records,
    temporary state and explicitly disposable databases.
@@ -29,10 +30,21 @@ Inspect `git status --short --branch` and the complete diff before editing or
 staging. Own explicit paths; preserve unrelated work. One writer owns a worktree;
 parallel writers need separate worktrees and an agreed integration procedure.
 
-`main` currently holds the published documentation checkpoint. Implementation
-uses local `feature/<scope>` or `fix/<scope>` branches; declare the transition in
-README before starting. Do not switch another writer's worktree or invent shared
-integration/release lines. A handoff gives exact branch, commit, uncommitted
+### Branch Flow
+
+The public repository has three lines (Matteo, 2026-11-29):
+
+1. **`development`**: where work lands. It may be unfinished or broken, so
+   nobody installs from it.
+2. **`staging`**: `development` merged when a set of work is ready. It is
+   installed and tested on the clean test VM.
+3. **`main`**: `staging` merged only after the VM test passes. It is the
+   default branch, so a plain clone gets tested software.
+
+A local `feature/<scope>` or `fix/<scope>` branch may hold work in progress; it
+is pushed to `development`, never to `staging` or `main`. Merges run locally
+with the gates and are pushed over SSH. Do not switch another writer's worktree
+or invent other shared lines. A handoff gives exact branch, commit, uncommitted
 paths, checks/results, unresolved issues and next action.
 
 No force-push, rewritten shared history, destructive cleanup, broad staging or
@@ -96,12 +108,12 @@ silence does not accept a finding.
 - Default to localhost. Test the service's own access tokens and record ownership
   independently of any optional proxy. Unsupported paths fail explicitly.
 
-## Local Commit Procedure
+## Commit Procedure
 
 1. Complete applicable gates and record evidence in project-local notes.
-2. Obtain a fresh explicit local `kin-commit` grant. Do not request `--push`
-   during this phase. Check session, expiry, count and repository/branch scope;
-   stop on refusal, expiry or exhaustion. Earlier grants cannot be reused.
+2. Obtain a fresh explicit `kin-commit` grant. Check session, expiry, count,
+   push and repository/branch scope; stop on refusal, expiry or exhaustion.
+   Earlier grants cannot be reused.
 3. Stage explicit paths in a separate `git add -- <paths>` call. Never use
    `git add .`, `git add -A` or force-add ignored private plans.
 4. Review `git diff --cached` and staged whitespace. Refuse unrelated/private data.
@@ -114,11 +126,12 @@ silence does not accept a finding.
 
 6. Scan the resulting commit. Record hash/subject, gate results, unresolved
    findings and final `git status --short --branch`.
-7. Leave it local. A checkpoint is not a release/version or permission to push.
+7. Push it to `development` only when the grant allows push; otherwise leave it
+   local. A commit is not a release or version.
 
-## Gates Before Publication
+## Gates Before Merging Into Main
 
-When the whole agreed code is in, demonstrate:
+Before `staging` is merged into `main`, demonstrate on `staging`:
 
 1. Native import -> verified archive -> extraction -> storage -> search ->
    original source -> correction -> updated card/briefing, retaining the trace.
@@ -137,7 +150,7 @@ When the whole agreed code is in, demonstrate:
    issues and Matteo's decision on any nonblocking issue. Escalate security,
    licensing, personal-data and direction questions before public action.
 
-Only after Matteo explicitly reopens publication and authorizes push may the
-accepted commit be published. Then verify public URLs, hosted flow, issue form,
-labels/topics, Discussions and private reporting. Do not create a release or
+Only after Matteo approves the VM result is `staging` merged into `main`. Then
+verify public URLs, hosted flow, issue form, labels/topics, Discussions and
+private reporting. Do not create a release or
 compatibility claim before the relevant acceptance evidence exists.
