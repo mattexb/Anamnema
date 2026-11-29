@@ -21,6 +21,7 @@ from anamnema.nightly import (
     run_command,
 )
 from anamnema.private_files import PrivateStateBusy
+from anamnema.setup_config import SetupError
 
 
 def _config(tmp_path: Path, owner: str, **changes: Any) -> NightlyConfig:
@@ -71,7 +72,14 @@ def test_due_stages_run_in_order_with_their_selected_inputs(
     recorder = Recorder()
     record = Nightly(_config(tmp_path, owner), graph, recorder).run()
     verbs = [command[1] for command in recorder.commands]
-    assert verbs == ["link-entities", "build-cards", "name-notes", "name-notes", "build-lessons"]
+    assert verbs == [
+        "link-entities",
+        "build-cards",
+        "name-notes",
+        "name-notes",
+        "link-concepts",
+        "build-lessons",
+    ]
     cards = recorder.commands[1]
     assert cards[cards.index("--entity") + 1] == "Andrea"
     lessons = recorder.commands[-1]
@@ -79,6 +87,15 @@ def test_due_stages_run_in_order_with_their_selected_inputs(
     assert all(command[2:4] == ["--instance", owner] for command in recorder.commands)
     assert record["failed"] == []
     assert lesson_notes(graph, owner, ("failure",), 10) == ["note-one"]
+
+
+def test_a_capture_asks_only_for_its_own_pending_advice_notes(graph: Any, owner: str) -> None:
+    """The capture worker's lesson step takes the capture's notes, never older pending ones."""
+    graph.put(owner, (note(owner, "note-three", kind="failure"),))
+    assert lesson_notes(graph, owner, ("failure",), 10, ["note-three"]) == ["note-three"]
+    assert lesson_notes(graph, owner, ("failure",), 10, ["note-two"]) == []
+    assert lesson_notes(graph, owner, ("failure",), 10, []) == []
+    assert lesson_notes(graph, owner, ("failure",), 10) == ["note-one", "note-three"]
 
 
 def test_a_failed_stage_is_recorded_and_the_independent_stages_still_run(
@@ -91,6 +108,7 @@ def test_a_failed_stage_is_recorded_and_the_independent_stages_still_run(
         "build-cards",
         "name-notes",
         "name-notes",
+        "link-concepts",
         "build-lessons",
     ]
 
@@ -182,7 +200,14 @@ def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
         for action in parser._subparsers._group_actions  # pyright: ignore
         for verb, sub in getattr(action, "choices", {}).items()
     }
-    for verb in ("link-entities", "build-cards", "name-notes", "build-lessons", "brief"):
+    for verb in (
+        "link-entities",
+        "build-cards",
+        "name-notes",
+        "link-concepts",
+        "build-lessons",
+        "brief",
+    ):
         argv = chain._base(verb)  # pyright: ignore[reportPrivateUsage]
         assert ("--extraction-config" in argv) == (verb != "brief"), verb
         assert ("--search-config" in argv) == (verb != "link-entities"), verb
@@ -257,3 +282,40 @@ def test_the_tail_is_bounded_by_the_output_bound_and_defaults_for_old_configs(
     assert _config(tmp_path, owner).diagnostic_tail_bytes == 4096
     with pytest.raises(ValueError, match="diagnostic_tail_bytes"):
         _config(tmp_path, owner, max_output_bytes=100, diagnostic_tail_bytes=101)
+
+
+def test_an_advice_note_past_the_placement_deadline_fails_the_run(
+    graph: Any, owner: str, tmp_path: Path
+) -> None:
+    """KinTools capture.deadline_hours: an unplaced advice note is a fault, never silent."""
+    default = Nightly(_config(tmp_path, owner), graph, Recorder()).run()
+    assert default["placement"]["deadline_hours"] == 24.0 and default["failed"] == []
+    off = _config(tmp_path, owner, placement_deadline_hours=None)
+    unchecked = Nightly(off, graph, Recorder()).run()
+    assert unchecked["placement"] == {"checked": False} and unchecked["failed"] == []
+    config = _config(tmp_path, owner, placement_deadline_hours=0.0001)
+    record = Nightly(config, graph, Recorder()).run()
+    assert record["placement"]["notes"] == ["note-one"] and record["failed"] == ["placement"]
+    patient = _config(tmp_path, owner, placement_deadline_hours=24.0)
+    assert Nightly(patient, graph, Recorder()).run()["placement"]["overdue"] == 0
+
+
+def test_a_placement_check_that_cannot_run_keeps_the_record_and_fails_the_run(
+    graph: Any, owner: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store read failing in the check never loses the night's record."""
+    from anamnema import nightly as module
+
+    def unreadable(*_args: Any) -> list[str]:
+        raise SetupError("graph read failed (ServiceUnavailable)")
+
+    monkeypatch.setattr(module, "overdue_unplaced", unreadable)
+    config = _config(tmp_path, owner)
+    record = Nightly(config, graph, Recorder()).run()
+    assert record["placement"] == {
+        "checked": False,
+        "error": "graph read failed (ServiceUnavailable)",
+    }
+    assert record["failed"] == ["placement"] and len(record["stages"]) == 6
+    kept = sorted((config.state_directory / "runs").glob("*.json"))
+    assert kept and "ServiceUnavailable" in kept[-1].read_text(encoding="utf-8")

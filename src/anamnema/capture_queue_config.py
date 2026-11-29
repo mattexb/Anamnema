@@ -23,6 +23,15 @@ class CaptureDeployment(StrictModel):
     search_config: Path | None = None
     speech_config: Path | None = None
     capture_config: Path | None = None
+    # With a growth judge, a captured fact(<name>) line joins the card it names.
+    growth_judge_config: Path | None = None
+    growth_config: Path | None = None
+    cards_config: Path | None = None
+    # With a lesson model, the worker places a capture's own advice notes in lessons right
+    # after the capture (KinTools capture.chain); without one they wait for the finishing chain.
+    lesson_model_file: Path | None = None
+    extraction_config: Path | None = None
+    lessons_config: Path | None = None
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:
@@ -35,6 +44,12 @@ class CaptureDeployment(StrictModel):
                 self.search_config,
                 self.speech_config,
                 self.capture_config,
+                self.growth_judge_config,
+                self.growth_config,
+                self.cards_config,
+                self.lesson_model_file,
+                self.extraction_config,
+                self.lessons_config,
             )
             if p is not None
         ]
@@ -81,6 +96,8 @@ class CaptureQueuePolicy(StrictModel):
     lock_poll_seconds: float = Field(gt=0, allow_inf_nan=False)
     job_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_worker_seconds: float = Field(gt=0, allow_inf_nan=False)
+    # The lesson step after a capture; past it the notes stay pending for the finishing chain.
+    lesson_chain_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
     max_output_bytes: int = Field(gt=0)
     read_chunk_bytes: int = Field(gt=0)
     directory_mode: int

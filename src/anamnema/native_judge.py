@@ -42,7 +42,9 @@ class NativeJudge:
 
     def __init__(self, config: JudgeConfig, policy: JudgePolicy) -> None:
         self.config, self.policy = config, policy
-        self.identity = digest({"model": config.model, "policy": policy.model_dump(mode="json")})
+        self.identity = digest(
+            {"model": config.chosen_model, "policy": policy.model_dump(mode="json")}
+        )
 
     def judge[Answer: StrictModel](self, prompt: str, schema: type[Answer]) -> Judgement[Answer]:
         """Validate the entire success envelope and schema before returning any judgement."""
@@ -51,7 +53,7 @@ class NativeJudge:
         command = [
             str(self.config.executable),
             self.policy.model_option,
-            self.config.model,
+            self.config.chosen_model,
             *self.policy.worker_arguments,
             self.policy.schema_option,
             canonical(schema.model_json_schema()).decode("utf-8"),

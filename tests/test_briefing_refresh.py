@@ -17,6 +17,7 @@ from anamnema.briefing_refresh import (
     held_briefings,
     load_replacements,
     record_replacements,
+    record_session_replacements,
     refresh_session,
     run_briefing_refresh,
 )
@@ -50,6 +51,30 @@ def test_a_replaced_held_page_is_delivered_new_and_the_old_dropped(
     assert [item["briefing"] for item in delivered] == [new]
     assert held_briefings(stack.root, "example") == [new]
     assert refresh_session(deployment, "session-one") == []
+
+
+def test_a_merged_page_replaces_its_members_once_and_only_in_its_own_session(
+    stack: Any, tmp_path: Path
+) -> None:
+    """A compaction merged two held briefings into one page (KinTools rebuild groups)."""
+    first, second = bundle(stack), bundle(stack, "Narrower synthetic recall.\n")
+    merged = bundle(stack, "Merged synthetic recall.\n")
+    for session in ("session-one", "session-two"):
+        stack.deliver(session, first)
+    stack.deliver("session-one", second)
+    deployment = _deployment(stack, tmp_path)
+    deployment.state_directory.mkdir(mode=0o700)
+    mapping = {first: merged, second: merged}
+    assert (
+        record_session_replacements(
+            deployment.state_directory, "example", "session-one", mapping, 4096
+        )
+        == 2
+    )
+    delivered = refresh_session(deployment, "session-one")
+    assert [item["briefing"] for item in delivered] == [merged]
+    assert refresh_session(deployment, "session-two") == []
+    assert sorted(held_briefings(stack.root, "example")) == sorted([merged, first])
 
 
 def test_replacements_chain_and_refuse_a_cycle_or_another_assistant(tmp_path: Path) -> None:

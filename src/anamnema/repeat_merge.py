@@ -69,7 +69,11 @@ class RepeatMerger:
                 except MemoryDenied:
                     LOGGER.info("repeat candidate disappeared before judgment")
                     continue
-                if old.get("status", "active") == "active" and not old.get("wrong_open"):
+                if (
+                    old.get("status", "active") == "active"
+                    and not old.get("wrong_open")
+                    and not old.get("repeat_of")
+                ):
                     pairs.append(Pair(note, old, score))
             earlier[note.id] = note
         return pairs

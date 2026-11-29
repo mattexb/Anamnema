@@ -5,6 +5,11 @@ from typing import Literal
 
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
+# The left-out reasons code writes, not the judge: a note with one was never judged off the
+# subject (KinTools ``explicit``).
+UNACCOUNTED = "neither cited nor explicitly left out"
+LOST_IN_COMBINING = "cited in its batch, lost in combining"
+
 ClaimKind = Literal[
     "fact",
     "instruction",
@@ -56,6 +61,9 @@ class BriefLedger:
     left_out: list[BriefDisposition] = field(default_factory=list[BriefDisposition])
     problems: list[str] = field(default_factory=list[str])
     processed: set[str] = field(default_factory=set[str])
+    # The notes past the read limit: never read by this build, on no page, and no fault of it;
+    # the same subject asked again reads them (KinTools ``NOT_READ``, 2026-10-31).
+    beyond: set[str] = field(default_factory=set[str])
 
     def __post_init__(self) -> None:
         if len(self.selected) != len(set(self.selected)) or any(not i for i in self.selected):
@@ -74,8 +82,7 @@ class BriefLedger:
         accounted = {i for claim in claims for i in claim.notes}
         accounted |= {item.note for item in [*suspect, *omitted]}
         omitted.extend(
-            BriefDisposition(note=i, reason="neither cited nor explicitly left out")
-            for i in sorted(ids - accounted)
+            BriefDisposition(note=i, reason=UNACCOUNTED) for i in sorted(ids - accounted)
         )
         self.problems.extend("unaccounted note: " + i for i in sorted(ids - accounted))
         self.claims.extend(claims)
@@ -90,9 +97,7 @@ class BriefLedger:
         claims = self._claims(answer.claims, allowed)
         retained = {i for claim in claims for i in claim.notes}
         lost = sorted(cited - retained)
-        self.left_out.extend(
-            BriefDisposition(note=i, reason="cited in its batch, lost in combining") for i in lost
-        )
+        self.left_out.extend(BriefDisposition(note=i, reason=LOST_IN_COMBINING) for i in lost)
         self.problems.extend("citation lost in combining: " + i for i in lost)
         self.claims = claims
 
@@ -128,6 +133,6 @@ class BriefLedger:
         """Ready accounts only for notes actually read, never those merely selected."""
         if not self.selected or not self.processed:
             return "failed"
-        if self.problems or set(self.selected) - self.processed:
+        if self.problems or set(self.selected) - self.processed - self.beyond:
             return "partial"
         return "ready"

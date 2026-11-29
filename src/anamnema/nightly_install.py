@@ -76,7 +76,7 @@ def render_nightly(
     service = "\n".join(
         [
             "[Unit]",
-            "Description=Anamnema nightly finishing chain",
+            "Description=Anamnema finishing chain",
             "",
             "[Service]",
             "Type=oneshot",
@@ -96,7 +96,7 @@ def render_nightly(
     timer = "\n".join(
         [
             "[Unit]",
-            "Description=Run the Anamnema nightly finishing chain",
+            "Description=Run the Anamnema finishing chain every three hours, day and night",
             "",
             "[Timer]",
             "OnCalendar=" + policy.on_calendar,

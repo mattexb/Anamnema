@@ -38,11 +38,14 @@ from anamnema.nightly import nightly_config
 from anamnema.nightly_install import NightlyInstaller, nightly_timer_policy, render_nightly
 from anamnema.readiness import ServiceNotReady, wait_ready
 from anamnema.recall_hook import recall_binding, recall_deployment, recall_policy
+from anamnema.result_hook import result_bindings, result_hook_policy
 from anamnema.runtime_install import RuntimeInstaller
 from anamnema.service_config import load_service
 from anamnema.setup_config import SetupError
 from anamnema.snapshot_policy import producer_policy, worker_config
+from anamnema.turn_review import review_binding, turn_review_policy
 from anamnema.user_services import UserServiceInstaller
+from anamnema.window_hook import window_binding, window_hook_policy
 from anamnema.worker_unit import WorkerUnit, worker_unit_policy
 
 
@@ -147,6 +150,10 @@ class NativeInstaller:
             )
         if self.capture.cwd != runtime.cwd or self.recall.cwd != runtime.cwd:
             raise SetupError("hook and runtime working directories differ")
+        if self.capture.lesson_model_file not in (None, p.runtime.notes_identity_file) or (
+            self.capture.extraction_config not in (None, p.runtime.extraction_file)
+        ):
+            raise SetupError("the capture's lesson step must use the installed notes model")
         if self.refresh.continuity_config != p.continuity_file:
             raise SetupError("briefing refresh uses a different continuity deployment")
         if self.nightly.executable != runtime.executable or any(
@@ -305,6 +312,14 @@ class NativeInstaller:
             recall_binding(r.executable, p.recall_deployment_file, recall_policy()),
             refresh,
             action_binding(r.executable, p.recall_deployment_file, action_hook_policy()),
+            *result_bindings(r.executable, p.recall_deployment_file, result_hook_policy()),
+            window_binding(r.executable, p.recall_deployment_file, window_hook_policy()),
+            review_binding(
+                r.executable,
+                p.recall_deployment_file,
+                p.refresh_deployment_file,
+                turn_review_policy(),
+            ),
         )
 
     def _timer_units(self) -> dict[str, str]:

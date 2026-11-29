@@ -11,8 +11,17 @@ from typing import Any
 import pytest
 
 from anamnema import recall_hook
+from anamnema.hook_session import (
+    MissedSearch,
+    SessionState,
+    load_session,
+    save_session,
+    state_path,
+)
 from anamnema.recall_hook import (
     RecallDeployment,
+    note_lines,
+    own_words,
     recall_binding,
     recall_policy,
     render,
@@ -47,6 +56,12 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
 
 
+@pytest.fixture(autouse=True)
+def no_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about notes; first-mention cards have their own (test_mention_cards)."""
+    monkeypatch.setattr(recall_hook, "first_mentions", lambda *_args: None)
+
+
 def test_notes_become_bounded_context_with_kind_date_and_id(tmp_path: Path, bearer: None) -> None:
     asked: list[dict[str, Any]] = []
 
@@ -55,7 +70,10 @@ def test_notes_become_bounded_context_with_kind_date_and_id(tmp_path: Path, bear
         return NOTES
 
     out = run_recall(
-        _payload(tmp_path, "Who set up the cluster?"), _deployment(tmp_path), recall_policy(), ask
+        _payload(tmp_path, "Who set up the cluster in the server room last week?"),
+        _deployment(tmp_path),
+        recall_policy(),
+        ask,
     )
     context = out["hookSpecificOutput"]["additionalContext"]
     assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
@@ -64,7 +82,7 @@ def test_notes_become_bounded_context_with_kind_date_and_id(tmp_path: Path, bear
     assert asked == [
         {
             "url": "http://127.0.0.1:8095/v1/search",
-            "body": {"question": "Who set up the cluster?"},
+            "body": {"question": "Who set up the cluster in the server room last week?"},
             "token": "fixture-bearer",
         }
     ]
@@ -89,7 +107,10 @@ def test_an_outage_is_a_visible_notice_never_a_block(tmp_path: Path, bearer: Non
         raise SetupError("memory service unreachable (URLError)")
 
     out = run_recall(
-        _payload(tmp_path, "Who set up the cluster?"), _deployment(tmp_path), recall_policy(), ask
+        _payload(tmp_path, "Who set up the cluster in the server room last week?"),
+        _deployment(tmp_path),
+        recall_policy(),
+        ask,
     )
     assert out == {"systemMessage": "Memory recall skipped: memory service unreachable (URLError)"}
     wrong_event = io.StringIO(json.dumps({"hook_event_name": "Stop", "prompt": "x" * 40}))
@@ -157,3 +178,243 @@ def test_binding_uses_the_policy_timeout_and_absolute_paths(tmp_path: Path) -> N
         recall_policy().model_validate(
             {**recall_policy().model_dump(), "request_timeout_seconds": 20.0}
         )
+
+
+# Session state (KinTools hook state port, 2026-11-28).
+
+QUESTION = "Who set up the cluster in the server room last week?"
+OTHER = "Which port does the reranker service listen on these days?"
+
+
+def _session(tmp_path: Path) -> RecallDeployment:
+    return RecallDeployment(
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+    )
+
+
+def _asker(answers: dict[str, dict[str, Any]], asked: list[str]) -> Any:
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        asked.append(str(body["question"]))
+        assert body["with_vector"] is True
+        return answers[str(body["question"])]
+
+    return ask
+
+
+def _context(out: dict[str, Any]) -> str:
+    return out.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+
+def test_a_note_is_never_brought_twice_in_a_session(tmp_path: Path, bearer: None) -> None:
+    answers = {
+        QUESTION: {**NOTES, "query_vector": [1.0, 0.0]},
+        OTHER: {"notes": [NOTES["notes"][0]], "query_vector": [0.0, 1.0]},
+    }
+    asked: list[str] = []
+    ask = _asker(answers, asked)
+    first = run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert "[n1]" in _context(first) and "[n2]" in _context(first)
+    again = run_recall(
+        _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert again == {}  # n1 came already in this session
+    other_session = run_recall(
+        _payload(tmp_path, OTHER, session_id="s2"), _session(tmp_path), recall_policy(), ask
+    )
+    assert "[n1]" in _context(other_session)
+
+
+def test_the_same_subject_brings_nothing(tmp_path: Path, bearer: None) -> None:
+    near = {"notes": [{"id": "n9", "text": "New.", "kind": "fact"}], "query_vector": [1.0, 0.01]}
+    answers = {QUESTION: {**NOTES, "query_vector": [1.0, 0.0]}, OTHER: near}
+    ask = _asker(answers, [])
+    run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    out = run_recall(
+        _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert out == {}
+
+
+def test_the_session_budget_is_shared_by_every_prompt(tmp_path: Path, bearer: None) -> None:
+    policy = recall_policy().model_copy(update={"session_characters": 60})
+    answers = {
+        QUESTION: {**NOTES, "query_vector": [1.0, 0.0]},
+        OTHER: {
+            "notes": [{"id": "n3", "text": "Port 8093.", "kind": "fact"}],
+            "query_vector": [0.0, 1.0],
+        },
+    }
+    ask = _asker(answers, [])
+    first = run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), policy, ask
+    )
+    assert "[n1]" in _context(first)
+    assert (
+        run_recall(_payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), policy, ask)
+        == {}
+    )
+
+
+def test_a_search_with_no_answer_is_retried_on_its_subject(tmp_path: Path, bearer: None) -> None:
+    state: dict[str, Any] = {"down": True}
+    asked: list[str] = []
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        asked.append(str(body["question"]))
+        if state["down"]:
+            raise SetupError("memory service unreachable (TimeoutError)")
+        if body["question"] == QUESTION:
+            return {**NOTES, "query_vector": [1.0, 0.0]}
+        return {"notes": [], "query_vector": [0.99, 0.05]}
+
+    missed = run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert missed["systemMessage"].startswith("Memory recall skipped: memory service unreachable")
+    state["down"] = False
+    later = run_recall(
+        _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert asked == [QUESTION, OTHER, QUESTION]
+    assert "[n1]" in _context(later)
+
+
+def test_a_session_id_that_cannot_name_a_file_keeps_no_state(tmp_path: Path, bearer: None) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def plain(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        seen.append(body)
+        return NOTES
+
+    out = run_recall(
+        _payload(tmp_path, QUESTION, session_id="../x"), _session(tmp_path), recall_policy(), plain
+    )
+    assert "[n1]" in _context(out)
+    assert seen == [{"question": QUESTION}]
+    assert not (tmp_path / "s").exists()
+
+
+def test_a_failed_retry_never_costs_the_answered_prompt(tmp_path: Path, bearer: None) -> None:
+    """The answered prompt's notes and state must survive."""
+    path = state_path(tmp_path / "s", "s1")
+    assert path is not None
+    save_session(path, SessionState(missed=(MissedSearch(question=QUESTION, tries=0, at=0.0),)))
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        if body["question"] == QUESTION:
+            raise SetupError("memory service unreachable (TimeoutError)")
+        return {"notes": [NOTES["notes"][0]], "query_vector": [0.0, 1.0]}
+
+    out = run_recall(
+        _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert "[n1]" in _context(out)
+    saved = load_session(path)
+    assert saved.last_vector == (0.0, 1.0) and saved.pushed == ("n1",)
+    assert [m.tries for m in saved.missed] == [1]
+
+
+def test_every_waiting_search_is_tried_then_the_queue_empties(tmp_path: Path, bearer: None) -> None:
+    """KinTools tries all, same-subject prompts included, then empties it."""
+    path = state_path(tmp_path / "s", "s1")
+    assert path is not None
+    first, second = "first missed question here", "second missed question here"
+    save_session(
+        path,
+        SessionState(
+            last_vector=(1.0, 0.0),
+            missed=(
+                MissedSearch(question=first, tries=0, at=0.0),
+                MissedSearch(question=second, tries=1, at=0.0),
+            ),
+        ),
+    )
+    answers = {
+        QUESTION: {
+            "notes": [{"id": "q", "text": "Same subject.", "kind": "fact"}],
+            "query_vector": [1.0, 0.0],
+        },
+        first: {
+            "notes": [{"id": "f", "text": "On subject.", "kind": "fact"}],
+            "query_vector": [0.99, 0.05],
+        },
+        second: {
+            "notes": [{"id": "x", "text": "Off subject.", "kind": "fact"}],
+            "query_vector": [0.0, 1.0],
+        },
+    }
+    asked: list[str] = []
+    out = run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"),
+        _session(tmp_path),
+        recall_policy(),
+        _asker(answers, asked),
+    )
+    context = _context(out)
+    assert asked == [QUESTION, first, second]
+    assert "[f]" in context and "[q]" not in context and "[x]" not in context
+    assert load_session(path).missed == ()
+
+
+def test_the_session_budget_counts_lines_only(tmp_path: Path) -> None:
+    """Checked and spent on the same thing, the header in neither."""
+    policy = recall_policy()
+    line = "- [fact] Port 8093. (date unknown) [n3]"
+    size = len(line.encode("utf-8")) + 1
+    lines, ids = note_lines([{"id": "n3", "text": "Port 8093.", "kind": "fact"}], policy, size)
+    assert ids == ["n3"] and lines == [line]
+
+
+def test_quoted_text_is_not_counted_as_the_requests_words(tmp_path: Path, bearer: None) -> None:
+    """A pasted quote plus 'fix this' is a short request (KinTools)."""
+
+    def ask(*_args: Any) -> dict[str, Any]:
+        raise AssertionError("no search expected")
+
+    pasted = "fix this\n> Traceback: the service on port 8093 refused every new connection\n"
+    assert run_recall(_payload(tmp_path, pasted), _deployment(tmp_path), recall_policy(), ask) == {}
+    assert own_words('see "a long quoted sentence here" ok') == "see   ok"
+
+
+def test_the_session_state_file_is_private(tmp_path: Path) -> None:
+    """It holds prompt text."""
+    path = state_path(tmp_path / "s", "s1")
+    assert path is not None
+    save_session(path, SessionState(pushed=("n1",)))
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_the_hook_floor_goes_with_every_search(tmp_path: Path, bearer: None) -> None:
+    """KinTools pushes only notes at push_similarity 0.85, not the 0.78 floor."""
+    seen: list[dict[str, Any]] = []
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        seen.append(body)
+        return {**NOTES, "query_vector": [1.0, 0.0]}
+
+    run_recall(
+        _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert seen == [{"question": QUESTION, "with_vector": True, "min_similarity": 0.85}]
+
+
+def test_a_retry_answer_without_a_vector_costs_a_try(tmp_path: Path, bearer: None) -> None:
+    """An answer with no vector is a failed retry, never a lost prompt."""
+    path = state_path(tmp_path / "s", "s1")
+    assert path is not None
+    save_session(path, SessionState(missed=(MissedSearch(question=QUESTION, tries=0, at=0.0),)))
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        if body["question"] == QUESTION:
+            return {"notes": []}
+        return {"notes": [NOTES["notes"][0]], "query_vector": [0.0, 1.0]}
+
+    out = run_recall(
+        _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
+    )
+    assert "[n1]" in _context(out)
+    assert [m.tries for m in load_session(path).missed] == [1]

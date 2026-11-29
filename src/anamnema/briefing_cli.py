@@ -19,9 +19,20 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
 
 
+class BriefOrigin(StrictModel):
+    """A subject as first asked, with the selectors it was first given (KinTools ``origins``)."""
+
+    subject: Nonempty
+    selectors: tuple[Nonempty, ...]
+
+
 class BriefRequest(StrictModel):
     subject: Nonempty
     selectors: tuple[BriefSelector, ...]
+    # The briefing this one narrows, and the subjects first asked behind it: a compaction
+    # rebuild starts from these, never from the last rebuild's grown selectors.
+    parent: str = ""
+    origins: tuple[BriefOrigin, ...] = ()
 
 
 def add_brief_arguments(parser: argparse.ArgumentParser) -> None:
@@ -89,5 +100,11 @@ def run_brief(args: argparse.Namespace, graph: GraphStore, sources: SourceLookup
     return (
         builder.rebuild(args.instance, args.rebuild)
         if args.rebuild
-        else builder.build(args.instance, request.subject, request.selectors)
+        else builder.build(
+            args.instance,
+            request.subject,
+            request.selectors,
+            request.parent,
+            tuple(origin.model_dump(mode="json") for origin in request.origins),
+        )
     )

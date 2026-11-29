@@ -26,6 +26,8 @@ class RenderedBrief:
     tokens_estimated: tuple[int, ...]
     oversized_pages: tuple[int, ...]
     review: str
+    # The notes each page cites, page by page (KinTools ledger ``cited`` and ``pages``).
+    cited_pages: tuple[tuple[str, ...], ...] = ()
 
 
 def sections(claims: list[BriefClaim]) -> str:
@@ -49,6 +51,7 @@ def render_briefing(
     policy: BriefingPolicy,
     *,
     carried_overflow: Sequence[BriefClaim] = (),
+    warnings: Sequence[str] = (),
 ) -> RenderedBrief:
     """Fit whole claims after the optional condense step; size never conceals a missing claim.
 
@@ -63,6 +66,7 @@ def render_briefing(
         f"- Review: {len(ledger.suspect)} suspect, {len(ledger.left_out)} left out, "
         f"{len(ledger.problems)} integrity problems\n"
         "- Statements are as of their notes' dates; contradictions remain open.\n"
+        + "".join(f"- {line}\n" for line in warnings)
     )
     front = list(enumerate(ledger.claims))
     for kind in MOVABLE:
@@ -76,18 +80,26 @@ def render_briefing(
         *carried_overflow,
         *(claim for index, claim in enumerate(ledger.claims) if index not in retained),
     ]
-    pages = [header + sections([claim for _, claim in front])]
+    first = [claim for _, claim in front]
+    groups = _groups(subject, overflow, len(ledger.claims) + len(carried_overflow) + 1, policy)
+    pages = [header + sections(first)]
     pages.extend(
-        _overflow(subject, overflow, len(ledger.claims) + len(carried_overflow) + 1, policy)
+        f"# Briefing: {subject} (page {number})\n\n- Read on demand.\n" + sections(group)
+        for number, group in enumerate(groups, 2)
     )
     estimated = tuple(policy.estimate(page) for page in pages)
     oversized = tuple(index for index, size in enumerate(estimated, 1) if size > policy.ceiling)
-    return RenderedBrief(tuple(pages), estimated, oversized, _review(subject, ledger))
+    cited = tuple(_cited(claims) for claims in (first, *groups))
+    return RenderedBrief(tuple(pages), estimated, oversized, _review(subject, ledger), cited)
 
 
-def _overflow(
+def _cited(claims: list[BriefClaim]) -> tuple[str, ...]:
+    return tuple(sorted({note for claim in claims for note in claim.notes}))
+
+
+def _groups(
     subject: str, claims: list[BriefClaim], maximum_pages: int, policy: BriefingPolicy
-) -> list[str]:
+) -> list[list[BriefClaim]]:
     groups: list[list[BriefClaim]] = []
     for claim in claims:
         candidate = [*groups[-1], claim] if groups else [claim]
@@ -96,10 +108,7 @@ def _overflow(
             groups[-1] = candidate
         else:
             groups.append([claim])
-    return [
-        f"# Briefing: {subject} (page {number})\n\n- Read on demand.\n" + sections(group)
-        for number, group in enumerate(groups, 2)
-    ]
+    return groups
 
 
 def _review(subject: str, ledger: BriefLedger) -> str:

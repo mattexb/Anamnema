@@ -179,8 +179,103 @@ and saved answers before creating stable source-linked notes. It does not run
 extraction again or overwrite a corrected note. Use the same source and
 notes/speech/extraction policies as `anamnema process`.
 
-`anamnema search --instance ASSISTANT "question"` searches the index.
+`anamnema remember --instance ASSISTANT --kind fact|failure|principle --text TEXT`
+writes a note by hand (KinTools `remember`): the entry is archived first as its own
+original record (substrate `manual`), so the note rests on a source like every other one
+and `anamnema source` shows who wrote it, when and its words; `--record ID` also cites the
+transcript record it is about, `--author` names who wrote it, `--session` the session it
+belongs to, `--event-time` (ISO, with its zone) when the event happened, and `--project` the
+project it belongs to when no record names one (KinTools; there is no `--window`, since the
+entry is its own original). It takes its exact facets and is placed in its topics. `--entity NAME`
+(repeatable; by name or spoken name, exactly one live entity each) links it to that card
+by hand, which every relink keeps, and rebuilds the card when `--card-model-file` is given;
+otherwise the finishing chain does. A failure or principle joins a lesson at once when
+`--lesson-model-file` names the lesson model (the result's `lesson_step` says how it went), as a
+marked one from a capture is placed by the capture worker right after the capture; without the
+model, or when the step cannot run, it waits for the finishing chain. A text holding a secret is refused, and nothing is written before every name is known.
+
+Whether a delivered note was used is judged at the turn end (KinTools noise fix part 2,
+`config/usefulness.json`). The prompt hook logs which notes it brought with which owner message
+and context window (`<session>.deliveries.jsonl` in the hook state folder). At Stop, those notes
+are scored against the final answer through the service (`usefulness_path`): the answer cut into
+encoder-sized pieces, a note's best piece counts. At least `use_floor` is one more `useful`, below
+`unused_floor` one more `not_useful` (off at -1, since one miss tells nothing), and each judged
+delivery counts one `use_judged`, once per message even when the turn is held open. A note judged
+at least `fade_after` times and never once useful fades: the prompt hook leaves it out, while a
+search asked for, a briefing and the road before an action still bring it (a search marks it
+`faded`), and one `useful` brings it back. Notes of the kinds in `fade_exempt_kinds`, or about an
+entity of a type in `fade_exempt_entity_types`, never fade. The prompt hook never brings the kinds
+in `recall_hook.json` `prompt_skip_kinds` (failure, principle, rule; KinTools): they come on the
+road before an action, as lessons and linked notes, so they are neither delivered nor judged
+with a message.
+
+`anamnema fit --instance ASSISTANT --note ID --subject group:ID --reason R --check-id C
+[--restore]` judges one link of a note (KinTools `fit`): the note does not belong to that subject
+at all. The note is never changed and its other links are untouched; the verdict, its check id,
+reason, author and time are kept on the link with the previous one, and `--restore` reverses it.
+An incorrect link no longer brings the note into that subject's exact-name search, briefing or
+cleanup pass. `--subject concept:NAME` judges a note's activity link instead (the linker's): it
+is kept with its verdict through every new linking judgement. `anamnema rating --instance ASSISTANT --note ID [--history]` shows a note's trust, effective
+trust, usefulness, judged deliveries and priority, for a question about now or about the past.
+
+`anamnema clean --instance ASSISTANT [--subject SEL ...]` is the cleanup pass over notes
+already stored (KinTools `clean`). Without `--apply` it only plans: the notes it compares (at
+most `max_notes`, newest first, `config/clean.json`), the pairs it would judge, the model calls
+and the tokens to read; nothing is written. A subject is `group:<id>`, `concept:<name>` or
+`note:<id>`; with none, the `top_subjects` topic groups that grew most since the last pass are
+taken. `--apply --merge-model-file F` judges each pair with the store-time merge's own judge
+and policy; a pair judged once, at store time or by a pass, is never judged again. A repeat
+stays the note it was, with its checks and links, marked `repeat_of` the older note (a chain
+ends at the first); no search, hook, briefing or later merge brings it. A handwritten note is
+only listed for a check, unless it says the older note's words exactly over at least
+`copy_characters`; the same words judged not a repeat are listed too. `--undo NOTE --reason R`
+clears one mark, kept beside the verdict; `--list` shows every note marked.
+
+`anamnema lessons-stopped --instance ASSISTANT` lists every lesson with a counterexample, its
+vote and whether it stopped coming. `anamnema merge-lessons --instance ASSISTANT
+--lesson-model-file F [--limit N] [--group ID ID ...] [--dry-run]` joins lessons that are one
+lesson (KinTools `merge-lessons`): lessons at or above `similarity` form groups of at most
+`group_limit` (`config/lesson_merge.json`), and the lesson model judges them with each lesson's
+notes and up to `source_rows` of their source rows, the cited ones first. A merge rewrites the
+lesson with the most episodes, its earlier version kept in its history, with every joined
+episode; the others leave the vector index, their concept and episode links, and stay marked
+`merged` with `merged_into` and the judge's reason. A note whose own rows contradict it is marked
+on its episode for a check, and handwritten notes under a merge are reported. `--dry-run` judges
+and checks the same way and changes nothing.
+
+`anamnema image ACTION --instance ASSISTANT` keeps the assistant's pictures (KinTools
+`image`). A picture is kept once, under its content hash, at
+`<root>/<place>/<kind>/<sha256>.<ext>`; `root` and `pending_dir` are absolute folders named in
+`config/images.json` (or `--images-config FILE`), with no default, so pictures stay off until the
+operator names them. `add --file F --kind K --description D` keeps it in the assistant's own place
+and records a sighting; the same bytes added again are the same picture, seen again;
+`--shared-with A,B` puts it in the shared place, held by each one named, and never because bytes
+match. `list`, `find --query TEXT` (by what the description says, through the notes' encoder),
+`show --id ID --out FILE`, `link --id ID --note NOTE`, `link --id ID --entity NAME --role
+taken_for|appears_in`, `unlink`, `describe`, `rekind --kind K --reason R`, `replace --file F`
+and `discard --reason R` work on one picture. Identity pictures (`protected_kinds`) are never
+replaced or discarded; a replaced or discarded picture keeps its record, marked, with the
+picture that replaced it, and its file goes only when no assistant holds it. A searched note
+linked to a picture carries `picture: <file>` right after its kind in its line, and a question
+naming a picture word (`recall_words`) also brings the closest pictures, at least
+`recall_floor` close, as lines of their own. A picture the owner pastes is saved at the turn end
+to `pending_dir` before Claude Code's copy vanishes; the turn is held, a held turn included,
+until each one is kept (`keep --pending SHA --kind K --description D`) or dropped (`drop
+--pending SHA --reason R`); `pending` lists them. Nothing is read from a substrate's own image
+folders.
+
+`anamnema search --instance ASSISTANT "question"` searches the index; `--at
+2026-11-01T09:00+01:00` asks about that past time (its offset is required). `anamnema windows
+--file TRANSCRIPT --instance ASSISTANT --session ID` lists the session's closed windows with
+their source lines; `--around KEY` keeps only that window and `--span N` windows each side
+(default: `config/windows.json`).
 `--facet kind=value` adds an explicit identifier and `--page` opens later pages.
+Every note takes its exact facets when it is stored, by code and never by a model
+(KinTools): the project its records ran in, IPv4 addresses, `#123` issues within that
+project, names with an underscore or with a hyphen and a digit (`srv-db-001`), names with
+a configured tool prefix, and acronyms of three or more capitals and digits;
+`config/facets.json` merges two spellings of one name (`aliases`). A question's own exact
+names join its search the same way, so a host named in it finds the notes that name it.
 `anamnema source --instance ASSISTANT --note ID` shows citation-centred dialogue,
 not a model's retelling. Add `--raw` to include exact original records. This is
 deliberately an explicit data-disclosure operation: original records can contain
@@ -239,6 +334,20 @@ it never creates one as a side effect. Both invalidate the current card revision
 refuse stale in-flight output and need no model call; rebuild is a separate action.
 The shared entity HTTP route accepts `pin` and `unpin` operations with the same
 name/note/reason fields. A separate `pinned` field is accepted only by `link`.
+
+What the linker leaves open is listed and answered, as in KinTools. `--questions
+[--limit N]` lists the notes with a name that fits several entities (never guessed:
+"Camaggi -> Andrea | Sara"), the proposed entities nobody confirmed, and the card moves a
+rebuild could not place. `--settle NOTE NAME ENTITY --reason REASON` says the note's
+ambiguous NAME means ENTITY (any live entity, not only a listed candidate): its open line
+goes and a settled link is set, which every relink keeps. `--unlink NOTE --entity NAME
+--reason REASON` says the note is not about that entity: every link of the pair goes,
+settled ones included, and the refusal is kept on the note with why, so no relink writes
+it again; a later `--link` of the same pair lifts it. A refused decision says what it
+lacked: the note, the open line for the name, or the entity. The HTTP route takes
+`settle` (with `spoken`, the ambiguous name) and `unlink`, and `/v1/entities/questions`
+lists the questions. At a review stop of the turn-end review the open questions come on
+a page, once per new set of questions.
 
 Manual card moves follow the reviewed KinTools 0.7.23 transaction boundary:
 `anamnema card --entity NAME --promote STATEMENT --reason TEXT` and `--demote
@@ -304,6 +413,61 @@ The configured `/v1/lessons` route accepts strict `read`, `build`, `rebuild` or
 `against` operations under the service's own bearer. Historical access is a JSON
 boolean, never a truthy string. Build-only `rejudge` is a strict JSON boolean too.
 Source/model outages and stale concurrent reads fail explicitly.
+
+Two more roads come with the tool and its input (`tool`, `tool_input`), as in
+KinTools. The activity concepts of `config/concepts.json` are reached by the
+action's own words, the file it edits and the shell operators it really uses
+(the command is parsed, never run, and read through wrappers such as `uv run`,
+`sudo` or `env -C`); the admitted lessons linked to a reached concept join the
+near ones, before the condition check. A lesson can also carry match rules
+(`anamnema lesson-rules --lesson ID --rules-file F`: tools, programs where the run
+starts, words after them, folder, file suffix, background flag, and the test
+cases that proved the rule); a proven rule that fits brings its lesson every
+time, in `always`, with only the routes whose rules fit, outside the condition
+check. The action hook also warns, without the service, when a gate or test
+suite runs in the foreground (`foreground_gate`), and brings nothing before a
+command that only reads. The packaged concepts are the generic ones; each name
+is also in `lessons.json` `concepts` with the same definition.
+
+Each advice note (`concept_links.json` `link_kinds`: rule, cause, decision, failure,
+principle) is linked to the activities it matters before by the note-to-concept linker
+(KinTools linker), on the install's own local model. `anamnema link-concepts --instance ID`
+takes `--pending` (notes never judged, whose last call failed, or judged under another
+vocabulary version or another text), `--no-fit` (notes judged to fit none, for another pass),
+`--notes ID...` or `--status` (notes per kind and link state); it judges `batch` notes per call,
+each whole with code's word-match candidates and its cited source rows, and is dry-run unless
+`--apply`. Every judged note gets a state: `linked`, `no_fit` (no concept, or only unknown
+ones) or `failed` (left out of the answer, so it keeps its links and is tried again after the
+untried ones). The links are `APPLIES_WHEN` with origin `model`; a link judged incorrect with
+`anamnema fit --subject concept:NAME` stays through a new judgement. The finishing chain links
+the owed notes before its lesson stage, the capture worker links a capture's own advice notes
+before placing them, and `remember` links a failure or principle before placing it.
+
+The list is not closed (KinTools open activity list). When a note is advice before an activity
+no listed concept covers, the linker may propose one: a definition, whole-word aliases, file
+types, shell operators, an example action it must reach and a close one it must not. Code
+checks every proposal first (`concepts.guard`: a new short slug, aliases of at least
+`proposal_alias_min_characters` that overlap no listed alias, real operators and suffixes, and
+both examples run through the hook's own recognition); one that fails is reported and links
+nothing. One that passes is stored `unconfirmed` before any link names it, and the lessons
+holding notes linked to it are linked to it too (origin `proposal`, kept through a lesson's
+rebuild). The lesson writer only chooses from the list and its live proposals: it proposes
+nothing, and a name it makes up is left off its lesson. An unconfirmed proposal brings no
+lessons before an action: the action that reaches it is recorded (`fired`, its last action and
+a count) for its review. `anamnema concept --instance ID` reviews them, one decision per call:
+`--status` counts proposals and decisions, `--show NAME` lists its lessons and notes,
+`--confirm NAME` only after it fired, `--fix NAME` corrects the definition, aliases
+(`--alias=--x` for one starting with a dash), file types or operators, `--merge NAME --into
+OTHER` moves its lessons and its notes' links to a concept that exists (a moved link keeps its
+origin and says where it came from), `--drop NAME` takes it off its lessons and notes (the note
+is then `no_fit`, its concept dropped); every decision needs `--reason` and is logged on the
+proposal. A confirmed proposal works like a listed
+concept. The concept road comes once per target and operation in a context window,
+and one concept brings lessons at most `action_concept_budget` times in it
+(KinTools: 326 lessons hung on one concept); the hook keeps both in the session's
+state. A scratch file under the temporary folder and the review command itself reach
+no concept. Lessons stored before this carry no concepts until rebuilt
+(`build-lessons --lesson ID --rejudge`).
 
 The configured `/v1/advice` route takes one strict `action` (the tool name and
 its configured text fields) and an optional `cwd` for admission scope. It returns

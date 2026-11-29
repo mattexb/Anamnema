@@ -1,11 +1,12 @@
 """Explicit fresh native-judge deployment and a fixed tool-free security floor."""
 
 import json
+import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, PrivateAttr, TypeAdapter, ValidationError, model_validator
 
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
@@ -56,13 +57,47 @@ class JudgePolicy(StrictModel):
         return self
 
 
+# A role marker in place of a model name: ``{model:light}`` (KinTools settings_models).
+ROLE_MARKER = re.compile(r"^\{model:([a-z][a-z0-9_-]*)\}$")
+ROLES = TypeAdapter(dict[str, Nonempty])
+
+
 class JudgeConfig(StrictModel):
-    """An operator chooses the executable, dedicated working directory and model explicitly."""
+    """An operator chooses the executable, dedicated working directory and model explicitly.
+
+    ``model`` is a model name, or a role marker such as ``{model:light}`` resolved through the
+    ``models`` file, a JSON object of role to model name (KinTools model roles, alignment feature
+    15): a model its maker retires is one line to change for every judge naming that role.
+    """
 
     executable: Path
     cwd: Path
     model: Nonempty
+    models: Path | None = None
     registry: RegistryConfig | None = None
+    _chosen: str = PrivateAttr(default="")
+
+    @property
+    def chosen_model(self) -> str:
+        """The model the judge runs: the name given, or its role's model."""
+        return self._chosen or self.model
+
+    @model_validator(mode="after")
+    def resolved_role(self) -> Self:
+        """A role marker resolves now, so an undefined role fails at load, never at a call."""
+        found = ROLE_MARKER.match(self.model)
+        if found is None:
+            return self
+        if self.models is None or not self.models.is_absolute():
+            raise ValueError("a model role needs an absolute models file")
+        try:
+            roles = ROLES.validate_json(self.models.read_bytes())
+        except (OSError, ValidationError) as exc:
+            raise ValueError(f"models file cannot be read ({type(exc).__name__})") from exc
+        if found.group(1) not in roles:
+            raise ValueError(f"model role {found.group(1)!r} is not defined in the models file")
+        self._chosen = roles[found.group(1)]
+        return self
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:

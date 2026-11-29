@@ -10,6 +10,7 @@ from anamnema.card_graph import CardGraph
 from anamnema.card_operations import CardRequest, EntityRequest, card_operation, entity_operation
 from anamnema.card_policy import CardPolicy, card_policy
 from anamnema.card_writer import CardWriter
+from anamnema.entity_questions import EntityQuestions
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
@@ -28,6 +29,21 @@ def add_card_arguments(name: str, parser: argparse.ArgumentParser) -> None:
         operations.add_argument("--link", metavar="NOTE")
         operations.add_argument("--pin-note", metavar="NOTE")
         operations.add_argument("--unpin-note", metavar="NOTE")
+        operations.add_argument(
+            "--questions", action="store_true", help="open ambiguities, proposed entities, moves"
+        )
+        operations.add_argument(
+            "--settle",
+            nargs=3,
+            metavar=("NOTE", "NAME", "ENTITY"),
+            help="the note's ambiguous NAME means ENTITY (needs --reason)",
+        )
+        operations.add_argument(
+            "--unlink",
+            metavar="NOTE",
+            help="the note is not about --entity: never linked again (needs --reason)",
+        )
+        parser.add_argument("--limit", type=int, default=20, help="with --questions: each list")
         parser.add_argument("--entity", help="entity name for a settled note link")
         parser.add_argument("--type", dest="entity_type")
         parser.add_argument("--reason")
@@ -66,6 +82,8 @@ def run_cards(
     policy = card_policy(args.cards_config)
     graph = CardGraph(store, policy)
     if args.command == "entities":
+        if args.questions:
+            return EntityQuestions(store).questions(args.instance, args.limit)
         operation, name = _entity_choice(args)
         if operation != "status" and not args.reason:
             raise SetupError("entity mutation requires --reason")
@@ -77,8 +95,13 @@ def run_cards(
                 name=name,
                 kind=args.entity_type,
                 reason=args.reason,
-                note=args.link or args.pin_note or args.unpin_note,
+                note=args.link
+                or args.pin_note
+                or args.unpin_note
+                or args.unlink
+                or (args.settle[0] if args.settle else None),
                 pinned=True if args.pin else None,
+                spoken=args.settle[1] if args.settle else None,
             )
         except ValidationError as exc:
             raise SetupError(
@@ -117,6 +140,10 @@ def _entity_choice(args: argparse.Namespace) -> tuple[Any, str]:
         name = getattr(args, operation)
         if name is not None:
             return ("status" if operation == "show" else operation), name
+    if args.settle is not None:
+        return "settle", args.settle[2]
+    if args.unlink is not None and args.entity:
+        return "unlink", args.entity
     if args.link is not None and args.entity:
         return "link", args.entity
     for operation in ("pin", "unpin"):

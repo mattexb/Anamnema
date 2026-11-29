@@ -1,0 +1,7 @@
+{
+  "use_floor": 0.88,
+  "unused_floor": -1.0,
+  "fade_after": 5,
+  "fade_exempt_kinds": ["principle", "failure", "rule"],
+  "fade_exempt_entity_types": ["self", "family", "person"]
+}

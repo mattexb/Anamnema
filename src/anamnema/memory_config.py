@@ -74,6 +74,8 @@ class MemorySettings(StrictModel):
     entity_event_label: Identifier
     lesson_label: Identifier
     concept_label: Identifier
+    identity_label: Identifier
+    clean_pass_label: Identifier
     source_occurrences: Annotated[int, Field(gt=0)]
     dimensions: Annotated[int, Field(gt=0, le=4096)]
     max_items: Annotated[int, Field(gt=0)]
@@ -100,6 +102,8 @@ class MemorySettings(StrictModel):
             self.entity_event_label,
             self.lesson_label,
             self.concept_label,
+            self.identity_label,
+            self.clean_pass_label,
         )
         if len(set(labels)) != len(labels):
             raise ValueError("graph labels must be distinct")

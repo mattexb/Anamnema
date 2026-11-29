@@ -360,7 +360,7 @@ class DatabaseInstaller:
 
     def _start(self, source: Source, port: int) -> None:
         """Start, then wait for the loopback listener before any bootstrap logs in: a JVM opens
-        Bolt seconds after systemd reports the start (Neo4j's first bootstrap failed on VM1015).
+        Bolt seconds after systemd reports the start (Neo4j's first bootstrap failed on a new VM).
         Readiness is the open port, never a login retried with a possibly wrong password."""
         self._must(self._root(["systemctl", "unmask", source.service]), "service release")
         self._must(self._root(["systemctl", "enable", "--now", source.service]), "service start")
@@ -430,7 +430,7 @@ class DatabaseInstaller:
         url = f"mongodb://127.0.0.1:{self.targets.mongo_port}/admin"
         # Script mode: stdin read as one file, not a REPL fed line by line (a REPL runs each
         # complete statement as it arrives, so a following `else` was a syntax error, and it
-        # echoes the credential-bearing source; found natively on VM1015 by Elian).
+        # echoes the credential-bearing source; found on a native install).
         argv = [self.policy.mongodb.shell, "--quiet", "--norc", url, "--file", "/dev/stdin"]
         return self._run(argv, script.encode())
 

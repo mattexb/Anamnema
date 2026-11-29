@@ -1,0 +1,112 @@
+{
+  "version": "anamnema-v1-2026-11-28",
+  "source": "The generic activities of KinTools concepts.json v2-2026-10-29, with their aliases and file types. Left out: the activities naming one owner's hosts, machines, robots or tools (a robot model, a GPU server, a laptop, a portal, PLC, robot, camera, SD card and emulator activities) and peer-handoff, whose aliases were all one owner's own commands; the aliases naming that owner's own tools were dropped too. An operator adds their own; each name must also be in lessons.json concepts with the same definition.",
+  "concepts": {
+    "commit-changes": {
+      "definition": "Committing, staging or pushing code changes to a git repository.",
+      "aliases": [
+        "git commit",
+        "git push",
+        "git add",
+        "commit the"
+      ]
+    },
+    "code-quality-gate": {
+      "definition": "Running lint, type checks, tests or ratchets before calling code work done.",
+      "aliases": [
+        "ruff",
+        "mypy",
+        "pyright",
+        "tsc",
+        "eslint",
+        "pytest",
+        "vitest",
+        "ratchet",
+        "./check",
+        "sonar"
+      ]
+    },
+    "write-code": {
+      "definition": "Writing or changing program source code in a project.",
+      "aliases": [],
+      "write_suffixes": [
+        ".py",
+        ".ts",
+        ".tsx",
+        ".js"
+      ]
+    },
+    "package-install": {
+      "definition": "Installing Python or system packages.",
+      "aliases": [
+        "pip install",
+        "uv add",
+        "uv pip",
+        "apt install",
+        "apt-get install"
+      ]
+    },
+    "secret-handling": {
+      "definition": "Looking up, reading or listing credentials in a secret store or keyring.",
+      "aliases": [
+        "secret-tool",
+        "keyring"
+      ]
+    },
+    "container-experiment": {
+      "definition": "Starting, recreating or changing Docker containers or compose services.",
+      "aliases": [
+        "docker compose up",
+        "docker run",
+        "compose up",
+        "docker compose down",
+        "--dry-run"
+      ]
+    },
+    "test-database": {
+      "definition": "Creating or using a database for development or tests.",
+      "aliases": [
+        "createdb",
+        "docker run postgres"
+      ]
+    },
+    "secret-in-input": {
+      "definition": "Passing a password or secret through a command's input or into written data: a password on stdin, sudo -S, a secret placed in a file, a request or a message.",
+      "aliases": [
+        "sudo -s",
+        "sshpass",
+        "password-stdin"
+      ]
+    },
+    "task-planning": {
+      "definition": "Presenting work modules, plans and to-do items.",
+      "aliases": [
+        "taskcreate",
+        "module plan"
+      ]
+    },
+    "sqlite-schema-tests": {
+      "definition": "Test fixtures and schemas for SQLite databases, including foreign keys.",
+      "aliases": [
+        "conftest",
+        "foreign_keys",
+        "fixture"
+      ]
+    },
+    "memory-notes": {
+      "definition": "Writing or reorganising memory notes and auto-memory files.",
+      "aliases": [
+        "/memory/"
+      ]
+    },
+    "deployment-handover": {
+      "definition": "Handing install or deploy steps to another session or host, or deploying a service.",
+      "aliases": [
+        "deploy",
+        "install steps",
+        "playbook",
+        "wheel"
+      ]
+    }
+  }
+}

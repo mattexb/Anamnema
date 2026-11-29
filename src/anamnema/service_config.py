@@ -35,6 +35,12 @@ class ServiceSettings(StrictModel):
     unmerge_path: Route
     lesson_path: Route
     advice_path: Route
+    notes_batch_path: Route
+    concepts_path: Route
+    mentions_path: Route
+    entity_questions_path: Route
+    embed_path: Route
+    usefulness_path: Route
     max_request_bytes: Annotated[int, Field(gt=0)]
     max_response_bytes: Annotated[int, Field(gt=0)]
     body_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -59,6 +65,12 @@ class ServiceSettings(StrictModel):
             self.unmerge_path,
             self.lesson_path,
             self.advice_path,
+            self.notes_batch_path,
+            self.concepts_path,
+            self.mentions_path,
+            self.entity_questions_path,
+            self.embed_path,
+            self.usefulness_path,
         ]
         if len(set(routes)) != len(routes):
             raise ValueError("service routes must be distinct")

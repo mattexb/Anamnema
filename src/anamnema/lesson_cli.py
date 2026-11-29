@@ -1,8 +1,9 @@
 """Explicit lesson generation selection and source-independent historical inspection."""
 
 import argparse
+import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -14,7 +15,9 @@ from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonRoute
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.lesson_policy import lesson_policy
+from anamnema.lesson_read import LessonReader
 from anamnema.lesson_reword import reword_routes
+from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
@@ -22,12 +25,21 @@ from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupConfig, SetupError
 
 ROUTES = TypeAdapter(tuple[LessonRoute, ...])
-LESSON_COMMANDS = ("lesson", "build-lessons", "lesson-against", "reword-lesson")
+LESSON_COMMANDS = ("lesson", "build-lessons", "lesson-against", "reword-lesson", "lesson-rules")
 
 
 def add_lesson_arguments(name: str, parser: argparse.ArgumentParser) -> None:
     """Separate current/historical reads from initial aggregation and explicit rebuilds."""
-    if name == "reword-lesson":
+    if name == "lesson-rules":
+        parser.add_argument("--lesson", required=True)
+        parser.add_argument(
+            "--rules-file",
+            type=Path,
+            required=True,
+            help="JSON list of match rules: route, tools, programs, args_any, folder_has, "
+            "file_suffix, background, proven_by; [] removes them",
+        )
+    elif name == "reword-lesson":
         parser.add_argument("--lesson", required=True)
         parser.add_argument(
             "--routes-file",
@@ -82,6 +94,27 @@ def run_lessons(
     return lesson_operation(LessonGraph(graph), builder, args.instance, request)
 
 
+def place_notes(
+    builder: LessonBuilder | None, graph: GraphStore, instance: str, notes: tuple[str, ...]
+) -> dict[str, Any]:
+    """Place hand-written advice notes in lessons at once (KinTools ``remember`` chain). A step
+    that cannot run says so and leaves the notes to the finishing chain; it never undoes the
+    note that was stored."""
+    if builder is None:
+        return {"notes": len(notes), "placed": False, "reason": "no lesson model given"}
+    request = LessonRequest(operation="build", notes=notes)
+    try:
+        result = lesson_operation(LessonGraph(graph), builder, instance, request)
+    except SetupError as exc:
+        return {"notes": len(notes), "placed": False, "reason": str(exc)}
+    return {
+        "notes": len(notes),
+        "placed": True,
+        "lessons": len(result.get("lessons") or []),
+        "unresolved": len(result.get("unresolved") or []),
+    }
+
+
 def run_reword(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
     """Reword one owned lesson's routes from a checked JSON file, as a new version."""
     try:
@@ -93,6 +126,22 @@ def run_reword(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder)
     return reword_routes(
         LessonGraph(graph), encoder, args.instance, args.lesson, routes, args.reason
     )
+
+
+def run_rules(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
+    """Set an owned lesson's match rules from a JSON file (KinTools M4 rules, by hand)."""
+    try:
+        raw = json.loads(args.rules_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise SetupError(f"rules file is invalid ({type(exc).__name__})") from exc
+    if not isinstance(raw, list):
+        raise SetupError("rules file must hold a JSON list")
+    graph.ensure_schema()
+    rules = [cast(dict[str, Any], r) for r in cast(list[object], raw) if isinstance(r, dict)]
+    if len(rules) != len(cast(list[object], raw)):
+        raise SetupError("every match rule must be a JSON object")
+    kept = LessonRoads(graph).set_rules(args.instance, args.lesson, rules)
+    return {"lesson": args.lesson, "rules": kept}
 
 
 def run_against(
@@ -113,3 +162,25 @@ def run_against(
         lesson_policy(args.lessons_config),
         sources,
     )
+
+
+def run_lessons_stopped(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
+    """Every owned lesson with a counterexample, its vote, and which ones stopped coming
+    (KinTools ``lessons-stopped``, 7b8d1c9, alignment feature 11). A lesson whose rebuild is
+    pending is read as stored, so its vote is still shown."""
+    rows = graph.read(
+        f"MATCH (l:{graph.settings.lesson_label} {{instance:$instance}}) "
+        "WHERE size(coalesce(l.against, [])) > 0 RETURN l.lesson_id AS id ORDER BY id",
+        instance=args.instance,
+    )
+    reader = LessonReader(LessonGraph(graph), lesson_policy(args.lessons_config))
+    lessons = [reader.read(args.instance, str(row["id"]), historical=True) for row in rows]
+    shown = [
+        {"id": lesson["lesson_id"], "statement": lesson.get("statement"), **lesson["vote"]}
+        for lesson in lessons
+    ]
+    return {
+        "voted": len(shown),
+        "stopped": sum(bool(r["stopped"]) for r in shown),
+        "lessons": shown,
+    }

@@ -313,19 +313,33 @@ class LessonGraph:
             concepts=list(lesson.concepts),
             vector=list(lesson.embedding),
         )
-        query(tx, f"MATCH (l:{s.lesson_label} {{id:$id}})-[r:APPLIES_WHEN]->() DELETE r", id=key)
+        # The judge's own links are replaced; a link a proposed concept brought (origin
+        # 'proposal', from the note-to-concept linker) stays, and stays in the concept list.
+        query(
+            tx,
+            f"MATCH (l:{s.lesson_label} {{id:$id}})-[r:APPLIES_WHEN]->() "
+            "WHERE coalesce(r.origin, 'lesson') = 'lesson' DELETE r",
+            id=key,
+        )
         for name in lesson.concepts:
             query(
                 tx,
                 f"MATCH (l:{s.lesson_label} {{id:$id}}) "
                 f"MERGE (c:{s.concept_label} {{id:$concept}}) "
                 "ON CREATE SET c.instance=$instance,c.name=$name "
-                "MERGE (l)-[:APPLIES_WHEN]->(c)",
+                "MERGE (l)-[r:APPLIES_WHEN]->(c) SET r.origin=coalesce(r.origin, 'lesson')",
                 id=key,
                 concept=digest([instance, name]),
                 instance=instance,
                 name=name,
             )
+        query(
+            tx,
+            f"MATCH (l:{s.lesson_label} {{id:$id}})-[:APPLIES_WHEN {{origin:'proposal'}}]->"
+            f"(c:{s.concept_label}) WITH l, collect(c.name) AS kept "
+            "SET l.concepts = l.concepts + [x IN kept WHERE NOT x IN l.concepts]",
+            id=key,
+        )
         for episode in lesson.episodes:
             query(
                 tx,

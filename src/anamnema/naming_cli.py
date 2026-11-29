@@ -1,6 +1,7 @@
 """Explicit naming command over the common graph, source and model workflow."""
 
 import argparse
+import random
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,10 @@ def add_naming_arguments(parser: argparse.ArgumentParser) -> None:
     selected = parser.add_mutually_exclusive_group(required=True)
     selected.add_argument("--note", action="append", help="owned note id; repeat as needed")
     selected.add_argument("--pending", action="store_true", help="one bounded pending batch")
+    parser.add_argument(
+        "--sample", type=int, help="with --pending: a random draw of this many pending notes"
+    )
+    parser.add_argument("--seed", type=int, default=0, help="seed of the --sample draw")
     parser.add_argument("--model-file", type=Path, help="explicit local model file")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true")
@@ -45,7 +50,22 @@ def run_naming(
     builder = NamingBuilder(graph, NamingWriter(provider, policy), encoder, sources)
     graph.ensure_schema()
     seeded = builder.graph.seed(args.instance)
-    selected = tuple(
-        args.note or [note["id"] for note in builder.graph.pending(args.instance, policy.batch)]
-    )
+    selected = tuple(args.note or _pending(builder, args, policy.batch))
     return {**builder.build(args.instance, selected, apply=True), "seeded": seeded}
+
+
+def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:
+    """A seeded draw, so the same seed draws the same notes again (KinTools ``name --sample``).
+    The draw picks which notes to look at, never anything secret."""
+    picker = random.Random(seed)  # noqa: S311 - a reproducible sample, not a secret
+    return sorted(picker.sample(ids, min(size, len(ids))))
+
+
+def _pending(builder: NamingBuilder, args: argparse.Namespace, batch: int) -> list[str]:
+    """One bounded pending batch, or a seeded random draw from every pending note."""
+    if args.sample is None:
+        return [note["id"] for note in builder.graph.pending(args.instance, batch)]
+    if args.sample <= 0:
+        raise SetupError("--sample must be positive")
+    every = builder.graph.pending(args.instance, builder.graph.store.settings.max_items)
+    return sample_ids([note["id"] for note in every], args.sample, args.seed)[:batch]

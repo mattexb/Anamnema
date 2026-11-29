@@ -1,0 +1,6 @@
+{
+  "native_event": "SessionStart",
+  "compact_source": "compact",
+  "max_input_bytes": 1048576,
+  "hook_timeout_seconds": 5.0
+}

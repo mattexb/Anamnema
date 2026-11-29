@@ -1,0 +1,241 @@
+"""The concept road and the rule lessons before an action (KinTools port, feature 4).
+
+Real-store lessons, as in test_action_lessons: a lesson linked to an activity concept comes when
+the action reaches that concept, even far in meaning; a lesson whose proven match rule fits comes
+every time, with only the routes whose rules fit.
+"""
+
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_action_lessons import NEAR, Encoder
+from test_lesson_graph import document, tokens
+from test_lesson_graph import lessons as lessons
+
+from anamnema import action_hook, recall_hook
+from anamnema.action_hook import action_hook_policy, run_action
+from anamnema.action_lessons import ActionLessons
+from anamnema.concepts import Concept, Vocabulary, guard, load_vocabulary
+from anamnema.lesson_policy import lesson_policy
+from anamnema.lesson_roads import LessonRoads
+from anamnema.recall_hook import RecallDeployment
+from anamnema.setup_config import SetupError
+
+GATE = {"command": "uv run pytest -q tests", "run_in_background": False}
+RULE = {"route": 0, "tools": ["Bash"], "programs": ["pytest"], "background": False}
+
+
+def save(owner: str, graph: Any, identity: str, concepts: tuple[str, ...] = ()) -> None:
+    # Far in meaning from every action here (the fixture encoder gives them FAR): only the
+    # concept road or a rule can bring them.
+    proposed = document(id=identity, statement=f"{identity} statement", embedding=NEAR)
+    proposed = proposed.model_copy(
+        update={
+            "concepts": concepts,
+            "episodes": (proposed.episodes[0].model_copy(update={"evidence": "ruling"}),),
+        }
+    )
+    graph.write(owner, proposed, 0, tokens(owner, graph))
+
+
+def test_a_concept_the_action_reaches_brings_its_lessons(lessons: Any) -> None:
+    owner, graph = lessons
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    save(owner, graph, "lesson-commit", ("commit-changes",))
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    found = finder.fitting(owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE)
+    assert [(i["id"], i.get("via")) for i in found["lessons"]] == [
+        ("lesson-gate", ["code-quality-gate"])
+    ]
+    plain = finder.fitting(owner, "Bash\ncommand: uv run pytest")
+    assert plain["lessons"] == [] and plain["always"] == []
+
+
+def test_a_proven_rule_brings_its_lesson_every_time_with_its_routes(lessons: Any) -> None:
+    owner, graph = lessons
+    save(owner, graph, "lesson-bg")
+    roads = LessonRoads(graph.store)
+    assert roads.set_rules(owner, "lesson-bg", [{**RULE, "proven_by": ["c001"]}]) == 1
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    found = finder.fitting(owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE)
+    assert [i["id"] for i in found["always"]] == ["lesson-bg"]
+    assert len(found["always"][0]["routes"]) == 1
+    background = {**GATE, "run_in_background": True}
+    assert finder.fitting(owner, "x", None, "Bash", background)["always"] == []
+    roads.set_rules(owner, "lesson-bg", [RULE])  # unproven: not on the live path
+    assert finder.fitting(owner, "x", None, "Bash", GATE)["always"] == []
+    assert roads.set_rules(owner, "lesson-bg", []) == 0
+    assert roads.rule_lessons(owner) == []
+
+
+def test_rules_are_checked_before_they_are_written(lessons: Any) -> None:
+    owner, graph = lessons
+    save(owner, graph, "lesson-bg")
+    roads = LessonRoads(graph.store)
+    with pytest.raises(SetupError, match="route the lesson does not have"):
+        roads.set_rules(owner, "lesson-bg", [{**RULE, "route": 9}])
+    with pytest.raises(SetupError, match="integer route"):
+        roads.set_rules(owner, "lesson-bg", [{"tools": ["Bash"]}])
+    with pytest.raises(SetupError, match="no owned valid lesson"):
+        roads.set_rules(owner, "lesson-gone", [RULE])
+
+
+def test_every_packaged_concept_is_in_the_lesson_vocabulary() -> None:
+    names = {k: c.definition for k, c in load_vocabulary().concepts.items()}
+    assert names == dict(lesson_policy().concepts)
+
+
+def test_a_proposed_concept_passes_its_guard_only_when_its_examples_hold() -> None:
+    from anamnema.action_targets import action_concepts
+
+    vocabulary = load_vocabulary()
+    proposed = Concept("helm-release", "Releasing a chart with helm.", ("helm upgrade",))
+    fires = {"tool": "Bash", "command": "helm upgrade api ./chart"}
+    quiet = {"tool": "Bash", "command": "helm list"}
+    assert guard(vocabulary, proposed, fires, quiet, action_concepts, 5) == []
+    taken = Concept("ruff-again", "Linting.", ("ruff",))
+    problems = guard(vocabulary, taken, fires, quiet, action_concepts, 5)
+    assert any("shorter than" in p for p in problems) and any("overlaps" in p for p in problems)
+    assert Vocabulary("v", {}).of_action("Write", "", "a.py") == set()
+
+
+@pytest.fixture
+def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+
+
+def _pre_tool(tmp_path: Path, tool_input: dict[str, Any], tool: str = "Bash") -> io.StringIO:
+    data = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": tool_input,
+        "cwd": str(tmp_path),
+        "session_id": "s1",
+    }
+    return io.StringIO(json.dumps(data))
+
+
+def test_the_hook_warns_a_foreground_gate_sends_the_input_and_shows_rules_first(
+    tmp_path: Path, bearer: None
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        sent.append(body)
+        lesson = {
+            "id": "L1",
+            "statement": "Gates in the background.",
+            "severity": "normal",
+            "routes": [{"condition": "a gate", "correction": "background", "exception": False}],
+        }
+        return {"always": [lesson], "lessons": []}
+
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    out = run_action(_pre_tool(tmp_path, GATE), deployment, action_hook_policy(), ask)
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith("Foreground gate: this runs pytest in the foreground.")
+    assert context.index("they come every time") < context.index("[L1]")
+    assert sent[0]["tool"] == "Bash" and sent[0]["tool_input"] == GATE
+
+
+def test_a_command_that_only_reads_brings_nothing(tmp_path: Path, bearer: None) -> None:
+    def ask(*_args: Any) -> dict[str, Any]:
+        raise AssertionError("no lessons before a read")
+
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    for command in ("git status", "grep -rn pytest src", "ls -la"):
+        stream = _pre_tool(tmp_path, {"command": command})
+        assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command
+
+
+def test_the_gate_warning_comes_while_the_service_rests(tmp_path: Path, bearer: None) -> None:
+    from anamnema.hook_session import SessionState, save_session, state_path
+
+    path = state_path(tmp_path / "st", "s1")
+    assert path is not None
+    save_session(path, SessionState(resting_until=10**12))
+    deployment = RecallDeployment(
+        instance="aura", cwd=tmp_path, config=tmp_path / "s.json", state_dir=tmp_path / "st"
+    )
+    out = run_action(
+        _pre_tool(tmp_path, GATE), deployment, action_hook_policy(), action_hook.recall_hook.fetch
+    )
+    assert "Foreground gate" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_without_a_check_the_concept_road_brings_only_the_nearest_two(lessons: Any) -> None:
+    """Nearest first by meaning, and capped when nothing judges them."""
+    owner, graph = lessons
+    for number in range(4):
+        save(owner, graph, f"lesson-gate-{number}", ("code-quality-gate",))
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    found = finder.fitting(owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE)
+    concept = [i for i in found["lessons"] if i.get("via")]
+    assert len(concept) == 2
+
+
+def test_a_scratch_file_reaches_no_concept_lessons(lessons: Any) -> None:
+    """A throwaway file is not the work (KinTools)."""
+    from anamnema.action_targets import SCRATCH_PREFIXES
+
+    owner, graph = lessons
+    save(owner, graph, "lesson-code", ("write-code",))
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    scratch = {"file_path": f"{SCRATCH_PREFIXES[0]}probe/x.py"}
+    assert finder.fitting(owner, "Edit x.py", None, "Edit", scratch)["lessons"] == []
+    real = {"file_path": "/home/u/project/src/x.py"}
+    assert [i["id"] for i in finder.fitting(owner, "Edit x.py", None, "Edit", real)["lessons"]] == [
+        "lesson-code"
+    ]
+
+
+def test_the_generic_safety_activity_is_packaged() -> None:
+    """Secret-in-input is generic and kept."""
+    vocabulary = load_vocabulary()
+    assert "secret-in-input" in vocabulary.of_action("Bash", "sshpass -f pw ssh host", "")
+
+
+def test_anamnemas_own_reads_bring_nothing(tmp_path: Path, bearer: None) -> None:
+    """A memory read is not an action."""
+
+    def ask(*_args: Any) -> dict[str, Any]:
+        raise AssertionError("no lessons before a read")
+
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    for command in ("anamnema source --note n1", "anamnema search --question x"):
+        stream = _pre_tool(tmp_path, {"command": command})
+        assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command
+
+
+def test_a_concept_lesson_without_a_vector_is_passed_over_not_a_failure(lessons: Any) -> None:
+    """A null similarity must not reach float() and fail every action."""
+    owner, graph = lessons
+    save(owner, graph, "lesson-bare", ("code-quality-gate",))
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    label = graph.store.settings.lesson_label
+    graph.store.write(
+        lambda tx: tx.run(
+            f"MATCH (l:{label} {{lesson_id:'lesson-bare'}}) REMOVE l.passage_vector"
+        ).consume()
+    )
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    found = finder.fitting(owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE)
+    assert [i["id"] for i in found["lessons"]] == ["lesson-gate"]
+
+
+def test_a_card_command_is_not_taken_for_a_read() -> None:
+    """Card also promotes, demotes and forgets moves, abbreviated flags included."""
+    from anamnema.action_targets import only_reads
+
+    policy = action_hook_policy()
+    for command in (
+        "anamnema card --entity X",
+        "anamnema card --entity X --promote L1 --reason r",
+        "anamnema card --entity X --prom L1 --reason r",
+    ):
+        assert not only_reads("Bash", command, (), policy.read_commands, policy.write_words), (
+            command
+        )

@@ -88,7 +88,7 @@ def test_with_the_condition_check_only_holding_lessons_and_routes_come(lessons):
     assert sorted(check.asked[0][2]) == ["lesson-one", "lesson-two"]
     assert ActionLessons(graph.store, Encoder(), lesson_policy(), check=check).fitting(  # type: ignore[arg-type]
         owner, "Bash\ncommand: ls"
-    ) == {"lessons": []}
+    ) == {"lessons": [], "always": [], "fired": [], "advised": []}
     assert len(check.asked) == 1  # nothing near: the check is not asked
 
 
@@ -116,7 +116,12 @@ def test_http_advice_route_uses_the_bearer_owner(lessons):
     other = client.post(
         settings.advice_path, json=body, headers={"Authorization": "Bearer other-token"}
     )
-    assert other.status_code == 200 and other.json() == {"lessons": []}
+    assert other.status_code == 200 and other.json() == {
+        "lessons": [],
+        "always": [],
+        "fired": [],
+        "advised": [],
+    }
     own = client.post(
         settings.advice_path, json=body, headers={"Authorization": "Bearer own-token"}
     )

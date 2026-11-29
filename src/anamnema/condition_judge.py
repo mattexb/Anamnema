@@ -390,7 +390,7 @@ def condition_check(
     command = (
         str(deployment.executable),
         "--model",
-        deployment.model,
+        deployment.chosen_model,
         *chosen.worker_arguments,
         "--system-prompt",
         chosen.system_prompt,

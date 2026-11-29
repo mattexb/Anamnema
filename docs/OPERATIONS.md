@@ -118,15 +118,19 @@ anamnema nightly --nightly-config FILE --config SETUP --archive-config ARCHIVE -
 ```
 
 The configured installed command runs entity linking, stale-card rebuilding,
-pending naming rounds, unjudged lessons and held-briefing rebuilds. Stage failures
+pending naming rounds, the activity links advice notes are owed (`link-concepts --pending`),
+unjudged lessons and held-briefing rebuilds. Stage failures
 are recorded and independent later stages continue; a failed chain exits nonzero.
 Failed child diagnostics are bounded and retained only in the private run file;
 the returned/printed record reports `diagnostic_kept`, not the diagnostic text.
 Replacements are delivered through the briefing-refresh prompt hook and retain
 required-read debt. The installer sets up the timer `anamnema-nightly.timer`:
-every day at 03:30 with up to 10 minutes of random delay, catching up after the
-machine was off (`nightly_timer.json`). Check it with
-`systemctl --user list-timers anamnema-nightly.timer`. Nightly does not automatically plan new transcript windows:
+every three hours, day and night (00:20, 03:20, 06:20 and so on, up to 10 minutes of
+random delay), catching up after the machine was off (`nightly_timer.json`). No work
+waits for a night the machine may not be on, and a capture's own advice notes do not wait
+for the chain at all: the capture worker places them in lessons right after the capture.
+The command keeps the name `nightly` so existing installs keep their units. Check it with
+`systemctl --user list-timers anamnema-nightly.timer`. The chain does not automatically plan new transcript windows:
 `batch-window` remains an explicit operation over closed, prepared inputs.
 
 ## Verification

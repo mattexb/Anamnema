@@ -27,6 +27,10 @@ class LessonPolicy(StrictModel):
     severities: tuple[Nonempty, ...]
     concepts: dict[str, Nonempty]
     instructions: Nonempty
+    # No longer read: concepts are proposed by the note-to-concept linker (concept_links.json).
+    # Kept so an operator file written before still loads.
+    propose_instructions: str = ""
+    proposal_alias_min_characters: Annotated[int, Field(gt=0)]
     model_options: dict[str, JsonValue]
 
     @model_validator(mode="after")

@@ -1,0 +1,19 @@
+{
+  "root": null,
+  "shared_place": "shared",
+  "protected_kinds": ["identity"],
+  "formats": {
+    "png": [[0, "89504e470d0a1a0a"]],
+    "jpg": [[0, "ffd8ff"]],
+    "gif": [[0, "47494638"]],
+    "webp": [[0, "52494646"], [8, "57454250"]]
+  },
+  "max_bytes": 20000000,
+  "image_label": "AnamnemaImage",
+  "sighting_label": "AnamnemaImageSighting",
+  "pending_dir": null,
+  "find_limit": 5,
+  "recall_floor": 0.85,
+  "recall_limit": 2,
+  "recall_words": ["picture", "pictures", "photo", "photos", "image", "images", "portrait", "portraits", "screenshot", "screenshots", "drawing"]
+}

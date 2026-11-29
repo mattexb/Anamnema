@@ -37,6 +37,9 @@ class CapturePolicy(StrictModel):
     event_time_kinds: tuple[Nonempty, ...]
     max_marks: Annotated[int, Field(gt=0)]
     max_text_characters: Annotated[int, Field(gt=0)]
+    # At most this many of a capture's own advice notes are placed in lessons right after it
+    # (KinTools capture.chain_limit 40); older pending notes wait for the finishing chain.
+    chain_limit: Annotated[int, Field(gt=0)] = 40
 
     def check(self, speech: SpeechPolicy) -> None:
         """Refuse a split catalogue or incomplete named capture grammar."""
@@ -225,3 +228,26 @@ def is_capture_boundary(
     return record.kind == "summary" or (
         last_turn and record.kind == "conversation" and _owner_prompt(record, policy, speech)
     )
+
+
+def owner_turns(
+    snapshot: Snapshot, policy: CapturePolicy, speech: SpeechPolicy
+) -> dict[str, tuple[str, str]]:
+    """For each agent record, the owner prompt that opened its turn: its record id and words.
+
+    The card growth judges a marked fact against what the owner said in that turn (KinTools
+    ``turn_prompt``); a record before any owner prompt has none.
+    """
+    reader = ClaudeSpeechReader(speech)
+    opened: tuple[str, str] = ("", "")
+    turns: dict[str, tuple[str, str]] = {}
+    for record in snapshot.records:
+        if record.kind != "conversation":
+            continue
+        if _owner_prompt(record, policy, speech):
+            row = reader.translate(record, record.source_line)
+            words = row.text if isinstance(row, Row) and row.speaker == "owner" else ""
+            opened = (record.identity, words)
+        elif opened[0]:
+            turns[record.identity] = opened
+    return turns

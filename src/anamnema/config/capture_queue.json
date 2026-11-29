@@ -17,6 +17,7 @@
   "lock_poll_seconds": 0.01,
   "job_timeout_seconds": 120.0,
   "max_worker_seconds": 600.0,
+  "lesson_chain_seconds": 300.0,
   "max_output_bytes": 524288,
   "read_chunk_bytes": 65536,
   "directory_mode": 448,

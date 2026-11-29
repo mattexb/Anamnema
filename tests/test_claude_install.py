@@ -159,7 +159,7 @@ def test_a_receipt_for_another_settings_file_or_bad_json_is_refused(tmp_path: Pa
 def test_a_fresh_login_without_the_settings_directory_gets_one_private_level(
     tmp_path: Path,
 ) -> None:
-    # VM1015, 2026-11-23: Claude Code makes ~/.claude on its first run, so a fresh install had none.
+    # Claude Code makes ~/.claude on its first run, so a fresh install had none.
     settings = tmp_path / "claude" / "settings.json"
     installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
     assert installer.apply(_bindings(tmp_path))["changed"] is True

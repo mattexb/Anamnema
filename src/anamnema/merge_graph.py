@@ -179,6 +179,13 @@ class MergeGraph:
         content.setdefault("said_at", None)
         if digest(content) != stored["fingerprint"]:
             raise SetupError("stored occurrence fingerprint differs; no automatic repair")
+        if stored.get("grown"):
+            # A repeat a card growth counted: its note is stored already, so undoing it only
+            # takes the occurrence away (card_growth_store.add_repeat).
+            self.store.write(
+                lambda tx: self._finish_undo(tx, instance, alias, rows[0]["root"], reason)
+            )
+            return {"note": alias, "left": rows[0]["root"], "undone": True}
         try:
             original = MemoryNote.model_validate_json(rows[0]["proposal"])
         except ValidationError as exc:

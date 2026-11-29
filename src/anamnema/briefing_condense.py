@@ -3,7 +3,7 @@
 The condensed claims name the draft claims they carry (``d1``, ``d2``, ...). A draft claim
 that no accepted condensed claim carries goes to the further pages, never away, even when a
 kept claim cites the same note. ``carries`` count only for a claim that passed validation: a
-dropped claim written with a kept claim's text carries nothing (Elian, 2026-11-22). A claim
+dropped claim written with a kept claim's text carries nothing. A claim
 citing a note the draft did not cite is dropped whole. A failed condense is a recorded problem
 and the draft stays as it was.
 """

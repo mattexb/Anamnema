@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from anamnema.archive_models import digest
+from anamnema.facets import facet_policy, facets_of, record_project
 from anamnema.graph_store import GraphStore, MemoryConflict
 from anamnema.graph_topics import GraphTopics
 from anamnema.marked_capture import CaptureMark, CapturePolicy, capture_semantics, record_marks
@@ -38,6 +39,7 @@ class CaptureWriter:
         speech: SpeechPolicy,
     ) -> None:
         policy.check(speech)
+        self.facets = facet_policy()
         if store.settings.dimensions != encoder.policy.dimensions:
             raise SetupError("capture graph/encoder dimensions differ")
         if policy.max_text_characters > store.settings.max_note_characters:
@@ -86,6 +88,11 @@ class CaptureWriter:
             note=identity,
         )
         return rows[0]["note"] if rows else None
+
+    def _project(self, instance: str, source: str) -> str | None:
+        """The project the marked line was written in: its record's folder (KinTools)."""
+        records = self.sources.records(instance, (source,))
+        return record_project([r.source for r in records])
 
     def apply(self, instance: str, marks: tuple[CaptureMark, ...]) -> dict[str, Any]:
         """Verify every input first; committed prefixes are discoverable and safe to retry."""
@@ -137,6 +144,9 @@ class CaptureWriter:
                     said_at=mark.timestamp,
                     event_time=mark.timestamp if kind in self.policy.event_time_kinds else None,
                     capture_origin=origin,
+                    facets=facets_of(
+                        mark.text, self._project(instance, mark.source_id), self.facets
+                    ),
                     **vectors.model_dump(),
                 )
                 inserted = self.store.put(instance, (proposal,))

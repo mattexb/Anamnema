@@ -39,7 +39,7 @@ failures produce a nonzero result, never a successful empty extraction. Reuse
 revalidates saved output/provenance and never silently repairs corruption.
 Attempt records retain safe per-chunk failure events and unresolved chunk IDs,
 including HTTP status or schema/timeout category, without raw response bodies.
-One worker processes a window's chunks, one after another; the nightly run and
+One worker processes a window's chunks, one after another; the finishing chain and
 the batch commands in [OPERATIONS.md](OPERATIONS.md) schedule the windows.
 
 ## Commands
@@ -187,7 +187,9 @@ invent a compaction boundary: retain exact source IDs and report cited-only,
 partial context. Source display must retain genuine marked lines in that case.
 Dry-run and empty capture make no secret, model or store calls. Explicit apply
 archives/verifies source, embeds without a notes-model call, stores and places.
-Lessons and cards are built by the nightly run ([OPERATIONS.md](OPERATIONS.md));
+A capture's own advice notes are placed in lessons right after it, when the capture
+deployment names `lesson_model_file`; other lessons and cards are built by the finishing
+chain every three hours ([OPERATIONS.md](OPERATIONS.md));
 the installed Stop hook queues turn-end capture (`capture-events`).
 
 `--last-turn`, mutually exclusive with `--whole`, selects dialogue after the latest

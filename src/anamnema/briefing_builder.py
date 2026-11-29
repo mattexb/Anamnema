@@ -1,14 +1,22 @@
 """Owned evidence to structured recall and an immutable, independently verified bundle."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import JsonValue, TypeAdapter
 
 from anamnema.archive_models import canonical, digest
-from anamnema.briefing_condense import condense
+from anamnema.briefing_change import changed_since, rebuild_policy
+from anamnema.briefing_condense import CUT_FOR_SIZE, condense
 from anamnema.briefing_files import BriefFiles
 from anamnema.briefing_inputs import prepare_briefing
-from anamnema.briefing_models import BriefAnswer, BriefLedger, CombinedBrief
+from anamnema.briefing_models import (
+    LOST_IN_COMBINING,
+    UNACCOUNTED,
+    BriefAnswer,
+    BriefLedger,
+    CombinedBrief,
+)
 from anamnema.briefing_policy import BriefingPolicy
 from anamnema.briefing_render import render_briefing
 from anamnema.briefing_select import BriefSelector, brief_selector, select_briefing
@@ -48,33 +56,51 @@ class BriefBuilder:
             raise SetupError("briefing rebuild selectors are invalid")
         selectors = tuple(brief_selector(key) for key in keys if isinstance(key, str))
         selected = select_briefing(self.graph, instance, selectors, self.graph.settings.max_items)
-        unchanged = (
+        same_reader = (
             previous.metadata.get("status") == "ready"
-            and previous.metadata.get("input") == digest(JSON_VALUE.validate_python(selected.notes))
             and previous.metadata.get("policy") == digest(self.policy.model_dump(mode="json"))
             and previous.metadata.get("speech") == digest(self.speech.model_dump(mode="json"))
             and previous.metadata.get("judge") == self.judge.identity
             and previous.metadata.get("unresolved") == list(selected.unresolved)
         )
-        if unchanged:
+        same_notes = previous.metadata.get("input") == digest(
+            JSON_VALUE.validate_python(selected.notes)
+        )
+        # A change under the threshold keeps the briefing and says it is behind, with the count
+        # (KinTools task 113); a different reader, or a record that cannot show what it was
+        # built from, always rebuilds.
+        change = changed_since(dict(previous.metadata), selected.notes)
+        if same_reader and (same_notes or not change.due(rebuild_policy())):
             return {
                 "briefing": identity,
                 "status": "ready",
                 "pages": [str(page) for page in pages],
                 "metadata": previous.metadata,
                 "unchanged": True,
+                "behind": "" if same_notes else change.reason,
                 "rebuilt_from": identity,
             }
+        found = previous.metadata.get("origins")
+        origins = tuple(o for o in found if isinstance(o, dict)) if isinstance(found, list) else ()
         return {
-            **self.build(instance, subject, selectors),
+            **self.build(
+                instance, subject, selectors, str(previous.metadata.get("parent") or ""), origins
+            ),
             "unchanged": False,
             "rebuilt_from": identity,
         }
 
     def build(
-        self, instance: str, subject: str, selectors: tuple[BriefSelector, ...]
+        self,
+        instance: str,
+        subject: str,
+        selectors: tuple[BriefSelector, ...],
+        parent: str = "",
+        origins: tuple[dict[str, Any], ...] = (),
     ) -> dict[str, Any]:
         """Generate only from owned source-verified notes; persist partial accounting visibly."""
+        # When the build started: a note added, checked or rewritten after it is a change.
+        started = datetime.now(UTC).isoformat()
         subject = " ".join(scrub(subject, self.speech)[0].split())
         if not subject:
             raise SetupError("briefing subject is empty")
@@ -94,6 +120,16 @@ class BriefBuilder:
                 continue
             eligible.append(note)
         inputs = prepare_briefing(eligible, sources, self.policy, self.speech)
+        # Past the read limit the first notes are read and the rest left as a tail: the first
+        # page is still served, never nothing (KinTools ``_within_reach``).
+        ledger.beyond = set(inputs.unread)
+        warnings: list[str] = []
+        if inputs.broad:
+            warnings.append(self.policy.broad_warning)
+        if inputs.unread:
+            read = len(selected.notes) - len(inputs.unread)
+            found = len(selected.notes)
+            warnings.append(self.policy.partial_warning.format(read=read, found=found))
         models: set[str] = set()
         for batch in inputs.batches:
             prompt = self.policy.instructions + "\n\nSubject: " + subject + "\n\n" + batch.text
@@ -106,7 +142,7 @@ class BriefBuilder:
             models.update(result.models)
         if len(inputs.batches) > 1 and ledger.claims:
             self._combine(subject, ledger, models)
-        rendered = render_briefing(subject, ledger, self.policy)
+        rendered = render_briefing(subject, ledger, self.policy, warnings=warnings)
         condensed = False
         if ledger.claims and rendered.tokens_estimated[0] > self.policy.ceiling:
             header = rendered.pages[0].split("\n## ", 1)[0]
@@ -115,7 +151,11 @@ class BriefBuilder:
                 ledger.claims = result.front
                 models.update(result.models)
                 rendered = render_briefing(
-                    subject, ledger, self.policy, carried_overflow=result.overflow
+                    subject,
+                    ledger,
+                    self.policy,
+                    carried_overflow=result.overflow,
+                    warnings=warnings,
                 )
                 condensed = True
         metadata: dict[str, Any] = {
@@ -136,6 +176,19 @@ class BriefBuilder:
             "tokens_estimated": list(rendered.tokens_estimated),
             "oversized_pages": list(rendered.oversized_pages),
             "condensed": condensed,
+            # What a later request on the same subject checks against (KinTools ledger): the
+            # notes page 1 cites, the notes judged off the subject, each further page's notes,
+            # and the briefing this one narrows.
+            "cited": list(rendered.cited_pages[0]) if rendered.cited_pages else [],
+            "judged": judged(ledger, rendered.cited_pages),
+            "pages": [list(cited) for cited in rendered.cited_pages[1:]],
+            "parent": parent,
+            # The subjects first asked behind a compaction rebuild, each with its first
+            # selectors (KinTools ``origins``); empty for a briefing built from its own ask.
+            "origins": list(origins),
+            # The notes past the read limit, for a later build under this one (KinTools).
+            "tail": sorted(ledger.beyond),
+            "started": started,
         }
         identity = self.files.save(instance, rendered, JSON_OBJECT.validate_python(metadata))
         manifest, pages = self.files.read(instance, identity)
@@ -189,3 +242,14 @@ class BriefBuilder:
             return
         ledger.combine(result.answer, labels)
         models.update(result.models)
+
+
+def judged(ledger: BriefLedger, cited_pages: tuple[tuple[str, ...], ...]) -> list[str]:
+    """The notes the judge itself left out as off the subject: never one it skipped, one lost in
+    combining, one cut for size (its claim is on a further page), one cited or never read
+    (KinTools ``explicit``: otherwise a request for such a note is told
+    it is already covered)."""
+    written = {UNACCOUNTED, LOST_IN_COMBINING, CUT_FOR_SIZE}
+    cited = {note for page in cited_pages for note in page}
+    explicit = {item.note for item in ledger.left_out if item.reason not in written}
+    return sorted((explicit & ledger.processed) - cited)

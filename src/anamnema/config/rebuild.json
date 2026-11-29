@@ -1,0 +1,9 @@
+{
+  "min_changed_notes": 5,
+  "min_changed_share": 0.05,
+  "unchanged": "Briefings {members} were not rebuilt: no note on their subject was added, checked or rewritten since they were built, so they are current.",
+  "behind": "Briefing {name} was not rebuilt: {reason} since it was built, under the rebuild threshold. It does not speak for those notes; search them when they matter.",
+  "pending": "Briefings {members} are from before the compaction; their rebuild is still running and is announced when ready, so treat them as possibly stale until then.",
+  "failed": "The rebuild after the compaction failed ({reason}); briefings {members} are kept as they were. Work goes on; the memory is as before the compaction.",
+  "question": "Carried over a compaction: the subjects below were held together before it. Cover each one as its own focus, so none is lost in the others:\n{focus}"
+}
