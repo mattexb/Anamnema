@@ -1,5 +1,7 @@
 {
   "candidates": 20,
   "min_similarity": 0.78,
-  "max_action_characters": 4000
+  "max_action_characters": 4000,
+  "concept_candidates": 8,
+  "unchecked_concept_lessons": 2
 }

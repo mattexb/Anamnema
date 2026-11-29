@@ -1,4 +1,8 @@
-"""The nightly finishing chain after a window batch has stored its notes.
+"""The finishing chain after a window batch has stored its notes.
+
+Its timer runs it every three hours, day and night, and catches up after the machine was off
+(``nightly_timer.json``): no work waits for a night the machine may not be on. A capture's own
+advice notes do not wait for it at all: the capture worker places them at once.
 
 Each stage runs the installed command a person would run by hand, so the chain adds no second
 code path: link due notes to entities, rebuild the cards those links made stale, name pending
@@ -11,7 +15,8 @@ each run's record is kept beside it.
 import argparse
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,6 +65,9 @@ class NightlyConfig(StrictModel):
     naming_rounds: int = Field(gt=0)
     max_cards: int = Field(gt=0)
     lesson_batch: int = Field(gt=0)
+    # Advice notes owed an activity link, judged per run before the lessons (the source project place:
+    # link --pending, then aggregate); the first run on an older store works through them.
+    concept_link_limit: int = Field(default=200, gt=0)
     stage_deadline_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_output_bytes: int = Field(gt=0)
     diagnostic_tail_bytes: int = Field(
@@ -67,6 +75,10 @@ class NightlyConfig(StrictModel):
     )
     history: int = Field(gt=0)
     briefings: NightlyBriefings | None = None
+    # Hours an advice note may stay in no lesson before the run fails on it (the source project
+    # ``capture.deadline_hours`` 24: one working day covers a session that runs all day without
+    # compacting and one outage). Null turns the check off; the record then says not checked.
+    placement_deadline_hours: float | None = Field(default=24.0, gt=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:
@@ -116,8 +128,12 @@ READ_CHUNK_BYTES = 65536
 STDERR_KEY = "_stderr"
 # The parsers that accept each option (memory_cli.py, entity_link_cli.py); brief takes no
 # --extraction-config and link-entities no --search-config.
-EXTRACTION_COMMANDS = frozenset({"link-entities", "build-cards", "name-notes", "build-lessons"})
-SEARCH_COMMANDS = frozenset({"build-cards", "name-notes", "build-lessons", "brief"})
+EXTRACTION_COMMANDS = frozenset(
+    {"link-entities", "build-cards", "name-notes", "link-concepts", "build-lessons"}
+)
+SEARCH_COMMANDS = frozenset(
+    {"build-cards", "name-notes", "link-concepts", "build-lessons", "brief"}
+)
 
 
 @dataclass(frozen=True)
@@ -173,7 +189,9 @@ def due_entities(graph: GraphStore, instance: str, limit: int) -> list[str]:
     s = graph.settings
     rows = graph.read(
         f"MATCH (e:{s.entity_label} {{instance:$instance}}) "
-        "WHERE e.status<>'dropped' AND NOT coalesce(e.card_valid,false) "
+        # A card grown in the dialogue is current but owed a rewrite (card_growth_store).
+        "WHERE e.status<>'dropped' AND (NOT coalesce(e.card_valid,false) "
+        "OR coalesce(e.card_owed,false)) "
         f"AND EXISTS {{ MATCH (:{s.note_label})-[:ABOUT_ENTITY]->(e) }} "
         "RETURN e.name AS name ORDER BY e.updated_at LIMIT $limit",
         instance=instance,
@@ -182,16 +200,44 @@ def due_entities(graph: GraphStore, instance: str, limit: int) -> list[str]:
     return [row["name"] for row in rows]
 
 
-def lesson_notes(graph: GraphStore, instance: str, kinds: tuple[str, ...], limit: int) -> list[str]:
-    """Active advice notes no lesson has judged yet, oldest first."""
+def lesson_notes(
+    graph: GraphStore,
+    instance: str,
+    kinds: tuple[str, ...],
+    limit: int,
+    ids: list[str] | None = None,
+) -> list[str]:
+    """Active advice notes no lesson has judged yet, oldest first; with ``ids``, only those
+    (a capture's own notes, the source project ``capture.chain``)."""
     rows = graph.read(
         f"MATCH (n:{graph.settings.note_label} {{instance:$instance}}) "
         "WHERE n.insertion_complete=true AND n.status='active' AND n.kind IN $kinds "
         "AND n.lesson_state IS NULL AND NOT coalesce(n.wrong_open,false) "
+        "AND ($ids IS NULL OR n.note_id IN $ids) "
         "RETURN n.note_id AS id ORDER BY n.created_at, n.note_id LIMIT $limit",
         instance=instance,
         kinds=list(kinds),
         limit=limit,
+        ids=ids,
+    )
+    return [row["id"] for row in rows]
+
+
+def overdue_unplaced(
+    graph: GraphStore, instance: str, kinds: tuple[str, ...], hours: float
+) -> list[str]:
+    """Active advice notes stored over ``hours`` ago that no lesson has judged (the source project
+    ``overdue_unplaced``): every lesson stage missed them, so no lesson can bring them back."""
+    rows = graph.read(
+        f"MATCH (n:{graph.settings.note_label} {{instance:$instance}}) "
+        "WHERE n.insertion_complete=true AND n.status='active' AND n.kind IN $kinds "
+        "AND n.lesson_state IS NULL AND NOT coalesce(n.wrong_open,false) "
+        "AND n.created_at < datetime() - duration({seconds:$seconds}) "
+        "RETURN n.note_id AS id ORDER BY n.created_at, n.note_id LIMIT $limit",
+        instance=instance,
+        kinds=list(kinds),
+        seconds=round(hours * 3600),
+        limit=graph.settings.max_items,
     )
     return [row["id"] for row in rows]
 
@@ -231,14 +277,19 @@ class Nightly:
                 self._links(),
                 *self._cards(),
                 *self._naming(),
+                self._concept_links(),
                 *self._lessons(),
                 *self._briefings(),
             ]
             failed = [s["stage"] for s in stages if s.get("exit") != 0]
+            placement = self._placement()
+            if placement.get("overdue") or "error" in placement:
+                failed.append("placement")
             record = {
                 "started": started,
                 "finished": datetime.now(UTC).isoformat(),
                 "stages": stages,
+                "placement": placement,
                 "failed": failed,
             }
             self._keep(record)
@@ -248,6 +299,26 @@ class Nightly:
                     {k: v for k, v in stage.items() if k != "diagnostic"} for stage in stages
                 ],
             }
+
+    def _placement(self) -> dict[str, Any]:
+        """After the lesson stage: advice notes past the deadline fail the run, never silently."""
+        c = self.config
+        if c.placement_deadline_hours is None:
+            return {"checked": False}
+        try:
+            left = overdue_unplaced(
+                self.graph, c.instance, c.lesson_kinds, c.placement_deadline_hours
+            )
+        except SetupError as exc:
+            # A check that cannot run says so and fails the run; the night's record is still
+            # kept, every stage's outcome with it (the source project placement_warning).
+            return {"checked": False, "error": str(exc)}
+        return {
+            "checked": True,
+            "deadline_hours": c.placement_deadline_hours,
+            "overdue": len(left),
+            "notes": left,
+        }
 
     def _links(self) -> dict[str, Any]:
         c = self.config
@@ -296,6 +367,20 @@ class Nightly:
                 break
         return results
 
+    def _concept_links(self) -> dict[str, Any]:
+        """Advice notes owed an activity link are judged before the lessons are built."""
+        c = self.config
+        command = [
+            *self._base("link-concepts"),
+            "--pending",
+            "--limit",
+            str(c.concept_link_limit),
+            "--model-file",
+            str(c.lesson_model_file),
+            "--apply",
+        ]
+        return self._stage("concept-links", command)
+
     def _lessons(self) -> list[dict[str, Any]]:
         c = self.config
         notes = lesson_notes(self.graph, c.instance, c.lesson_kinds, c.lesson_batch)
@@ -306,14 +391,46 @@ class Nightly:
             command += ["--note", note]
         return [self._stage("lessons", command)]
 
-    def _briefings(self) -> list[dict[str, Any]]:
+    def rebuild(self, members: list[str]) -> list[dict[str, Any]]:
+        """Rebuild these held bundles now, under the chain's lock (a compaction's rebuild)."""
+        with self.locked():
+            return self._briefings(members)
+
+    @contextmanager
+    def locked(self) -> Generator[None]:
+        """The chain's own lock: one chain or compaction rebuild at a time per state folder."""
+        c = self.config
+        self.files.directory(c.state_directory)
+        with self.files.locked(c.state_directory / ".nightly.lock"):
+            yield
+
+    def brief_stage(self, name: str, request: Path) -> dict[str, Any]:
+        """Build one briefing from a request file, as the briefing stage builds a rebuild."""
+        b = self.config.briefings
+        if b is None:
+            raise SetupError("the chain has no briefing stage")
+        command = [
+            *self._base("brief"),
+            "--request",
+            str(request),
+            "--judge-config",
+            str(b.judge_config),
+            "--briefing-root",
+            str(b.briefing_root),
+            "--apply",
+        ]
+        return self._stage(name, command)
+
+    def _briefings(self, members: list[str] | None = None) -> list[dict[str, Any]]:
         """Rebuild held bundles; a changed ready rebuild becomes that bundle's replacement."""
         c, b = self.config, self.config.briefings
         if b is None:
             return []
         results: list[dict[str, Any]] = []
         replaced: dict[str, str] = {}
-        for identity in held_briefings(b.stack_root, c.instance)[: b.max_rebuilds]:
+        behind: dict[str, str] = {}
+        chosen = members if members is not None else held_briefings(b.stack_root, c.instance)
+        for identity in chosen[: b.max_rebuilds]:
             command = [
                 *self._base("brief"),
                 "--rebuild",
@@ -333,8 +450,13 @@ class Nightly:
                 and cast(dict[str, Any], summary).get("unchanged") is False
             ):
                 replaced[identity] = str(cast(dict[str, Any], summary)["briefing"])
+            elif isinstance(summary, dict) and cast(dict[str, Any], summary).get("behind"):
+                # Kept under the rebuild threshold: the session is told it is behind.
+                behind[identity] = str(cast(dict[str, Any], summary)["behind"])
             results.append(result)
-        record_replacements(c.state_directory, c.instance, replaced, b.max_replacements_bytes)
+        record_replacements(
+            c.state_directory, c.instance, replaced, b.max_replacements_bytes, behind
+        )
         return results
 
     def _keep(self, record: dict[str, Any]) -> None:

@@ -27,6 +27,8 @@ class SourceDisplay:
         self, instance: str, note: dict[str, Any], cited: tuple[Record, ...], lookup: Lookup
     ) -> dict[str, JsonValue]:
         """Show bounded context or an explicit unavailable reason, never a guessed window."""
+        if note.get("substrate") == MANUAL_SUBSTRATE:
+            return manual_rows(cited)
         if not note.get("window"):
             if (
                 note.get("capture_mode") == "marked"
@@ -82,6 +84,32 @@ class SourceDisplay:
                 "dropped": {name: count for name, count in speech.dropped.items()},
             },
         }
+
+
+MANUAL_SUBSTRATE = "manual"
+
+
+def manual_rows(cited: tuple[Record, ...]) -> dict[str, JsonValue]:
+    """A handwritten entry (``anamnema remember``) as its own original: who wrote it, when, and
+    its words, cited; the transcript record it names is opened with ``--raw``."""
+    rows: list[JsonValue] = [
+        {
+            "speaker": str(record.source.get("author") or "owner"),
+            "at": str(record.source.get("at") or record.timestamp),
+            "text": str(record.source.get("text") or ""),
+            "cited": True,
+        }
+        for record in cited
+        if record.substrate == MANUAL_SUBSTRATE
+    ]
+    return {
+        "rows": rows,
+        "context": {
+            "status": "partial",
+            "source_only": True,
+            "reason": "handwritten entry: its own original, no conversation window",
+        },
+    }
 
 
 def unavailable(reason: str) -> dict[str, JsonValue]:

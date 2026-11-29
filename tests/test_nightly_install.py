@@ -55,7 +55,7 @@ def test_the_oneshot_and_timer_pass_the_native_parser_and_never_restart(tmp_path
     service, timer = bodies["anamnema-nightly.service"], bodies["anamnema-nightly.timer"]
     assert "Type=oneshot" in service and "Restart" not in service and "[Install]" not in service
     assert '/nightly %%h.json"' in service
-    assert "OnCalendar=*-*-* 03:30:00" in timer and "WantedBy=timers.target" in timer
+    assert "OnCalendar=*-*-* 00/3:20:00" in timer and "WantedBy=timers.target" in timer
     for name, body in bodies.items():
         (tmp_path / name).write_text(body, encoding="utf-8")
     completed = subprocess.run(  # noqa: S603 - resolved native parser, synthetic units

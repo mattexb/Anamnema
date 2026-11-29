@@ -1,0 +1,11 @@
+{
+  "source": "the source project 7b8d1c9 entities grow_instructions, grow_kinds and grow_person_words ( a card grows in the dialogue).",
+  "instructions": "You are the assistant whose memory this is. In a conversation you marked facts about someone or something you know, each to join that entity's card. You get the person's words of this turn, then each marked fact, labelled m1, m2, ..., with the lines of the card it names, labelled l1, l2, .... For each marked fact answer:\n1. said: true only if the person's words of this turn state the fact, plainly or in other words. Your own deduction, a guess, what you found by yourself, or a fact the person only asked about is false. Never judge whether it is true: a person's word is what was said.\n2. same: the label of the card line that already states this same fact, else empty. Only the same fact: a line on a related subject, or a fact that adds a detail the line lacks, is not the same.\n3. clashes: the label of a card line that cannot be true together with this fact, else empty. Two statements true on different levels (lived and legal, then and now) do not clash.\n4. kind: only for a fact whose name has no card yet: what the name is, one of person, place, company, machine; none when it is software, a tool, a project, a session or not a proper name. Empty for any other fact. When the fact says the name may be a card shown below it, answer same if it is that same person, whose surname has now come, and judge same and clashes against those lines; if it is someone else, answer what the name is and leave same and clashes empty.\n\nAnswer with JSON only, no prose: {\"marks\": [{\"mark\": \"m1\", \"said\": true, \"same\": \"\", \"clashes\": \"\", \"kind\": \"\"}]} with every marked fact present.",
+  "kinds": [
+    "person",
+    "place",
+    "company",
+    "machine"
+  ],
+  "person_words": 2
+}

@@ -76,6 +76,20 @@ each event below `hook_budget_fraction` of that timeout (half by default). On a
 clean Debian 13 machine, with a 300 MiB transcript: Stop 1.67 s, PreCompact
 1.56 s, End 1.56 s.
 
+A card grows in the dialogue (the source project card growth). When the capture deployment
+names `growth_judge_config` (a native judge deployment, as for briefings), a captured
+`fact(<name>): ...` line is judged, in one call per turn, against the owner's words of
+that turn and the lines of the card it names: a fact the owner did not say stays a plain
+note; a fact a line already holds is a repeat under that line's first sound note, which
+the undo of `anamnema unmerge` removes again; anything else joins the card by its rating,
+the other lines untouched, the card staying current and owed a rewrite (the finishing chain
+gives it). A name with no card gets one when the judge calls it a person, place, company
+or machine (`config/growth.json` `kinds`), not for a person named by one word; a card named
+by a first name takes the surname when the judge reads the same person, the old name kept
+as a spoken name. A shared or unknown name, or a secret, reaches no card, and a failure
+leaves the note stored and plain. `anamnema capture --growth-judge-config FILE` does the
+same by hand. The card footer asks for such lines.
+
 The hook starts no child and no service: the watcher
 (`anamnema capture-events drain --apply --watch`, installed as a user service)
 does the work. `capture_installation` builds all three hook commands and the
@@ -293,6 +307,18 @@ native transcript. Configuration contains `instance`, `state_root`, and
 nonsecret policy. No user paths, identity contents or service accounts are
 inferred. Native settings are neither read nor changed by these commands.
 
+The critical identity entries live in the store and reach a session through a boot file
+(the source project `identity`). `anamnema identity add --instance ID --file PATH --entity NAME --text
+TEXT` adds an entry about one live entity; `drop --id UUID --reason TEXT` takes it out, kept
+with why; `export` only writes. Every change rewrites the file at once from one read of the
+store, so it never lags by a forgotten export. The file is JSONL: a header with schema,
+instance, the store revision, the count and the sha256 of the lines, then one entry per line.
+An export older than the file never replaces it; the previous good file is kept as
+`<file>.prev`, and `<file>.stale` marks a failed export until the next one succeeds. List the
+file in `identity_files`: session start checks it against its header and reads the previous
+good copy, saying so, when it is damaged, and says when it is stale. The path is the
+instance's own and always explicit.
+
 Every handler logs success/error to stderr without content or tokens. Start
 errors add visible context. Missing identity sources or a missing staged snapshot
 do not invent read debt or persist an error-only Stop gate; an existing required
@@ -305,14 +331,91 @@ Retrying start after source repair creates the previously unavailable identity r
 State paths must have no symlink ancestors. Anamnema runs on Linux (Debian 13).
 
 `anamnema recall-hook` runs on UserPromptSubmit: it reads the native JSON on stdin
-and brings related notes into the conversation. `anamnema briefing-refresh` runs
+and brings related notes into the conversation. A message under `min_prompt_words`
+words of its own (quoted or pasted text not counted), or one starting with `/` or
+`<command-`, brings nothing. With the deployment's
+`state_dir`, each session keeps its own state, as in the source project: a note already brought
+in the session never comes again; a message still on the last subject (its question
+vector at least `same_topic_similarity` close to the last one) brings nothing; all
+prompts share one budget of `session_characters`, a line going whole or not at all;
+and a search that got no answer (the service unreachable or late) is kept, at most
+`missed_kept` at once. Every waiting search is tried against the next answered
+prompt, its notes shown only while that prompt is still on its subject
+(`missed_similarity`), and then leaves the queue; one that fails again stays, up to
+`missed_retries` tries, and the prompt's own notes still come.
+`anamnema result-hook` runs on PostToolUse and PostToolUseFailure with the same
+deployment file: after a failed call it reads the lines of its error and output that
+name a failure (`markers`, from the last `result_characters`), after a call that
+succeeded only a command's separate stderr, and brings the notes close to them, at
+most `max_notes`, sharing the session's state and budget (never a note already
+brought; the same failure again brings nothing). The tool's text only chooses the
+search; none of it reaches the context. Without `state_dir` it adds nothing.
+`anamnema briefing-refresh` runs
 on the same event and delivers a rebuilt briefing ([BRIEFINGS.md](BRIEFINGS.md)).
 `anamnema action-hook` runs on PreToolUse with the same deployment file: for any
 tool but a harmless read it brings every admitted lesson that fits the action,
 chosen by fit rather than a fixed count and, when the service runs a condition
 check, only those whose route condition holds ([MEMORY.md](MEMORY.md)), within a
 5-second hook timeout. An outage is a visible notice and never blocks the tool.
-`anamnema install` registers all three.
+`anamnema review-hook` runs on Stop with the same deployment file and the briefing
+refresh deployment (`--briefings`), as in the source project. When the assistant's last message
+calls a memory line brought in the session stale or wrong (a `stale_words` phrase and a
+`stale_memory_words` word in a sentence of its own, not in quotes or code), the notes
+closest to what it said are put on a page to settle now. The suspect notes of the
+briefings the session holds join a to-check list, and an entry is settled once its
+note was checked after it was queued, or is gone. Every `review_every_turns` turns of
+a session (a review stop), unless a job the session launched is still running or the
+turn answers the owner's go, the next `check_batch` entries and up to `review_notes`
+rules, failures and principles brought to the session go on a page to check against
+their sources. Each page holds the turn open once, with a pointer to its file and the
+housekeeping line; a turn already held open is never held again. `anamnema flag
+--deployment FILE --note ID --reason TEXT` queues a suspect note, and `--defer` sets
+its open entries aside with a reason when its source cannot be read now.
+At a review stop, when an unconfirmed proposed concept fired since the last review,
+a page lists every unconfirmed proposal (the fired ones first with the action that
+fired them, at most `concept_review_limit`); the fired ones shown are owed a decision,
+and until each is confirmed, fixed, merged or dropped the turn end is held again, a
+turn already held included (the source project 0.8.4: a partly answered page had let the turn
+go). A decision is read from the store: the proposal gone, confirmed, or changed.
+`anamnema window-hook` runs on SessionStart after a compaction (`compact`) with the
+same deployment file: the compaction took the brought notes out of the context, so
+the session's notes, context spent, last subjects, concept-road counts and the cards
+brought start over, while the concept review owed and the searches still missed are kept.
+The first time an entity's name or spoken name appears in the context window, in the
+owner's prompt or in the assistant's own action (its `mention_fields`), the prompt and
+action hooks bring its card's page one through the service's `/v1/mentions` route, with
+one footer saying how to settle a stale line or move one; each line names the day of its newest note.
+Names match as whole words; a name of four letters or fewer only in its stored case, and a
+bare number never. A name several entities share brings one line asking who is meant; an
+unconfirmed entity, or a card whose rebuild is pending, brings nothing until it is ready.
+A name the owner writes always brings its card, even in a prompt too short to search;
+the assistant's own actions bring at most `mention_cards_per_message` cards at once and
+`mention_cards_per_window` in the window. A card that cannot come never fails the hook.
+`anamnema install` registers all six. The tool hooks rest `retry_seconds` after the
+memory service failed, so an outage costs one wait; a prompt never rests. Each hook
+answers in the deployment's folder and in any folder inside it.
+
+What the memory sent is visible (the source project turn line, delivery log, `turn`, `loop-check`,
+`usage`). Every road writes one row per delivery to the session's delivery log
+(`<session>.deliveries.jsonl`, 0600, beside the hook state): the prompt's notes with those the
+session budget held back (`omitted_for_budget`) and those left out as faded, the lessons shown
+before an action, the notes after a failing tool, and each briefing delivered by `brief-ask` or
+carry-over. At each turn end the Stop hook prints one line in the owner's chat (its
+`systemMessage`, never given to the assistant): the notes, lessons, cards and briefings sent
+since the line before, the tokens of notes this turn and since the compaction against the
+session budget, what was held back or faded, the searches still waiting, and each compaction
+rebuild that started or ended; a turn in which the memory sent nothing prints nothing.
+`anamnema turn --session ID --deployment RECALL.json [--back N]` shows what stands behind a
+line: one message's rows by road, each note with its text. When the recall deployment names
+`loop_reports`, the window hook starts `anamnema loop-check` detached for the window the
+compaction closed (with the deployment's `memory_config`, which `loop_reports` requires, and its output in a 0600
+`<session>.loop-check.log` beside the reports): the checks made, the lesson notes added, and the corrected or lesson notes
+delivered after they were made, with outdated or wrong ones delivered listed apart, written as
+one record; `loop-check --day D` makes a day's record over every session by hand. A check of a
+handwritten note is flagged for a human, since a check does not name who made it. When the
+recall deployment names `log_file`, each hook run appends one line (its context size and time,
+or why it was skipped or failed), and `anamnema usage --log-file FILE [--day D]` counts a day of
+them; extraction windows keep their metrics in the batch journal instead.
 
 See the [official hook protocol](https://code.claude.com/docs/en/hooks) for the
 context-only SessionStart and blocking Stop envelopes.

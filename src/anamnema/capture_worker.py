@@ -40,6 +40,111 @@ class CaptureChildReport(BaseModel):
     placed_again: int = Field(default=0, ge=0)
     topics_created: int = Field(default=0, ge=0)
     topic_joins: int = Field(default=0, ge=0)
+    lesson_notes: tuple[str, ...] = ()
+
+
+class LessonChainReport(BaseModel):
+    """What is kept from the lesson step after a capture: counts only, never lesson text."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+    status: Literal["success"]
+    lessons: list[JsonValue]
+    unresolved: list[JsonValue]
+
+
+def _lesson_command(
+    notes: tuple[str, ...], deployment: CaptureDeployment, verb: str = "build-lessons"
+) -> list[str]:
+    """``build-lessons`` (or ``link-concepts``) for the capture's own advice notes, with the
+    capture's own files; both run on the deployment's lesson model."""
+    model = deployment.lesson_model_file
+    if model is None:
+        raise SetupError("the lesson step needs the deployment's lesson model")
+    flag = "--lesson-model-file" if verb == "build-lessons" else "--model-file"
+    command = [
+        sys.executable,
+        "-m",
+        "anamnema",
+        verb,
+        "--instance",
+        deployment.instance,
+        "--config",
+        str(deployment.config),
+        flag,
+        str(model),
+    ]
+    if verb == "link-concepts":
+        return [*command, *_files(deployment), "--apply", "--notes", *notes]
+    return [*command, *_files(deployment), *(a for n in notes for a in ("--note", n))]
+
+
+def _files(deployment: CaptureDeployment) -> list[str]:
+    """The deployment's configuration files, as the capture child gets them."""
+    command: list[str] = []
+    for field in (
+        "archive_config",
+        "memory_config",
+        "search_config",
+        "speech_config",
+        "extraction_config",
+        "lessons_config",
+    ):
+        value = getattr(deployment, field)
+        if value is not None:
+            command.extend(["--" + field.replace("_", "-"), str(value)])
+    return command
+
+
+def chain_lessons(
+    notes: tuple[str, ...],
+    deployment: CaptureDeployment,
+    policy: CaptureQueuePolicy,
+    deadline: float,
+) -> dict[str, JsonValue]:
+    """Place a capture's own advice notes in lessons at once (the source project ``capture.chain``).
+
+    The capture is already complete: a step that cannot run, times out or fails leaves the
+    notes pending for the finishing chain and is reported, never turned into a capture failure.
+    """
+    if not notes:
+        return {"notes": 0, "placed": False, "reason": "no advice note owed a lesson"}
+    if deployment.lesson_model_file is None:
+        return {"notes": len(notes), "placed": False, "reason": "no lesson model deployed"}
+    remaining = min(policy.lesson_chain_seconds, deadline - time.monotonic())
+    if remaining <= 0:
+        return {"notes": len(notes), "placed": False, "reason": "worker deadline reached"}
+    started = time.monotonic()
+    bounds = policy.model_copy(update={"job_timeout_seconds": remaining})
+    # The notes are linked to their activities first, then placed (the source project _chain: link, then
+    # aggregate); a link step that cannot run leaves them owed a link, and placing still runs.
+    linked: JsonValue
+    try:
+        command = _lesson_command(notes, deployment, "link-concepts")
+        run_worker(command, deployment, bounds, "link step")
+        linked = True
+    except (SetupError, OSError, ValueError) as exc:
+        linked = type(exc).__name__
+    left = remaining - (time.monotonic() - started)
+    if left <= 0:
+        return {"notes": len(notes), "linked": linked, "placed": False, "reason": "no time left"}
+    bounds = policy.model_copy(update={"job_timeout_seconds": left})
+    try:
+        output = run_worker(_lesson_command(notes, deployment), deployment, bounds, "lesson step")
+        report = LessonChainReport.model_validate_json(output)
+    except (SetupError, OSError, ValueError) as exc:
+        return {
+            "notes": len(notes),
+            "linked": linked,
+            "placed": False,
+            "reason": type(exc).__name__,
+        }
+    return {
+        "notes": len(notes),
+        "linked": linked,
+        "placed": True,
+        "lessons": len(report.lessons),
+        "unresolved": len(report.unresolved),
+    }
 
 
 def _ready(
@@ -86,6 +191,9 @@ def _command(job: CaptureJob, deployment: CaptureDeployment) -> list[str]:
         "search_config",
         "speech_config",
         "capture_config",
+        "growth_judge_config",
+        "growth_config",
+        "cards_config",
     ):
         value = getattr(deployment, field)
         if value is not None:
@@ -118,7 +226,11 @@ def execute_job(
         and result.sources_verified is not True
     ):
         raise CapturePending("capture_failed")
-    return result.model_dump(mode="json", exclude={"mode", "sources_verified"})
+    done: dict[str, JsonValue] = result.model_dump(
+        mode="json", exclude={"mode", "sources_verified", "lesson_notes"}
+    )
+    done["lesson_step"] = chain_lessons(result.lesson_notes, deployment, policy, deadline)
+    return done
 
 
 def drain_capture(

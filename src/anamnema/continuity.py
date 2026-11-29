@@ -17,6 +17,7 @@ from anamnema.continuity_state import (
     StateFiles,
     source_text,
 )
+from anamnema.identity_boot import boot_text, is_boot_file
 from anamnema.setup_config import SetupError
 
 LOGGER = logging.getLogger(__name__)
@@ -62,7 +63,13 @@ class Continuity:
         rows: list[dict[str, str]] = []
         total = 0
         for path in self.config.identity_files:
-            data = source_text(path, self.policy.max_content_bytes)
+            # A boot file (anamnema identity) is checked against its header; a broken one falls
+            # back to its last good copy and says so (the source project load_boot).
+            data = (
+                boot_text(path)
+                if is_boot_file(path)
+                else source_text(path, self.policy.max_content_bytes)
+            )
             total += len(data.encode("utf-8"))
             if total > self.policy.max_content_bytes or not data.strip():
                 raise SetupError("identity sources are empty or exceed configured bound")

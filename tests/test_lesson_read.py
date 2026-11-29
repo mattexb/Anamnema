@@ -200,3 +200,19 @@ def test_lesson_candidates_and_pairs_widen_past_foreign_crowds(graph):
     pairs = search.pairs(owner, 1, 0.99)
     assert ("a", "b") in {(a, b) for a, b, _ in pairs}
     assert all(not a.startswith("foreign") and not b.startswith("foreign") for a, b, _ in pairs)
+
+
+def test_lessons_stopped_lists_every_lesson_with_a_counterexample(lessons):
+    """the source project lessons-stopped (alignment feature 11): its vote, and which ones stopped."""
+    import argparse
+
+    from anamnema.lesson_cli import run_lessons_stopped
+
+    owner, graph = lessons
+    saved(owner, graph)
+    args = argparse.Namespace(instance=owner, lessons_config=None)
+    assert run_lessons_stopped(args, graph.store) == {"voted": 0, "stopped": 0, "lessons": []}
+    nominate(owner, graph)
+    shown = run_lessons_stopped(args, graph.store)
+    assert shown["voted"] == 1 and shown["stopped"] == 1
+    assert shown["lessons"][0]["id"] == "lesson-one" and shown["lessons"][0]["against"] == 1

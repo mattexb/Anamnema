@@ -153,6 +153,7 @@ WITH n, l
 UNWIND (CASE WHEN size(l.entities) = 0 THEN [null] ELSE l.entities END) AS key
 OPTIONAL MATCH (e:{entity} {{id:key, instance:$instance}})
 WHERE e.status <> 'dropped' AND NOT EXISTS {{ MATCH (n)-[s:ABOUT_ENTITY]->(e) WHERE s.settled }}
+    AND NOT e.name IN coalesce(n.entity_refused, [])
 FOREACH (_ IN CASE WHEN e IS NULL THEN [] ELSE [1] END |
     MERGE (n)-[r:ABOUT_ENTITY]->(e)
     SET r.settled = false, r.pinned = false, r.version = $version, r.model = $model,

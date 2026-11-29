@@ -10,11 +10,13 @@ from anamnema.card_graph import CardGraph
 from anamnema.card_policy import CardPolicy, card_policy
 from anamnema.graph_corrections import correct, history
 from anamnema.graph_store import GraphStore
+from anamnema.images import ImagePolicy, ImageRecords
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_policy import LessonPolicy, lesson_policy
 from anamnema.memory_models import Correction, Facet, MemoryInputError, Outcome
 from anamnema.memory_sources import SourceLookup
+from anamnema.note_pictures import attach_pictures
 from anamnema.retrieval import Retriever
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -33,6 +35,7 @@ class MemoryEngine:
         card_settings: CardPolicy | None = None,
         lessons: LessonBuilder | None = None,
         lesson_settings: LessonPolicy | None = None,
+        images: ImagePolicy | None = None,
     ) -> None:
         if store.settings.dimensions != encoder.policy.dimensions:
             raise SetupError("graph and encoder dimensions differ")
@@ -43,6 +46,11 @@ class MemoryEngine:
             lessons.writer.policy if lessons else lesson_settings or lesson_policy()
         )
         self.card_graph = cards.graph if cards else CardGraph(store, card_settings or card_policy())
+        # Pictures come with notes only when the operator named their folder (the source project issue
+        # check 3, a task); without one a search is exactly what it was.
+        self.pictures = (
+            ImageRecords(store, images, encoder) if images and images.root is not None else None
+        )
 
     def search(
         self,
@@ -51,12 +59,22 @@ class MemoryEngine:
         facets: tuple[Facet, ...] = (),
         at: datetime | None = None,
         page: int = 1,
+        *,
+        with_vector: bool = False,
+        floor: float | None = None,
     ) -> dict[str, Any]:
-        """Use the actual question, never a model-rewritten search query."""
+        """Use the actual question, never a model-rewritten search query.
+
+        ``with_vector`` adds the question's own vector, so the prompt hook can tell a new subject
+        from the last one without an encoder of its own (the source project ``same_topic_similarity``).
+        """
         if not question.strip() or len(question) > self.retriever.settings.max_question_characters:
             raise MemoryInputError("question violates configured retrieval limit")
         vector = self.encoder.encode([question], passage=False)[0]
-        return self.retriever.recall(instance, question, vector, facets, at, page)
+        found = self.retriever.recall(instance, question, vector, facets, at, page, floor)
+        if self.pictures is not None:
+            found = attach_pictures(found, self.pictures, instance, question, page)
+        return {**found, "query_vector": list(vector)} if with_vector else found
 
     def check(self, instance: str, check: Correction) -> dict[str, Any]:
         """Verify cited/replacement sources before mutation; never erase the archive."""

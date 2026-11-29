@@ -7,18 +7,23 @@ from pydantic import Field, model_validator
 from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph
 from anamnema.card_moves import CardMoves
+from anamnema.entity_questions import EntityQuestions
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 
 class EntityRequest(StrictModel):
     """No model-generated identity can silently become an explicit confirmed entity."""
 
-    operation: Literal["status", "create", "confirm", "drop", "undrop", "link", "pin", "unpin"]
+    operation: Literal[
+        "status", "create", "confirm", "drop", "undrop", "link", "pin", "unpin", "settle", "unlink"
+    ]
     name: Nonempty
     reason: Nonempty | None = None
     kind: Nonempty | None = None
     note: Nonempty | None = None
     pinned: bool | None = None
+    # With settle: the ambiguous name the note used, now known to mean ``name`` (the source project).
+    spoken: Nonempty | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
@@ -27,8 +32,12 @@ class EntityRequest(StrictModel):
             raise ValueError("entity mutation needs a reason")
         if (self.operation == "create") != (self.kind is not None):
             raise ValueError("only create requires entity kind")
-        if (self.operation in ("link", "pin", "unpin")) != (self.note is not None):
-            raise ValueError("only link, pin or unpin requires a note")
+        if (self.operation in ("link", "pin", "unpin", "settle", "unlink")) != (
+            self.note is not None
+        ):
+            raise ValueError("only link, pin, unpin, settle or unlink requires a note")
+        if (self.operation == "settle") != (self.spoken is not None):
+            raise ValueError("only settle names the ambiguous spoken name")
         if self.pinned is not None and self.operation != "link":
             raise ValueError("only a link accepts a pin flag")
         return self
@@ -66,12 +75,22 @@ def entity_operation(graph: CardGraph, instance: str, request: EntityRequest) ->
         graph.link(instance, request.name, request.note or "", reason, request.pinned)
     elif request.operation in ("pin", "unpin"):
         graph.pin(instance, request.name, request.note or "", reason, request.operation == "pin")
+    elif request.operation == "settle":
+        EntityQuestions(graph.store).settle(
+            instance, request.note or "", request.spoken or "", request.name, reason
+        )
+    elif request.operation == "unlink":
+        EntityQuestions(graph.store).refuse(instance, request.note or "", request.name, reason)
     result: dict[str, Any] = {
         "entity": graph.entity(instance, request.name),
         "history": graph.history(instance, request.name),
     }
     if request.operation in ("pin", "unpin"):
         result.update(note=request.note, pinned=request.operation == "pin")
+    if request.operation in ("settle", "unlink"):
+        result.update(
+            note=request.note, **{"settled" if request.operation == "settle" else "unlinked": True}
+        )
     return result
 
 

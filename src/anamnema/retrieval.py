@@ -5,12 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from anamnema.facets import facet_policy, facets_of
 from anamnema.graph_search import GraphSearch, fuse, words_of
 from anamnema.graph_store import GraphStore
 from anamnema.memory_models import Facet, MemoryInputError
 from anamnema.memory_rating import NoteRating, effective_trust, priority
 from anamnema.retrieval_config import RetrievalSettings
 from anamnema.setup_config import SetupError
+from anamnema.usefulness import entity_types, faded, usefulness_policy
 
 
 class Ranker(Protocol):
@@ -31,6 +33,9 @@ class Retriever:
         self.settings = settings
         self.search = GraphSearch(store)
         self.ranker = ranker
+        self.facets = facet_policy()
+        # Which notes faded by use, so the prompt hook leaves them out (the source project).
+        self.usefulness = usefulness_policy()
         if (
             max(
                 settings.vector_candidates * settings.vector_oversample,
@@ -49,8 +54,13 @@ class Retriever:
         facets: tuple[Facet, ...] = (),
         at: datetime | None = None,
         page: int = 1,
+        floor: float | None = None,
     ) -> dict[str, Any]:
-        """Deliver one source-linked page; outages are errors, not archive-absence claims."""
+        """Deliver one source-linked page; outages are errors, not archive-absence claims.
+
+        ``floor`` raises the similarity floor for this search, never lowers it: the hooks push
+        only notes at least the source project' ``push_similarity`` close (0.85 against 0.78 by hand).
+        """
         s = self.settings
         if not question.strip() or len(question) > s.max_question_characters or page < 1:
             raise MemoryInputError("question or page violates retrieval limits")
@@ -61,6 +71,12 @@ class Retriever:
         similarity = dict(scored)
         meaning = list(similarity)
         words = self.search.words(instance, words_of(question, s.max_words), s.text_candidates)
+        # The exact names the question itself holds join the asked ones (the source project recall).
+        facets = tuple(
+            {
+                (f.kind, f.value): f for f in (*facets, *facets_of(question, None, self.facets))
+            }.values()
+        )
         named: set[str] = set(self.search.identifiers(instance, facets)) if facets else set()
         unscored = list(dict.fromkeys([*words, *named]))
         unscored = [identity for identity in unscored if identity not in similarity]
@@ -69,7 +85,7 @@ class Retriever:
         fused = {
             identity: score
             for identity, score in fused.items()
-            if similarity.get(identity, -1.0) >= s.min_similarity
+            if similarity.get(identity, -1.0) >= max(s.min_similarity, floor or 0.0)
         }
         ranked = sorted(fused, key=lambda identity: (-fused[identity], identity))
         place = {identity: rank for rank, identity in enumerate(ranked)}
@@ -105,6 +121,9 @@ class Retriever:
         kept: dict[str, tuple[float, int, dict[str, Any]]] = {}
         for identity in pool:
             note = self.store.note(instance, identity)
+            if note.get("repeat_of"):
+                # A repeat the cleanup pass marked is never brought again (the source project recall).
+                continue
             said = datetime.fromisoformat(note["said_at"]) if note.get("said_at") else None
             if at is not None and said is not None and said > at:
                 continue
@@ -124,6 +143,7 @@ class Retriever:
                 ),
             )
         ordered = sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
+        types = entity_types(self.store, instance, [str(item[2]["id"]) for item in ordered])
         pages: list[list[dict[str, Any]]] = []
         current: list[dict[str, Any]] = []
         used = 0
@@ -142,6 +162,8 @@ class Retriever:
                 )
             }
             header.update(priority=score, similarity=similarity[note["id"]])
+            if faded(note, types.get(str(note["id"]), set()), self.usefulness):
+                header["faded"] = True  # the prompt hook leaves it out; a search still shows it
             size = len(note["text"]) + self.settings.header_overhead_characters
             if current and (len(current) == self.settings.page or used + size > budget):
                 pages.append(current)

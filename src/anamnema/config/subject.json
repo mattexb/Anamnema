@@ -1,0 +1,9 @@
+{
+  "reminder_every": 5,
+  "reminder": "Memory subject check. Briefings held: {held}. Same subject, or a step inside one a held briefing already covers: do nothing. A part the held briefings do not cover, or a new subject: anamnema brief-ask --instance {instance} --session {session} --subject \"<the subject in your words>\" [--under <the briefing it narrows>].",
+  "candidates": 200,
+  "min_similarity": 0.83,
+  "max_notes": 60,
+  "min_hits": 2,
+  "max_holder_notes": 60
+}

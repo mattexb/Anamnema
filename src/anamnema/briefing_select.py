@@ -78,8 +78,9 @@ def _notes(
 ) -> list[dict[str, Any]]:
     s = store.settings
     rows = store.read(
-        f"CALL () {{ MATCH (n:{s.note_label} {{instance:$instance}})-[:IN_GROUP]->"
+        f"CALL () {{ MATCH (n:{s.note_label} {{instance:$instance}})-[r:IN_GROUP]->"
         f"(g:{s.group_label} {{instance:$instance}}) WHERE g.id IN $groups "
+        "AND coalesce(r.fit, '') <> 'incorrect' "
         "RETURN n,'group:'+g.id AS via UNION "
         f"MATCH (n:{s.note_label} {{instance:$instance}})-[:EPISODE_OF]->"
         f"(l:{s.lesson_label} {{instance:$instance}})-[:APPLIES_WHEN]->"

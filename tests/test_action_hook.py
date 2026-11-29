@@ -72,6 +72,10 @@ def test_every_fitting_lesson_arrives_not_a_fixed_two(tmp_path: Path, bearer: No
             "body": {
                 "action": "Bash\ncommand: ./check\ndescription: run the gate",
                 "cwd": str(tmp_path),
+                "tool": "Bash",
+                "tool_input": {"command": "./check", "description": "run the gate"},
+                "new_target": True,
+                "spent": [],
             },
             "token": "fixture-bearer",
         }
@@ -117,10 +121,12 @@ def test_an_outage_is_a_visible_notice_never_a_block(tmp_path: Path, bearer: Non
 
     stream = _payload(tmp_path, "Bash", {"command": "./check"})
     out = run_action(stream, _deployment(tmp_path), action_hook_policy(), ask)
-    assert out == {
-        "systemMessage": "Lessons before this action skipped: memory service unreachable (URLError)"
-    }
-    assert "decision" not in out and "hookSpecificOutput" not in out
+    assert out["systemMessage"] == (
+        "Lessons before this action skipped: memory service unreachable (URLError)"
+    )
+    # The gate warning needs no service, so it comes during an outage too (feature 4).
+    assert out["hookSpecificOutput"]["additionalContext"].startswith("Foreground gate")
+    assert "decision" not in out
     big = io.StringIO("x" * (action_hook_policy().max_input_bytes + 1))
     assert (
         "exceeds" in run_action(big, _deployment(tmp_path), action_hook_policy())["systemMessage"]

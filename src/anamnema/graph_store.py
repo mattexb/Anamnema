@@ -91,6 +91,8 @@ class GraphStore:
             s.entity_event_label,
             s.lesson_label,
             s.concept_label,
+            s.identity_label,
+            s.clean_pass_label,
         )
         statements = [
             f"CREATE CONSTRAINT {label.lower()}_id IF NOT EXISTS "

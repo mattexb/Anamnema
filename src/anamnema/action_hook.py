@@ -17,7 +17,20 @@ from typing import Any, Literal, Self, TextIO, cast
 from pydantic import Field, ValidationError, model_validator
 
 from anamnema import recall_hook
+from anamnema.action_targets import only_reads, target_of
+from anamnema.concepts import load_vocabulary
+from anamnema.delivery_log import ACTION_CHANNEL, record_delivery
+from anamnema.gate_check import GateCheckSettings, foreground_gate
 from anamnema.hook_merge import HookBinding
+from anamnema.hook_session import (
+    SessionState,
+    load_session,
+    record_action,
+    rest_after_failure,
+    resting,
+    state_path,
+)
+from anamnema.mention_hook import first_mentions
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.service_config import load_service
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -25,7 +38,9 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 class ActionHookPolicy(StrictModel):
     native_event: Literal["PreToolUse"]
-    native_fields: dict[Literal["event", "tool", "input", "cwd"], Nonempty]
+    native_fields: dict[Literal["event", "tool", "input", "cwd", "session"], Nonempty]
+    # After the service failed the tool hooks rest, so an outage costs one wait (the source project).
+    retry_seconds: float = Field(ge=0, allow_inf_nan=False)
     skip_tools: tuple[Nonempty, ...]
     action_fields: tuple[Nonempty, ...] = Field(min_length=1)
     max_input_bytes: int = Field(gt=0)
@@ -36,6 +51,23 @@ class ActionHookPolicy(StrictModel):
     max_route_characters: int = Field(gt=0)
     max_context_bytes: int = Field(gt=0)
     header: Nonempty
+    # What is sent of the tool input, for the concept road and the match rules (feature 4).
+    input_fields: tuple[Nonempty, ...]
+    # How many times per context window one concept brings lessons (the source project
+    # action_concept_budget: 326 lessons once hung on one concept).
+    action_concept_budget: int = Field(ge=0)
+    # The cards the assistant's own actions may bring: at once, and in a context window
+    # (the source project mention_cards_per_message, mention_cards_per_window).
+    mention_cards_per_message: int = Field(ge=0)
+    mention_cards_per_window: int = Field(ge=0)
+    # The input fields whose words can name an entity (the source project: description, command,
+    # prompt).
+    mention_fields: tuple[Nonempty, ...]
+    rules_title: Nonempty
+    # A Bash command that only reads brings nothing, as in the source project (noise search row 2).
+    read_commands: tuple[Nonempty, ...]
+    write_words: tuple[Nonempty, ...]
+    foreground_gate: GateCheckSettings
 
     @model_validator(mode="after")
     def request_inside_hook(self) -> Self:
@@ -80,7 +112,7 @@ def action_of(
     fields = policy.native_fields
     if data.get(fields["event"]) != policy.native_event:
         raise SetupError("Claude hook event does not match the action handler")
-    if data.get(fields["cwd"]) != str(deployment.cwd):
+    if not recall_hook.in_project(data.get(fields["cwd"]), deployment):
         return None
     tool = data.get(fields["tool"])
     if not isinstance(tool, str) or not tool:
@@ -103,10 +135,29 @@ def _clip(text: object, limit: int) -> str:
 
 
 def render(result: dict[str, Any], policy: ActionHookPolicy) -> str:
-    """Every fitting lesson the byte budget holds, nearest first; empty when none fits."""
+    """The rule lessons first (they come every time), then every fitting lesson the byte
+    budget holds, nearest first; empty when none fits."""
+    return rendered(result, policy)[0]
+
+
+def rendered(result: dict[str, Any], policy: ActionHookPolicy) -> tuple[str, list[str]]:
+    """The context and the ids of the lessons it shows, for the delivery log."""
+    always = cast(list[dict[str, Any]], result.get("always") or [])
     lessons = cast(list[dict[str, Any]], result.get("lessons") or [])
+    parts: list[str] = []
+    shown: list[str] = []
+    for title, items in ((policy.rules_title, always), (policy.header, lessons)):
+        block = _blocks(items, title, policy, shown)
+        if block:
+            parts.append(block)
+    return "\n\n".join(parts), shown
+
+
+def _blocks(
+    lessons: list[dict[str, Any]], title: str, policy: ActionHookPolicy, shown: list[str]
+) -> str:
     blocks: list[str] = []
-    used = len(policy.header.encode("utf-8"))
+    used = len(title.encode("utf-8"))
     for lesson in lessons:
         statement = _clip(lesson.get("statement", ""), policy.max_route_characters)
         lines = [f"- [lesson, {lesson.get('severity', 'normal')}] {statement} [{lesson.get('id')}]"]
@@ -121,8 +172,19 @@ def render(result: dict[str, Any], policy: ActionHookPolicy) -> str:
         if used + size > policy.max_context_bytes:
             break
         blocks.append(block)
+        shown.append(str(lesson.get("id")))
         used += size
-    return "\n".join([policy.header, *blocks]) if blocks else ""
+    return "\n".join([title, *blocks]) if blocks else ""
+
+
+def _rest_file(
+    payload: object, deployment: RecallDeployment, policy: ActionHookPolicy
+) -> Path | None:
+    """The session's state file, where a failed call makes the tool hooks rest."""
+    if deployment.state_dir is None or not isinstance(payload, dict):
+        return None
+    data = cast(dict[str, Any], payload)
+    return state_path(deployment.state_dir, data.get(policy.native_fields["session"]))
 
 
 def run_action(
@@ -136,23 +198,103 @@ def run_action(
     try:
         if len(raw.encode("utf-8")) > policy.max_input_bytes:
             raise SetupError("Claude hook input exceeds configured bound")
-        action = action_of(json.loads(raw), deployment, policy)
+        payload = json.loads(raw)
+        action = action_of(payload, deployment, policy)
         if action is None:
             return {}
+        data = cast(dict[str, Any], payload)
+        tool = str(data.get(policy.native_fields["tool"]) or "")
+        raw_input = data.get(policy.native_fields["input"])
+        given = cast(dict[str, Any], raw_input) if isinstance(raw_input, dict) else {}
+        tool_input = {k: given[k] for k in policy.input_fields if k in given}
+        command = str(tool_input.get("command") or "") or None
+        rest = _rest_file(payload, deployment, policy)
+        session = load_session(rest) if rest is not None else SessionState()
+        still = rest is not None and resting(session)
         service = load_service(deployment.service_config)
-        url = f"http://{service.bind.host}:{service.bind.port}{service.advice_path}"
-        body: dict[str, Any] = {"action": action, "cwd": str(deployment.cwd)}
+        base = f"http://{service.bind.host}:{service.bind.port}"
         bearer = recall_hook.service_bearer(deployment, service)
-        context = render(ask(url, body, bearer, policy), policy)
+        # A name the action uses brings its card, a read's too (the source project pre_tool).
+        said = " ".join(str(given.get(k) or "") for k in policy.mention_fields).strip()
+        cards = (
+            first_mentions(
+                said, rest, (f"{base}{service.mentions_path}", bearer, ask, policy), policy
+            )
+            if rest is not None and not still and said
+            else None
+        )
+        if only_reads(tool, command, (), policy.read_commands, policy.write_words):
+            return _context(cards or "", policy)
+        warning = _gate_warning(tool, tool_input, data, policy)
+        if still:
+            return _context(warning or "", policy)
+        key = target_of(tool, tool_input, data.get(policy.native_fields["cwd"])).key()
+        url = f"{base}{service.advice_path}"
+        body: dict[str, Any] = {
+            "action": action,
+            "cwd": str(deployment.cwd),
+            "tool": tool,
+            "tool_input": tool_input,
+            "new_target": key not in session.components,
+            "spent": sorted(
+                c for c, n in session.advised.items() if n >= policy.action_concept_budget
+            ),
+        }
+        try:
+            result = ask(url, body, bearer, policy)
+            context, shown = rendered(result, policy)
+            if rest is not None:
+                turn = (session.messages, session.windows)
+                record_delivery(rest, ACTION_CHANNEL, turn, [], lessons=shown)
+                record_action(
+                    rest,
+                    key if body["new_target"] else None,
+                    _names(result.get("advised")),
+                    _names(result.get("fired")),
+                )
+            context = "\n\n".join(part for part in (warning, context, cards) if part)
+        except SetupError as exc:
+            if rest is not None:
+                rest_after_failure(rest, policy.retry_seconds)
+            print(f"action ERROR: {exc}", file=sys.stderr)
+            # The cards already count as brought: they come with the notice, never lost
+            # (the source project builds the whole answer before any of it counts).
+            shown = "\n\n".join(part for part in (warning, cards) if part)
+            return {
+                **_context(shown, policy),
+                "systemMessage": f"Lessons before this action skipped: {exc}",
+            }
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"action ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Lessons before this action skipped: {exc}"}
     print("action SUCCESS", file=sys.stderr)
+    return _context(context, policy)
+
+
+def _names(value: object) -> list[str]:
+    """Concept names from the service's answer; anything else is no name."""
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in cast(list[object], value) if isinstance(item, str)]
+
+
+def _context(context: str, policy: ActionHookPolicy) -> dict[str, Any]:
     if not context:
         return {}
     return {
         "hookSpecificOutput": {"hookEventName": policy.native_event, "additionalContext": context}
     }
+
+
+def _gate_warning(
+    tool: str, tool_input: dict[str, Any], data: dict[str, Any], policy: ActionHookPolicy
+) -> str | None:
+    """The foreground-gate warning, read here from the call itself: it never needs the
+    service, so it comes during an outage too (the source project gate_check, M3)."""
+    if tool != "Bash":
+        return None
+    target = target_of(tool, tool_input, data.get(policy.native_fields["cwd"]))
+    return foreground_gate(target, load_vocabulary(), policy.foreground_gate)
 
 
 def add_action_hook(parser: argparse.ArgumentParser) -> None:

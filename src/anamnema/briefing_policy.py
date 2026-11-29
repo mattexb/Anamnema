@@ -30,6 +30,9 @@ class BriefingPolicy(StrictModel):
     instructions: Nonempty
     combine_instructions: Nonempty
     condense_instructions: Nonempty
+    # The header lines of a broad build and of one past the read limit (the source project).
+    broad_warning: Nonempty
+    partial_warning: Nonempty
 
     @model_validator(mode="after")
     def ordered_limits(self) -> Self:

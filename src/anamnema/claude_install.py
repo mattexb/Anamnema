@@ -207,7 +207,7 @@ class ClaudeHookInstaller:
 
     def _settings_directory(self) -> None:
         """Claude Code makes ~/.claude on its first run, so a fresh install before any login has
-        none (VM1015, 2026-11-23). Create that one private level only; an existing directory is
+        none. Create that one private level only; an existing directory is
         never touched, and a missing grandparent (a wrong path) is still refused."""
         parent = self.settings.parent
         if parent.is_dir():

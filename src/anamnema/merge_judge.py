@@ -55,13 +55,18 @@ class MergeJudge:
 
     def verdicts(self, pairs: list[Pair]) -> dict[int, Verdict]:
         """Incomplete labels are absent; unknown or duplicate labels fail the whole batch."""
+        return self.stored_verdicts(
+            [(pair.old, pair.new.model_dump(mode="json")) for pair in pairs]
+        )
+
+    def stored_verdicts(
+        self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
+    ) -> dict[int, Verdict]:
+        """The same judgment on (older, newer) notes as stored, for the cleanup pass over notes
+        already kept (the source project ``note_clean``, which asks the extraction judge the same way)."""
         shown: list[JsonValue] = [
-            {
-                "pair": f"p{index}",
-                "A": self._shown(pair.old),
-                "B": self._shown(pair.new.model_dump(mode="json")),
-            }
-            for index, pair in enumerate(pairs, 1)
+            {"pair": f"p{index}", "A": self._shown(old), "B": self._shown(new)}
+            for index, (old, new) in enumerate(pairs, 1)
         ]
         body: dict[str, JsonValue] = {
             **self.policy.model_options,

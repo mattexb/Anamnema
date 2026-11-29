@@ -51,6 +51,31 @@ held pages, not the complete native context token count.
 
 ## Commands
 
+`brief-ask --instance NAME --session ID --subject "WORDS" --deployment RECALL.json
+--briefing-root DIR --stack-root DIR --continuity-config FILE --judge-config FILE [--under
+BRIEFING] [--refocus]` turns a subject in words into a briefing (the source project `brief-ask`). Code
+turns the words into selectors: the notes at least `min_similarity` close in meaning (at most
+`max_notes`, `config/subject.json`), plus the topic groups and concepts holding at least
+`min_hits` of them and at most `max_holder_notes` notes, never a facet group. A subject with no
+close notes builds nothing and says "nothing stored yet". When a ready briefing the session holds
+already accounts for every close note (cites it, or read it and judged it off its subject, citing
+at least one), nothing is built and that briefing is named; when it keeps them on a page not
+delivered yet, that page is named; `--refocus` builds anyway. Otherwise the briefing is built in
+the call and its first page delivered into the session's stack as a required read; `--under`
+records the briefing it narrows. Each briefing records the notes each page cites, the notes the
+judge itself left out as off its subject (never one it skipped, one lost in combining or one cut
+for size), and its parent, which is what the guard reads. Every request is logged in
+the deployment's `state_dir` (`<session>.subjects.jsonl`) with the owner's message it came at;
+`subject-report --session ID --deployment RECALL.json` counts requests by outcome. the source project
+builds detached and announces at a later prompt; with no job runner on one machine, the build
+runs in the call.
+
+The prompt hook asks the subject question (the source project subject reminder) at the owner's first
+message of a session, the first after a compaction, and every `reminder_every` messages after it:
+one line naming the briefings held (when the recall deployment names its `briefing_root` and
+`stack_root`) and the `brief-ask` command. "Same" costs nothing. Each question shown is logged
+as an exposure with its message, so `subject-report` counts the questions no request followed.
+
 `brief --request FILE --briefing-root DIR --instance NAME` validates a bounded
 JSON request with `subject` and typed `selectors` without opening infrastructure.
 Explicit `--apply --judge-config FILE` builds it using configured local archive
@@ -68,7 +93,21 @@ the managed required-read instruction, never the nonce itself.
 `brief --rebuild BUNDLE` refreshes that immutable bundle's declared subject and
 selectors. An unchanged ready note snapshot under the same briefing, speech and
 judge policy reuses the verified bundle without another model call. A changed
-snapshot or failed/partial build is regenerated; old bundles remain intact.
+snapshot is regenerated only past the rebuild threshold (the source project task 113,
+`config/rebuild.json`): more than `min_changed_notes` notes, or more than
+`min_changed_share` of the notes it was built from, added, gone, or added, checked or
+rewritten after its build started (each build records when it started). Below the
+threshold the bundle stands and the result says what changed (`behind`); the nightly
+pass records it, and the next prompt in each session holding it says once that it is
+behind, with the count. A different briefing, speech or judge policy, a record that
+cannot show what it was built from, and a failed or partial build always rebuild; old
+bundles remain intact.
+
+Past the read limit (`read_bytes`) a build reads the first notes and is still ready: its
+header says so (`partial_warning`), and the notes it could not read are its `tail`, on
+no page. When the same subject is asked again (`brief-ask` with the same words, or
+notes all within what it was given), the tail is read by a briefing built under it, with
+its question; a tail note a held build under it already took is not given twice.
 
 `anamnema nightly` rebuilds every bundle a session still holds; a changed ready
 rebuild is recorded as that bundle's replacement (`briefing_refresh.py`). On the
@@ -76,9 +115,45 @@ next prompt the `briefing-refresh` UserPromptSubmit hook delivers the replacemen
 page through `BriefStack.deliver` (a new required read) and drops the old page.
 It runs on UserPromptSubmit because SessionStart and Stop already hold the
 continuity lock; a failure is a visible notice and never blocks the prompt.
-`anamnema install` registers that hook and the nightly timer (every day at 03:30,
-`nightly_timer.json`); `anamnema nightly --nightly-config FILE` runs the same
-chain by hand. On a clean Debian 13 machine with a real Gemma notes model, a
-source-backed correction advanced a card revision, the nightly run rebuilt the
+`anamnema install` registers that hook and the finishing chain's timer (every three
+hours, day and night, `nightly_timer.json`); `anamnema nightly --nightly-config FILE` runs the same
+chain by hand.
+
+A compaction rebuilds the held briefings at once (the source project memory plan step 10). When the
+recall deployment names its `nightly_config`, the `window-hook` at the compaction's
+SessionStart records the session's held set under a generation named by the transcript's size
+(a second start for the same compaction starts nothing; an earlier rebuild of the session still
+running is marked replaced) and launches `anamnema rebuild-session` detached. Under the finishing
+chain's lock, the job goes by groups, as the source project does: each held briefing travels with the held
+ones asked under it (`brief-ask --under`). Every member is planned from the subjects first asked
+behind it (a briefing keeps them as `origins`, so a rebuild never starts from the last rebuild's
+grown selectors), each looked up again in the store as it is now, so notes added since come in.
+A group in which nothing moved past the threshold stands, with its unchanged and behind lines. A
+briefing with narrower ones is rebuilt as one page that keeps each subject as its own focus
+(rebuild.json `question`); when that page is not ready, or leaves a member without one of the
+notes found close to its subject, each member is rebuilt alone. A merged page replaces its
+members in that session only, delivered once as a new required read; a member rebuilt alone
+replaces its old bundle for every session that holds it, as a timed rebuild does. Nothing is
+published when a later compaction's rebuild replaced this one or a member is no longer held.
+When the store cannot be searched by meaning (the encoder is down), each subject is rebuilt from
+its first selectors and the record says `resolved: false`. The `briefing-refresh` hook says once
+that the rebuild is pending, that it failed (also when its job ended without finishing), or
+which briefings it left unchanged. Difference: the source project captures the window's marked lines first;
+here the capture queued at PreCompact stores them, so the rebuild reads what the capture worker
+has stored by then.
+
+After a compaction only the briefings on the last subject come back loaded (the source project
+carry-over). The compaction keeps the subject the last message was on; when
+the recall deployment names its `briefing_root`, `stack_root` and `continuity_config`, the first
+prompt after it compares each held briefing's question with that subject (through the service's
+`embed_path`): the closest, and any other at least `carry_similarity` close
+(`config/carryover.json`), are delivered again as new required reads; each other one stays held
+as a title line (`unread_line`). A later message reaches an unread one by meaning, by
+`carry_words` words found in that briefing and no other held one, or by a note it cites coming
+back; it is then delivered with `reached_line`. Without a subject to compare, or when the encoder
+does not answer, every held briefing comes back.
+
+On a clean Debian 13 machine with a real Gemma notes model, a
+source-backed correction advanced a card revision, the finishing chain rebuilt the
 held briefing, and the prompt-refresh hook delivered the replacement page to the
 Claude Code session, which then owed no reads.

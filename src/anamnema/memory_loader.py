@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from anamnema.archive_models import canonical, digest
 from anamnema.chunks import Chunk
 from anamnema.extraction_store import ExtractionStore
+from anamnema.facets import FacetPolicy, facet_policy, facets_of, record_project
 from anamnema.graph_store import GraphStore
 from anamnema.graph_topics import GraphTopics
 from anamnema.memory_models import Facet, MemoryNote
@@ -44,7 +45,9 @@ class MemoryLoader:
         extraction: ExtractionStore,
         encoder: CPUEncoder,
         merger: RepeatMerger | None = None,
+        facets: FacetPolicy | None = None,
     ) -> None:
+        self.facets = facets or facet_policy()
         self.store, self.sources, self.extraction, self.encoder = (
             store,
             sources,
@@ -102,7 +105,7 @@ class MemoryLoader:
         pending: list[tuple[str, bool]] = []
         for chunk_key, notes in saved:
             for index, note in enumerate(notes):
-                self.sources.records(instance, note.source_ids)
+                records = self.sources.records(instance, note.source_ids)
                 identity = digest([chunk_key, index])
                 if self.store.known(instance, identity):
                     pending.append((identity, True))
@@ -125,7 +128,23 @@ class MemoryLoader:
                     event_time=event,
                     problems=note.problems,
                     candidate_evidence=note.candidate_evidence,
-                    facets=facets,
+                    # The names in its text and its records' project, by code (the source project).
+                    facets=tuple(
+                        sorted(
+                            {
+                                (f.kind, f.value): f
+                                for f in (
+                                    *facets,
+                                    *facets_of(
+                                        note.text,
+                                        record_project([r.source for r in records]),
+                                        self.facets,
+                                    ),
+                                )
+                            }.values(),
+                            key=lambda f: (f.kind, f.value),
+                        )
+                    ),
                     **vectors.model_dump(),
                 )
                 fresh.append(proposal)

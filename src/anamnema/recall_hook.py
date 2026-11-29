@@ -8,7 +8,10 @@ blocks the prompt; an outage is named once in a visible system message.
 
 import argparse
 import json
+import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -18,20 +21,50 @@ from typing import Any, Literal, Protocol, Self, TextIO, cast
 
 from pydantic import Field, JsonValue, ValidationError, model_validator
 
+from anamnema.carryover import Carry, carry_context
+from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
 from anamnema.hook_merge import HookBinding
+from anamnema.hook_session import (
+    MissedSearch,
+    cosine,
+    load_session,
+    record_session,
+    remember_missed,
+    state_path,
+)
 from anamnema.ingest_config import archive_settings
+from anamnema.mention_hook import first_mentions
+from anamnema.picture_lines import PICTURE, picture_mark
 from anamnema.secret_service import SecretService
 from anamnema.service_config import ServiceSettings, load_service
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_config
+from anamnema.subject_reminder import subject_reminder
+
+WORD = re.compile(r"\w+")
+# Text a prompt quotes rather than says (the source project dialogue.py, 2026-10-26).
+FENCED = re.compile(r"```.*?(?:```|$)", re.DOTALL)
+QUOTED_LINE = re.compile(r"^\s*>.*$", re.MULTILINE)
+QUOTED_SPAN = re.compile(r"\"[^\"\n]+\"|“[^”\n]+”")
+UNREACHABLE = "memory service unreachable"
 
 
 class RecallPolicy(StrictModel):
     native_event: Literal["UserPromptSubmit"]
-    native_fields: dict[Literal["event", "prompt", "cwd"], Nonempty]
+    native_fields: dict[Literal["event", "prompt", "cwd", "session"], Nonempty]
     max_input_bytes: int = Field(gt=0)
     min_prompt_characters: int = Field(ge=0)
+    min_prompt_words: int = Field(ge=0)
     max_question_characters: int = Field(gt=0)
     skip_prefixes: tuple[Nonempty, ...] = ()
+    same_topic_similarity: float = Field(gt=0, le=1)
+    missed_similarity: float = Field(gt=0, le=1)
+    session_characters: int = Field(gt=0)
+    missed_retries: int = Field(gt=0)
+    missed_kept: int = Field(gt=0)
+    push_similarity: float = Field(gt=0, le=1)
+    # Advice kinds never brought with a prompt: they travel on the action road, as lessons and
+    # linked notes before the action they matter for (the source project prompt_skip_kinds).
+    prompt_skip_kinds: tuple[Nonempty, ...] = ("failure", "principle", "rule")
     request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_response_bytes: int = Field(gt=0)
@@ -55,12 +88,44 @@ class RecallDeployment(StrictModel):
     config: Path
     archive_config: Path | None = None
     service_config: Path | None = None
+    # Where each session's hook state lives; without it every prompt is searched afresh.
+    state_dir: Path | None = None
+    # Where the session's briefings are held, so the subject question names them (the source project).
+    briefing_root: Path | None = None
+    stack_root: Path | None = None
+    # The nightly chain's configuration, so a compaction rebuilds the held briefings (the source project).
+    nightly_config: Path | None = None
+    # The continuity deployment the session's briefing reads are owed under (carry-over).
+    continuity_config: Path | None = None
+    # Where the loop check of each window closed by a compaction is written (the source project loop).
+    loop_reports: Path | None = None
+    # The memory log each hook run appends one line to, for ``usage`` (the source project ``log_file``).
+    log_file: Path | None = None
+    # The store's memory configuration, for the commands a hook starts (the loop check).
+    memory_config: Path | None = None
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:
-        paths = [self.cwd, self.config, self.archive_config, self.service_config]
+        paths = [
+            self.cwd,
+            self.config,
+            self.archive_config,
+            self.service_config,
+            self.state_dir,
+            self.briefing_root,
+            self.stack_root,
+            self.nightly_config,
+            self.continuity_config,
+            self.loop_reports,
+            self.log_file,
+            self.memory_config,
+        ]
         if any(path is not None and not path.is_absolute() for path in paths):
             raise ValueError("recall deployment paths must be absolute")
+        # The loop check reads the store; without its memory configuration it would read the
+        # packaged one and find nothing without saying so.
+        if self.loop_reports is not None and self.memory_config is None:
+            raise ValueError("loop_reports needs memory_config")
         return self
 
 
@@ -97,43 +162,121 @@ def recall_binding(
     )
 
 
+def in_project(cwd: object, deployment: RecallDeployment) -> bool:
+    """Whether a hook's working folder is the deployment's project or a folder inside it.
+
+    After a ``cd`` into a subfolder the hooks still belong to the project (an exact
+    match went quiet there otherwise; the source project reads only the project from the folder).
+    """
+    if not isinstance(cwd, str) or not cwd:
+        return False
+    # Compared as normalised paths: "<project>/../elsewhere" is not inside.
+    folder = Path(os.path.normpath(cwd))
+    return folder == deployment.cwd or deployment.cwd in folder.parents
+
+
 def question_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
     """The prompt to search for, or None when this prompt asks for no recall."""
+    prompt = prompt_of(payload, deployment, policy)
+    if prompt is None or len(prompt) < policy.min_prompt_characters:
+        return None
+    # A request too short to carry a subject ("yes, fix it") brings nothing, its quoted or
+    # pasted text left out of the count (the source project ``split_quoted``; in one measured evening,
+    # messages under 8 words brought 19 of 93 notes).
+    if len(WORD.findall(own_words(prompt))) < policy.min_prompt_words:
+        return None
+    return prompt[: policy.max_question_characters]
+
+
+def prompt_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
+    """The owner's prompt in this project, or None for another project or a skipped prefix.
+
+    A short prompt still names people: a name brings its card whatever the prompt's length
+    (the source project: "a message under min_prompt_words brings no notes; a name still brings its card").
+    """
     if not isinstance(payload, dict):
         raise SetupError("Claude hook input must be an object")
     data = cast(dict[str, Any], payload)
     fields = policy.native_fields
     if data.get(fields["event"]) != policy.native_event:
         raise SetupError("Claude hook event does not match the recall handler")
-    if data.get(fields["cwd"]) != str(deployment.cwd):
+    if not in_project(data.get(fields["cwd"]), deployment):
         return None
     prompt = data.get(fields["prompt"])
     if not isinstance(prompt, str):
         raise SetupError("UserPromptSubmit requires prompt text")
     prompt = prompt.strip()
-    if len(prompt) < policy.min_prompt_characters or prompt.startswith(policy.skip_prefixes):
+    if not prompt or prompt.startswith(policy.skip_prefixes):
         return None
-    return prompt[: policy.max_question_characters]
+    return prompt
 
 
-def render(result: dict[str, Any], policy: RecallPolicy) -> str:
-    """Bounded plain lines, newest facts first as ranked; empty when nothing qualifies."""
-    notes = cast(list[dict[str, Any]], result.get("notes") or [])
+def own_words(prompt: str) -> str:
+    """The prompt without what it quotes: fenced blocks, ``>`` lines and double-quoted spans."""
+    request = FENCED.sub(" ", prompt)
+    request = QUOTED_LINE.sub(" ", request)
+    return QUOTED_SPAN.sub(" ", request)
+
+
+class LineBounds(Protocol):
+    """What note lines are bounded by; the prompt and the tool-result hooks both carry it."""
+
+    @property
+    def header(self) -> str: ...
+
+    @property
+    def max_notes(self) -> int: ...
+
+    @property
+    def max_note_characters(self) -> int: ...
+
+    @property
+    def max_context_bytes(self) -> int: ...
+
+
+def note_lines(
+    notes: list[dict[str, Any]], policy: LineBounds, budget: int
+) -> tuple[list[str], list[str]]:
+    """The lines and note ids that fit; a line goes whole or not at all, in rank order.
+
+    ``max_context_bytes`` bounds this one context, header included; ``budget`` is what is left of
+    the session's and counts the note lines only, as they are spent (the source project ``_deliver``).
+    """
     lines: list[str] = []
+    ids: list[str] = []
     used = len(policy.header.encode("utf-8"))
+    spent = 0
     for note in notes[: policy.max_notes]:
         text = " ".join(str(note.get("text", "")).split())
         if len(text) > policy.max_note_characters:
             text = text[: policy.max_note_characters - 1] + "…"
         said = note.get("said_at") or "date unknown"
         status = "" if note.get("status") in (None, "active") else f", {note['status']}"
-        line = f"- [{note.get('kind', 'note')}{status}] {text} ({said}) [{note.get('id')}]"
+        # A note's pictures go right after its kind, so a cut line keeps them (the source project
+        # ``with_pictures``); a found picture is a line of its own, with no date.
+        head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}"
+        dated = "" if note.get("kind") == PICTURE else f" ({said})"
+        line = f"{head}{dated} [{note.get('id')}]"
         size = len(line.encode("utf-8")) + 1
-        if used + size > policy.max_context_bytes:
+        if used + size > policy.max_context_bytes or spent + size > budget:
             break
         lines.append(line)
+        ids.append(str(note.get("id")))
         used += size
+        spent += size
+    return lines, ids
+
+
+def render(result: dict[str, Any], policy: RecallPolicy) -> str:
+    """Bounded plain lines, newest facts first as ranked; empty when nothing qualifies."""
+    notes = shown(cast(list[dict[str, Any]], result.get("notes") or []), policy)
+    lines, _ = note_lines(notes, policy, policy.max_context_bytes)
     return "\n".join([policy.header, *lines]) if lines else ""
+
+
+def shown(notes: list[dict[str, Any]], policy: RecallPolicy) -> list[dict[str, Any]]:
+    """The notes a prompt may bring: none of the kinds that travel on the action road."""
+    return [n for n in notes if n.get("kind") not in policy.prompt_skip_kinds]
 
 
 class FetchBounds(Protocol):
@@ -189,6 +332,153 @@ def service_bearer(deployment: RecallDeployment, service: ServiceSettings) -> st
     return _bearer(deployment, service)
 
 
+class HookSearchBounds(FetchBounds, Protocol):
+    """A hook's search floor and time limit; the prompt and tool-result hooks both carry them."""
+
+    @property
+    def push_similarity(self) -> float: ...
+
+    @property
+    def hook_timeout_seconds(self) -> float: ...
+
+
+class Search:
+    """One hook's calls to the service, inside the hook's own time limit."""
+
+    def __init__(self, url: str, bearer: str, ask: Fetch, started: float) -> None:
+        self.url, self.bearer, self.ask, self.started = url, bearer, ask, started
+
+    def notes(self, question: str, policy: HookSearchBounds) -> dict[str, Any]:
+        """One search with the question's vector, at the hook's own similarity floor."""
+        body: dict[str, JsonValue] = {
+            "question": question,
+            "with_vector": True,
+            "min_similarity": policy.push_similarity,
+        }
+        return self.ask(self.url, body, self.bearer, policy)
+
+    def time_left_for_another(self, policy: HookSearchBounds) -> bool:
+        """Whether one more call can end before the hook's own timeout."""
+        spent = time.monotonic() - self.started
+        return spent + policy.request_timeout_seconds < policy.hook_timeout_seconds
+
+
+def vector_of(found: dict[str, Any]) -> tuple[float, ...]:
+    raw: object = found.get("query_vector")
+    values = cast(list[object], raw) if isinstance(raw, list) else []
+    if not values or not all(isinstance(x, int | float) for x in values):
+        raise SetupError("memory service answer has no query vector")
+    return tuple(float(cast(float, x)) for x in values)
+
+
+def retry_missed(
+    waiting: tuple[MissedSearch, ...],
+    vector: tuple[float, ...],
+    search: Search,
+    policy: RecallPolicy,
+) -> tuple[list[dict[str, Any]], tuple[MissedSearch, ...]]:
+    """Every search still waiting, tried against an answered prompt (the source project ``_missed_notes``).
+
+    Its notes come only while the prompt is on its subject. A search that answers leaves the
+    queue either way, as in the source project (shown, or past its subject); one that fails again counts a
+    try and stays until ``missed_retries``; one the hook's time cannot reach waits untried.
+    """
+    notes: list[dict[str, Any]] = []
+    kept: list[MissedSearch] = []
+    for earlier in waiting:
+        if not search.time_left_for_another(policy):
+            kept.append(earlier)
+            continue
+        try:
+            again = search.notes(earlier.question, policy)
+            earlier_vector = vector_of(again)
+        except SetupError:
+            if earlier.tries + 1 < policy.missed_retries:
+                kept.append(earlier.model_copy(update={"tries": earlier.tries + 1}))
+            continue
+        if cosine(earlier_vector, vector) >= policy.missed_similarity:
+            notes += cast(list[dict[str, Any]], again.get("notes") or [])
+    return notes, tuple(kept)
+
+
+def session_context(question: str, path: Path, search: Search, policy: RecallPolicy) -> str:
+    """The notes for a prompt that changes the subject, never one already brought this session,
+    within what is left of the session's budget (the source project ``_prompt_notes``, ``_deliver``).
+
+    A search that gets no answer is kept and retried at the next prompts; its notes come only
+    while the new prompt is still on its subject (the source project ``_missed_notes``).
+    """
+    state = load_session(path)
+    try:
+        found = search.notes(question, policy)
+    except SetupError as exc:
+        if str(exc).startswith(UNREACHABLE):
+            remember_missed(path, question, policy.missed_retries, policy.missed_kept)
+        raise
+    vector = vector_of(found)
+    same = bool(state.last_vector) and (
+        cosine(vector, state.last_vector) >= policy.same_topic_similarity
+    )
+    notes = [] if same else list(cast(list[dict[str, Any]], found.get("notes") or []))
+    earlier_notes, missed = retry_missed(state.missed, vector, search, policy)
+    notes += earlier_notes
+    # A note that faded (judged often, never used) no longer comes on a message (the source project).
+    # Before anything is counted: a skipped kind is never delivered nor judged for its use.
+    unique = {str(n.get("id")): n for n in shown(notes, policy)}.values()
+    fresh = [n for n in unique if n.get("id") not in state.pushed and not n.get("faded")]
+    sunk = [str(n.get("id")) for n in unique if n.get("id") not in state.pushed and n.get("faded")]
+    lines, ids = note_lines(fresh, policy, policy.session_characters - state.injected)
+    spent = sum(len(line.encode("utf-8")) + 1 for line in lines)
+    record_session(
+        path,
+        ids,
+        spent,
+        last_vector=state.last_vector if same else vector,
+        missed=missed,
+    )
+    # The notes the session's budget left out, named on the row (the source project omitted_for_budget).
+    held = [str(n.get("id")) for n in fresh[: policy.max_notes] if str(n.get("id")) not in ids]
+    turn = (state.messages, state.windows)
+    record_delivery(path, PROMPT_CHANNEL, turn, ids, sunk, omitted_for_budget=held)
+    return "\n".join([policy.header, *lines]) if lines else ""
+
+
+def carry_part(
+    path: Path,
+    deployment: RecallDeployment,
+    session: str,
+    embed: tuple[str, str, Fetch, RecallPolicy],
+    turn: tuple[str, set[str]],
+) -> str:
+    """The carry-over of this prompt; a failure leaves the prompt as it was and says so."""
+    roots = (deployment.briefing_root, deployment.stack_root, deployment.continuity_config)
+    if any(root is None for root in roots):
+        return ""
+    url, bearer, ask, policy = embed
+
+    def vectors(texts: list[str]) -> list[list[float]]:
+        body: dict[str, JsonValue] = {"texts": list[JsonValue](texts)}
+        found = ask(url, body, bearer, policy).get("vectors")
+        if not isinstance(found, list) or len(cast(list[object], found)) != len(texts):
+            raise SetupError("the embed answer does not hold one vector per question")
+        rows = [cast(list[object], v) for v in cast(list[object], found) if isinstance(v, list)]
+        if len(rows) != len(texts):
+            raise SetupError("the embed answer holds a vector that is not a list")
+        return [[float(cast(float, x)) for x in row] for row in rows]
+
+    try:
+        carry = Carry(
+            (cast(Path, roots[0]), cast(Path, roots[1]), cast(Path, roots[2])),
+            deployment.instance,
+            session,
+            vectors,
+        )
+        return carry_context(path, carry, *turn)
+    except (SetupError, OSError, urllib.error.URLError) as exc:
+        print(f"carry-over ERROR: {exc}", file=sys.stderr)
+        return f"Briefing carry-over skipped: {exc}"
+
+
 def run_recall(
     stream: TextIO,
     deployment: RecallDeployment,
@@ -196,18 +486,55 @@ def run_recall(
     ask: Fetch = fetch,
 ) -> dict[str, Any]:
     """Native output: context, nothing, or a visible non-blocking notice on failure."""
+    started = time.monotonic()
     raw = stream.read(policy.max_input_bytes + 1)
     try:
         if len(raw.encode("utf-8")) > policy.max_input_bytes:
             raise SetupError("Claude hook input exceeds configured bound")
-        question = question_of(json.loads(raw), deployment, policy)
-        if question is None:
+        payload = json.loads(raw)
+        question = question_of(payload, deployment, policy)
+        prompt = prompt_of(payload, deployment, policy)
+        if prompt is None:
             return {}
         service = load_service(deployment.service_config)
         url = f"http://{service.bind.host}:{service.bind.port}{service.search_path}"
-        context = render(
-            ask(url, {"question": question}, _bearer(deployment, service), policy), policy
+        bearer = _bearer(deployment, service)
+        path = (
+            state_path(deployment.state_dir, payload.get(policy.native_fields["session"]))
+            if deployment.state_dir
+            else None
         )
+        if path is None:
+            if question is None:
+                return {}
+            context = render(ask(url, {"question": question}, bearer, policy), policy)
+        else:
+            search = Search(url, bearer, ask, started)
+            session = str(payload.get(policy.native_fields["session"]))
+            roots = (deployment.briefing_root, deployment.stack_root)
+            reminder = subject_reminder(path, session, deployment.instance, roots)
+            before = set(load_session(path).pushed)
+            notes = session_context(question, path, search, policy) if question else ""
+            embed = (
+                f"http://{service.bind.host}:{service.bind.port}{service.embed_path}",
+                bearer,
+                ask,
+                policy,
+            )
+            brought = set(load_session(path).pushed) - before
+            carried = carry_part(path, deployment, session, embed, (prompt, brought))
+            cards = first_mentions(
+                prompt[: policy.max_question_characters],
+                path,
+                (
+                    f"http://{service.bind.host}:{service.bind.port}{service.mentions_path}",
+                    bearer,
+                    ask,
+                    policy,
+                ),
+                None,
+            )
+            context = "\n\n".join(part for part in (carried, reminder, notes, cards) if part)
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"recall ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Memory recall skipped: {exc}"}

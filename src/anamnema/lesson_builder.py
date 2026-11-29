@@ -3,11 +3,13 @@
 import logging
 from typing import Any
 
+from anamnema.concept_store import ConceptStore
+from anamnema.concepts import concept_of
 from anamnema.graph_store import MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite
 from anamnema.lesson_search import LessonSearch
-from anamnema.lesson_writer import JudgedLesson, LessonWriter
+from anamnema.lesson_writer import JudgedLesson, Judgement, LessonWriter
 from anamnema.memory_sources import SourceLookup
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -28,6 +30,7 @@ class LessonBuilder:
         ):
             raise SetupError("lesson policy counts exceed configured graph batch bounds")
         self.search = LessonSearch(graph.store)
+        self.concepts = ConceptStore(graph.store)
 
     def build(
         self, instance: str, identities: tuple[str, ...], *, rejudge: bool = False
@@ -55,12 +58,13 @@ class LessonBuilder:
             for key in self.search.candidates(instance, vector, self.writer.policy.candidates):
                 if key not in existing and len(existing) < self.writer.policy.candidates:
                     existing[key] = self.graph.get(instance, key)
-        proposed, unresolved = self.writer.judge(instance, notes, list(existing.values()))
-        written = self._write(instance, proposed, notes, pending_only=not rejudge)
+        judged = self._judged(instance, notes, list(existing.values()))
+        written = self._write(instance, judged.lessons, notes, pending_only=not rejudge)
         return {
             "status": "success",
             "lessons": written,
-            "unresolved": unresolved,
+            "unresolved": judged.unresolved,
+            **self._proposal_report(judged),
             "held_back": held,
             "model": self.writer.identity,
             "already_judged": already,
@@ -73,7 +77,8 @@ class LessonBuilder:
         notes, held = self._inputs(instance, identities, retained=True)
         if not notes:
             raise SetupError("lesson rebuild has no eligible evidence; rebuild remains pending")
-        proposed, unresolved = self.writer.judge(instance, notes, [old])
+        judged = self._judged(instance, notes, [old])
+        proposed, unresolved = judged.lessons, judged.unresolved
         target = [item for item in proposed if item.id == identity]
         if len(target) != 1:
             raise SetupError("lesson rebuild did not address its existing target; remains pending")
@@ -88,8 +93,35 @@ class LessonBuilder:
             "status": "success",
             "written": written,
             "unresolved": unresolved,
+            **self._proposal_report(judged),
             "held_back": held,
             "model": self.writer.identity,
+        }
+
+    def _judged(
+        self, instance: str, notes: list[dict[str, Any]], existing: list[dict[str, Any]]
+    ) -> Judgement:
+        """The writer's answer with the live proposals offered; the new ones it kept are stored
+        unconfirmed before any lesson names them (the source project ``write_proposed`` before binding).
+        """
+        live = [concept_of(row) for row in self.concepts.proposed(instance)]
+        judged = self.writer.judged(instance, notes, existing, live, self.concepts.closed(instance))
+        model = str(self.writer.provider.identity.get("alias") or self.writer.identity)
+        for proposal in judged.proposals:
+            self.concepts.write_proposed(
+                instance,
+                proposal.concept,
+                (proposal.fires_on, proposal.not_on),
+                "proposed while writing lessons",
+                model,
+            )
+        return judged
+
+    @staticmethod
+    def _proposal_report(judged: Judgement) -> dict[str, Any]:
+        return {
+            "proposed_concepts": [p.concept.id for p in judged.proposals],
+            "rejected_concepts": judged.rejected,
         }
 
     def _inputs(

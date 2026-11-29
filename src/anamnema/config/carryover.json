@@ -1,0 +1,6 @@
+{
+  "carry_similarity": 0.82,
+  "carry_words": 2,
+  "unread_line": "Briefing {name} is held, not loaded: {question}. Nothing to read now; it is asked for when a message reaches its subject.",
+  "reached_line": "This message reaches briefing {name} ({question}): read it before going on."
+}

@@ -143,7 +143,14 @@ class CardGraph:
                 "MERGE (n)-[r:ABOUT_ENTITY]->(e) "
                 "SET r.settled=true,r.pinned=coalesce($pinned,r.pinned,false),"
                 "r.reason=$reason,r.linked_at=datetime(),e.revision=e.revision+1,"
-                "e.card_valid=false REMOVE n.entity_lock RETURN count(e) AS written",
+                "e.card_valid=false,"
+                # A link set by hand lifts a refusal of the same entity (the source project settle_link).
+                # Only a note with a refusal changes; null leaves the property absent.
+                "n.entity_refused=CASE WHEN n.entity_refused IS NULL THEN null "
+                "ELSE [x IN n.entity_refused WHERE x<>e.name] END,"
+                "n.entity_refused_why=CASE WHEN n.entity_refused_why IS NULL THEN null "
+                "ELSE [x IN n.entity_refused_why WHERE NOT x STARTS WITH e.name+': '] END "
+                "REMOVE n.entity_lock RETURN count(e) AS written",
                 note=digest([instance, note]),
                 entity=self.key(instance, name),
                 instance=instance,
@@ -320,7 +327,7 @@ class CardGraph:
             tx,
             f"MATCH (e:{s.entity_label} {{id:$key}}) "
             "SET e.card_valid=true,e.card_built_revision=$revision,e.card_model=$model,"
-            "e.card_built_at=datetime() REMOVE e.build_lock",
+            "e.card_built_at=datetime() REMOVE e.build_lock,e.card_owed",
             key=key,
             revision=revision,
             model=model,
@@ -350,6 +357,27 @@ class CardGraph:
             "statements": shown,
             "moves": self.moves(instance, name),
         }
+
+    def mention_card(self, instance: str, name: str) -> list[dict[str, Any]] | None:
+        """Every line of a current card, page one marked ``front``, for a first mention; None
+        while its rebuild is pending or the entity is dropped (the source project ``entity_card``)."""
+        try:
+            self.card(instance, name)
+        except CardPending, MemoryDenied:
+            return None
+        # Each line carries the day of the newest note behind it (the source project "newest note":
+        # a date that says what it is).
+        rows = self.store.read(
+            f"MATCH (s:{self.store.settings.statement_label} {{instance:$instance}})-[:OF]->"
+            f"(e:{self.store.settings.entity_label} {{id:$key}}) "
+            f"OPTIONAL MATCH (n:{self.store.settings.note_label} {{instance:$instance}}) "
+            "WHERE n.note_id IN s.notes "
+            "WITH s, max(n.said_at) AS newest "
+            "RETURN s {.*,built_at:null} AS line, toString(newest) AS newest ORDER BY s.rank",
+            instance=instance,
+            key=self.key(instance, name),
+        )
+        return [{**row["line"], "as_of": row["newest"]} for row in rows]
 
     def _lines(self, instance: str, name: str) -> list[dict[str, Any]]:
         return [

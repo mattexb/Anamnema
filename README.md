@@ -286,7 +286,7 @@ anamnema install --profile ~/.config/anamnema/installation.json --apply --allow-
 `--dry-run` shows the plan and changes nothing; `--apply` installs the
 databases, builds and starts the models, creates the services, adds the Claude
 Code hooks (the small commands Claude Code runs at session events) and the
-nightly schedule, then checks all of it. `--allow-downloads` lets it fetch the
+schedule of the finishing chain (every three hours), then checks all of it. `--allow-downloads` lets it fetch the
 pinned programs and model files. If a step fails, running the same command again
 resumes where it stopped. The [setup guide](docs/SETUP.md) has a complete worked
 example: every configuration file, the keyring entries and the checks.
@@ -393,7 +393,7 @@ capture, compaction, briefing delivery and cleanup after a killed session.
 
 Anamnema includes transcript import, source-linked notes, graph storage, recall,
 people and thing summaries (cards), deeper subject summaries (briefings),
-source-backed correction, the nightly finishing run and the installer. The
+source-backed correction, the finishing chain and the installer. The
 repository holds no private archives or credentials, and no command trims or
 deletes transcripts.
 

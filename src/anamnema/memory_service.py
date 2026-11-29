@@ -6,20 +6,28 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import FastAPI
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from anamnema.action_lessons import ActionLessons
 from anamnema.card_operations import CardRequest, EntityRequest, card_operation, entity_operation
+from anamnema.concept_store import ConceptStore
+from anamnema.concepts import UNCONFIRMED
 from anamnema.condition_judge import ConditionCheck
+from anamnema.entity_link_graph import EntityLinkGraph
+from anamnema.entity_link_policy import entity_link_policy
+from anamnema.entity_questions import EntityQuestions
 from anamnema.graph_corrections import history
+from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_models import Correction, Facet
+from anamnema.mention_cards import CardWindow, mention_cards
 from anamnema.merge_graph import MergeGraph
 from anamnema.service_config import ServiceSettings
 from anamnema.service_http import JsonService
 from anamnema.setup_config import Nonempty, StrictModel
+from anamnema.usefulness import record_use, usefulness_policy
 
 
 class SearchRequest(StrictModel):
@@ -29,6 +37,43 @@ class SearchRequest(StrictModel):
     facets: tuple[Facet, ...] = ()
     at: datetime | None = None
     page: Annotated[int, Field(gt=0)] = 1
+    with_vector: bool = False
+    # A hook's own floor: raises the configured similarity floor, never lowers it.
+    min_similarity: Annotated[float, Field(gt=0, le=1)] | None = None
+
+
+class EmbedRequest(StrictModel):
+    """Questions to compare by meaning: a held briefing's subject against the session's (the
+    carry-over after a compaction); never notes, never stored."""
+
+    texts: tuple[Nonempty, ...] = Field(min_length=1, max_length=64)
+
+
+class UsefulnessRequest(StrictModel):
+    """One message's prompt notes and its final answer, judged at the turn end (the source project)."""
+
+    answer: Annotated[str, Field(max_length=200_000)]
+    notes: tuple[Nonempty, ...] = Field(max_length=64)
+    first: bool = True
+
+
+class NotesBatchRequest(StrictModel):
+    """Several owned notes in one call: the turn review reads its notes at once (one
+    call per note met the shared rate limit and the Stop timeout)."""
+
+    notes: tuple[Nonempty, ...] = Field(min_length=1, max_length=64)
+
+
+def notes_batch(store: GraphStore, instance: str, request: NotesBatchRequest) -> dict[str, Any]:
+    """The owned notes found, vectors excluded, and the ids absent or another assistant's."""
+    found: list[dict[str, Any]] = []
+    absent: list[str] = []
+    for identity in dict.fromkeys(request.notes):
+        try:
+            found.append(store.note(instance, identity))
+        except MemoryDenied:
+            absent.append(identity)
+    return {"notes": found, "absent": absent}
 
 
 class NoteRequest(StrictModel):
@@ -49,6 +94,50 @@ class AdviceRequest(StrictModel):
 
     action: Nonempty
     cwd: str | None = None
+    # The tool and its input as the hook received them: the concept road and the match rules
+    # read what really runs (the source project hooks_targets), not the action's flattened text.
+    tool: Nonempty | None = None
+    tool_input: dict[str, JsonValue] | None = None
+    # The session's say on the concept road (the source project ``components`` and
+    # ``action_concept_budget``): a target already met in this context window brings no concept
+    # lessons, and a concept whose budget is spent is passed over.
+    new_target: bool = True
+    spent: tuple[Nonempty, ...] = Field(default=(), max_length=256)
+
+
+class MentionsRequest(StrictModel):
+    """One message or action's words and what its context window already brought and asked."""
+
+    text: Annotated[str, Field(max_length=20000)]
+    brought: tuple[Nonempty, ...] = Field(default=(), max_length=512)
+    asked: tuple[Nonempty, ...] = Field(default=(), max_length=512)
+    # None: no limit (a name the owner writes); a number: the assistant's own action's room.
+    room: Annotated[int, Field(ge=0)] | None = None
+
+
+def mentions(engine: MemoryEngine, instance: str, request: MentionsRequest) -> dict[str, Any]:
+    """The cards the text's first mentions bring, and the window's lists after them."""
+    links = EntityLinkGraph(engine.store, entity_link_policy())
+    window = CardWindow(list(request.brought), list(request.asked), request.room)
+    context = mention_cards(
+        request.text,
+        lambda: [entity.model_dump() for entity in links.roster(instance)],
+        lambda name: engine.card_graph.mention_card(instance, name),
+        window,
+    )
+    return {"context": context, "brought": window.brought, "asked": window.asked}
+
+
+class QuestionsRequest(StrictModel):
+    """At most this many of each kind of open entity question."""
+
+    limit: Annotated[int, Field(gt=0, le=200)] = 20
+
+
+class ConceptsRequest(StrictModel):
+    """The memory's live proposed concepts, for the turn-end review page."""
+
+    unconfirmed_only: bool = True
 
 
 class UnmergeRequest(StrictModel):
@@ -72,7 +161,15 @@ def create_memory_app(
     service = JsonService(settings, tokens, "Anamnema memory")
 
     def search(instance: str, request: SearchRequest) -> dict[str, Any]:
-        return engine.search(instance, request.question, request.facets, request.at, request.page)
+        return engine.search(
+            instance,
+            request.question,
+            request.facets,
+            request.at,
+            request.page,
+            with_vector=request.with_vector,
+            floor=request.min_similarity,
+        )
 
     service.post(settings.search_path, SearchRequest, search, "Search this assistant's notes.")
     service.post(
@@ -80,6 +177,12 @@ def create_memory_app(
         NoteRequest,
         lambda instance, body: engine.store.note(instance, body.note),
         "Read a note, excluding vectors.",
+    )
+    service.post(
+        settings.notes_batch_path,
+        NotesBatchRequest,
+        lambda instance, body: notes_batch(engine.store, instance, body),
+        "Read several owned notes at once, excluding vectors; absent ids are listed.",
     )
     service.post(
         settings.source_path,
@@ -137,7 +240,58 @@ def create_memory_app(
         AdviceRequest,
         lambda instance, body: ActionLessons(
             engine.store, engine.encoder, engine.lesson_settings, check=check
-        ).fitting(instance, body.action, body.cwd),
+        ).fitting(
+            instance,
+            body.action,
+            body.cwd,
+            body.tool,
+            body.tool_input,
+            (body.new_target, frozenset(body.spent)),
+        ),
         "Every admitted owned lesson whose route condition holds for an action, nearest first.",
+    )
+    service.post(
+        settings.concepts_path,
+        ConceptsRequest,
+        lambda instance, body: {
+            "concepts": [
+                c
+                for c in ConceptStore(engine.store).proposed(instance)
+                if not body.unconfirmed_only or c.get("status") == UNCONFIRMED
+            ]
+        },
+        "The memory's live proposed concepts with their recognition and last firing.",
+    )
+    service.post(
+        settings.mentions_path,
+        MentionsRequest,
+        lambda instance, body: mentions(engine, instance, body),
+        "The cards of entities first named in a message or action of this context window.",
+    )
+    service.post(
+        settings.usefulness_path,
+        UsefulnessRequest,
+        lambda instance, body: record_use(
+            engine.store,
+            engine.encoder,
+            instance,
+            (body.answer, list(body.notes), body.first),
+            usefulness_policy(),
+        ),
+        "Count whether one message's prompt notes were used by its answer, once per message.",
+    )
+    service.post(
+        settings.embed_path,
+        EmbedRequest,
+        lambda _instance, body: {
+            "vectors": [list(v) for v in engine.encoder.encode(list(body.texts), passage=False)]
+        },
+        "Question vectors, so a hook compares subjects by meaning without an encoder of its own.",
+    )
+    service.post(
+        settings.entity_questions_path,
+        QuestionsRequest,
+        lambda instance, body: EntityQuestions(engine.store).questions(instance, body.limit),
+        "Open entity ambiguities, proposed entities and unsettled card moves.",
     )
     return service.app

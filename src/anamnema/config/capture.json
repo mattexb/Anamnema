@@ -7,5 +7,6 @@
   "principle_kinds": ["principle"],
   "event_time_kinds": ["failure"],
   "max_marks": 2048,
-  "max_text_characters": 12000
+  "max_text_characters": 12000,
+  "chain_limit": 40
 }

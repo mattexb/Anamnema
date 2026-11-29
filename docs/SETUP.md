@@ -133,7 +133,9 @@ cat > "$C/capture-deployment.json" <<EOF
   "config": "$C/setup.json",
   "archive_config": "$C/archive.json",
   "memory_config": "$C/memory.json",
-  "search_config": "$C/search.json"
+  "search_config": "$C/search.json",
+  "lesson_model_file": "$NOTES",
+  "extraction_config": "$C/extraction.json"
 }
 EOF
 
@@ -143,7 +145,8 @@ cat > "$C/recall-deployment.json" <<EOF
   "cwd": "$D/worker",
   "config": "$C/setup.json",
   "archive_config": "$C/archive.json",
-  "service_config": "$C/memory-service.json"
+  "service_config": "$C/memory-service.json",
+  "state_dir": "$S/recall"
 }
 EOF
 
@@ -186,7 +189,11 @@ cat > "$C/nightly.json" <<EOF
 EOF
 ````
 
-`"model": "sonnet"` is passed to `claude --model` for the briefing judge. Then
+`"model": "sonnet"` is passed to `claude --model` for the briefing judge. A judge
+may name a role instead, `"model": "{model:strong}"`, with `"models": "$C/models.json"`,
+a JSON object of role to model name such as `{"strong": "opus", "light": "haiku"}`: a
+retired model is then one line to change for every judge naming the role, and a role the
+file does not define fails when the judge configuration is loaded. Then
 the installation profile itself. The encoder and reranker files come from the
 packaged catalogue; the Gemma file is pinned to its Hugging Face revision and
 checksum:
@@ -360,7 +367,7 @@ apply report). Open a new Claude Code session: the hooks are in
 | `schema` | The graph schema |
 | `services` | Memory and capture services, authenticated health check |
 | `hooks` | Claude Code settings merge; foreign settings and hooks are kept |
-| `schedule` | The nightly timer (03:30, up to 10 minutes random delay) |
+| `schedule` | The finishing chain's timer (every three hours, day and night, up to 10 minutes random delay) |
 | `verify` | Databases, models, services, health, hooks and timer |
 
 `--through STAGE` stops after a stage. A failed stage keeps its journal and
@@ -424,10 +431,10 @@ with a decimal point. Every path is absolute, without `..`.
 | `snapshot-worker.json` | `executable` (Claude), `cwd`, `input_root`, optional `model`, `registry`. |
 | `native-judge.json` | `executable` (Claude), `cwd`, `model`, `registry`. |
 | `registry` | `records_dir` (`<state_root>/worker-records`) and `folder_roots` (exactly the snapshot `input_root`); optional `max_record_bytes`, `max_records_scanned`, `lock_wait_seconds`. Identical in the continuity, snapshot-worker and judge files. With it, a Claude worker killed together with its session is cleaned up at the next session start. |
-| `capture-deployment.json` | `instance`, `state_root`, `cwd`, `transcript_roots` (Claude's `projects` folder), `config`, `archive_config`, `memory_config`, `search_config`; optional `speech_config`, `capture_config`. |
-| `recall-deployment.json` | `instance`, `cwd`, `config`, `archive_config`, `service_config`. |
+| `capture-deployment.json` | `instance`, `state_root`, `cwd`, `transcript_roots` (Claude's `projects` folder), `config`, `archive_config`, `memory_config`, `search_config`; optional `speech_config`, `capture_config`, and `lesson_model_file` with `extraction_config` (and `lessons_config`): the capture worker then places a capture's own advice notes in lessons right after it (at most `chain_limit` of the capture policy, 40), and a lesson step that fails or passes `lesson_chain_seconds` leaves them for the finishing chain. |
+| `recall-deployment.json` | `instance`, `cwd`, `config`, `archive_config`, `service_config`; optional `state_dir`: each session's prompt state (notes already brought, context spent, last subject, searches that got no answer). Without it every prompt is searched afresh and the same notes can come again. |
 | `refresh-deployment.json` | `instance`, `briefing_root`, `stack_root`, `state_directory`, `continuity_config`; optional `max_replacements_bytes`. |
-| `nightly.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `model_file`, `card_model_file`, `lesson_model_file`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `max_rebuilds`). |
+| `nightly.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `model_file`, `card_model_file`, `lesson_model_file`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `concept_link_limit` (default 200: advice notes linked to their activities per run, before the lessons), `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `max_rebuilds`), `placement_deadline_hours` (default 24: an advice note in no lesson longer than this fails the run as `placement`, and so does a check that cannot read the store; `null` turns it off and the record then says `checked: false`). |
 
 ### Cross-file rules
 
@@ -435,6 +442,7 @@ The installer refuses a profile that breaks one of these, before it changes anyt
 
 - One `instance` everywhere.
 - Capture and recall `config` equal `runtime.setup_file` and their `archive_config` equals `runtime.archive_file`; capture `memory_config` equals `memory_file` and `search_config` equals `runtime.search_file`; recall `service_config` equals `memory_service_file`; both `cwd` equal `runtime.cwd`.
+- A capture `lesson_model_file` equals `notes_identity_file` and its `extraction_config` equals `runtime.extraction_file`.
 - Refresh `continuity_config` equals `continuity_file`.
 - Nightly `executable` equals `runtime.executable`; its three model files equal `notes_identity_file`; `common` is exactly `--config <setup> --archive-config <archive> --memory-config <memory>`; `extraction_config` and `search_config` equal the runtime ones.
 - Six distinct ports.

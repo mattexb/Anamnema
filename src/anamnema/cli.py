@@ -13,6 +13,7 @@ from anamnema.batch_cli import add_window_batch, run_window_batch
 from anamnema.briefing_delivery_cli import add_briefing_delivery, run_briefing_delivery
 from anamnema.briefing_refresh import add_briefing_refresh, run_briefing_refresh
 from anamnema.capture_event_cli import add_capture_events, run_capture_events
+from anamnema.compaction_rebuild_cli import add_rebuild_session, run_rebuild_session
 from anamnema.continuity_cli import add_continuity, run_continuity
 from anamnema.entity_link_cli import add_link_entities, run_link_entities
 from anamnema.import_cli import run_import
@@ -22,10 +23,15 @@ from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
 from anamnema.nightly import add_nightly, run_nightly
 from anamnema.process_cli import run_process
 from anamnema.recall_hook import add_recall_hook, run_recall_hook
+from anamnema.result_hook import add_result_hook, run_result_hook
 from anamnema.setup_answers import save_answers
 from anamnema.setup_config import SetupError, load_config
 from anamnema.setup_plan import inspect_host, plan
 from anamnema.setup_wizard import Questions, WizardCancelled, collect, review
+from anamnema.turn_review import add_flag, add_review_hook, run_flag, run_review_hook
+from anamnema.usage_cli import add_usage, hook_bound, run_usage, timed_hook
+from anamnema.window_hook import add_window_hook, run_window_hook
+from anamnema.windows_cli import add_windows, run_windows
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -51,6 +57,15 @@ def _parser() -> argparse.ArgumentParser:
         commands.add_parser("link-entities", help="link due notes to entities; dry-run default")
     )
     add_nightly(commands.add_parser("nightly", help="run the finishing chain after stored windows"))
+    add_usage(commands.add_parser("usage", help="the day's hook runs, times and failures"))
+    add_windows(
+        commands.add_parser("windows", help="a session's closed windows, or those around one")
+    )
+    add_rebuild_session(
+        commands.add_parser(
+            "rebuild-session", help="rebuild a session's held briefings after a compaction"
+        )
+    )
     add_install(
         commands.add_parser("install", help="plan or apply the native logged-in-user profile")
     )
@@ -60,6 +75,16 @@ def _parser() -> argparse.ArgumentParser:
     add_action_hook(
         commands.add_parser("action-hook", help="PreToolUse lessons by fit; native JSON on stdin")
     )
+    add_result_hook(
+        commands.add_parser("result-hook", help="notes after a tool failure; JSON on stdin")
+    )
+    add_window_hook(
+        commands.add_parser("window-hook", help="SessionStart after a compaction; JSON on stdin")
+    )
+    add_review_hook(
+        commands.add_parser("review-hook", help="Stop: memory checks to settle; JSON on stdin")
+    )
+    add_flag(commands.add_parser("flag", help="queue a suspect note, or defer its check"))
     add_briefing_refresh(
         commands.add_parser(
             "briefing-refresh", help="UserPromptSubmit rebuilt-briefing delivery; JSON on stdin"
@@ -153,15 +178,33 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "link-entities":
             print(json.dumps(run_link_entities(args), indent=2))
             return 0
+        if args.command == "rebuild-session":
+            print(json.dumps(run_rebuild_session(args), indent=2))
+            return 0
         if args.command == "nightly":
             record = run_nightly(args)
             print(json.dumps(record, indent=2))
             return 2 if record["failed"] else 0
-        if args.command == "recall-hook":
-            print(json.dumps(run_recall_hook(args, sys.stdin)))
+        hooks = {
+            "recall-hook": ("prompt", run_recall_hook),
+            "action-hook": ("pre-tool", run_action_hook),
+            "result-hook": ("post-tool", run_result_hook),
+            "window-hook": ("session-start", run_window_hook),
+            "review-hook": ("stop", run_review_hook),
+        }
+        if args.command in hooks:
+            event, runner = hooks[args.command]
+            bound = hook_bound(args)
+            print(json.dumps(timed_hook(args, event, runner, sys.stdin, bound)))
             return 0
-        if args.command == "action-hook":
-            print(json.dumps(run_action_hook(args, sys.stdin)))
+        if args.command == "usage":
+            print(json.dumps(run_usage(args), indent=2))
+            return 0
+        if args.command == "windows":
+            print(json.dumps(run_windows(args), indent=2))
+            return 0
+        if args.command == "flag":
+            print(json.dumps(run_flag(args)))
             return 0
         if args.command == "install":
             print(json.dumps(run_install(args)))

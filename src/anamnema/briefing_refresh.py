@@ -14,7 +14,9 @@ from typing import Any, Self, TextIO, cast
 
 from pydantic import Field, ValidationError, model_validator
 
-from anamnema.archive_models import canonical
+from anamnema import compaction_rebuild
+from anamnema.archive_models import canonical, digest
+from anamnema.briefing_change import rebuild_policy
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_policy import briefing_policy
 from anamnema.briefing_stack import BriefStack, StackState, stack_policy
@@ -32,8 +34,18 @@ class Replacements(StrictModel):
 
     instance: Nonempty
     replaced: dict[str, str] = Field(default_factory=dict[str, str])
+    # A held bundle a rebuild kept although some notes changed, with what changed (the source project
+    # ``behind``): the session is told once, at the next prompt.
+    behind: dict[str, str] = Field(default_factory=dict[str, str])
+    # One session's own replacements, keyed by digest([instance, session]): a compaction merges
+    # a held briefing with its narrower ones into one page for that session only, since another
+    # session holding one of them never asked for the others (the source project rebuild groups).
+    sessions: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
 
-    def current(self, identity: str) -> str:
+    def current(self, identity: str, session: str | None = None) -> str:
+        """The newest bundle for this one: the session's own merge first, then the rebuilds."""
+        own = self.sessions.get(session or "", {})
+        identity = own.get(identity, identity)
         seen = {identity}
         while identity in self.replaced:
             identity = self.replaced[identity]
@@ -74,14 +86,44 @@ def load_replacements(state_directory: Path, instance: str, limit: int) -> Repla
 
 
 def record_replacements(
-    state_directory: Path, instance: str, new: dict[str, str], limit: int
+    state_directory: Path,
+    instance: str,
+    new: dict[str, str],
+    limit: int,
+    behind: dict[str, str] | None = None,
 ) -> int:
-    """Merge newly rebuilt identities; the caller holds the nightly lock."""
+    """Merge newly rebuilt identities, and the bundles kept behind; the caller holds the
+    nightly lock."""
+    if not new and not behind:
+        return 0
+    current = load_replacements(state_directory, instance, limit)
+    kept = {**current.behind, **(behind or {})}
+    merged = current.model_copy(
+        update={
+            "replaced": {**current.replaced, **new},
+            "behind": {k: v for k, v in kept.items() if k not in new},
+        }
+    )
+    if new:
+        merged.current(next(iter(new)))
+    data = canonical(merged.model_dump(mode="json"))
+    if len(data) > limit:
+        raise SetupError("briefing replacement record exceeds configured bound")
+    FILES.save(state_directory / REPLACEMENTS, data)
+    return len(new)
+
+
+def record_session_replacements(
+    state_directory: Path, instance: str, session: str, new: dict[str, str], limit: int
+) -> int:
+    """Merge one session's own replacements (a compaction's merged page); the caller holds the
+    chain's lock."""
     if not new:
         return 0
     current = load_replacements(state_directory, instance, limit)
-    merged = current.model_copy(update={"replaced": {**current.replaced, **new}})
-    merged.current(next(iter(new)))
+    key = digest([instance, session])
+    sessions = {**current.sessions, key: {**current.sessions.get(key, {}), **new}}
+    merged = current.model_copy(update={"sessions": sessions})
     data = canonical(merged.model_dump(mode="json"))
     if len(data) > limit:
         raise SetupError("briefing replacement record exceeds configured bound")
@@ -105,12 +147,37 @@ def held_briefings(stack_root: Path, instance: str) -> list[str]:
     return sorted(held)
 
 
+def behind_lines(deployment: RefreshDeployment, session: str, held: list[str]) -> list[str]:
+    """Each held bundle a rebuild kept behind, said once to this session with what changed."""
+    replacements = load_replacements(
+        deployment.state_directory, deployment.instance, deployment.max_replacements_bytes
+    )
+    told_path = deployment.state_directory / f"{digest([deployment.instance, session])}.told"
+    told: set[str] = set()
+    try:
+        told = set(FILES.read(told_path, deployment.max_replacements_bytes).decode().split())
+    except FileNotFoundError:
+        pass
+    policy = rebuild_policy()
+    fresh = {
+        name: reason
+        for name, reason in replacements.behind.items()
+        if name in held and f"{name}:{digest(reason)}" not in told
+    }
+    if not fresh:
+        return []
+    told |= {f"{name}:{digest(reason)}" for name, reason in fresh.items()}
+    FILES.save(told_path, "\n".join(sorted(told)).encode())
+    return [policy.behind.format(name=name, reason=reason) for name, reason in fresh.items()]
+
+
 def refresh_session(deployment: RefreshDeployment, session: str) -> list[dict[str, Any]]:
     """Deliver each held page's replacement, then drop the old page; nothing to do is cheap."""
     replacements = load_replacements(
         deployment.state_directory, deployment.instance, deployment.max_replacements_bytes
     )
-    if not replacements.replaced:
+    own = digest([deployment.instance, session])
+    if not replacements.replaced and not replacements.sessions.get(own):
         return []
     config = continuity_config(deployment.continuity_config)
     if config.instance != deployment.instance:
@@ -125,15 +192,18 @@ def refresh_session(deployment: RefreshDeployment, session: str) -> list[dict[st
     )
     held = cast(dict[str, dict[str, Any]], stack.status(session)["held"])
     delivered: list[dict[str, Any]] = []
+    # A merged page replaces several held ones: it is delivered once, and each old one dropped.
+    holding = {str(item["briefing"]) for item in held.values() if not item.get("dropped")}
     for item in held.values():
         old, page = str(item["briefing"]), int(item["page"])
-        new = replacements.current(old)
+        new = replacements.current(old, own)
         if item.get("dropped") or new == old:
             continue
-        _manifest, pages = bundles.read(deployment.instance, new)
-        result = stack.deliver(session, new, min(page, len(pages)))
+        if new not in holding:
+            _manifest, pages = bundles.read(deployment.instance, new)
+            delivered.append(stack.deliver(session, new, min(page, len(pages))))
+            holding.add(new)
         stack.drop(session, old, page)
-        delivered.append(result)
     return delivered
 
 
@@ -154,12 +224,17 @@ def run_briefing_refresh(args: argparse.Namespace, stream: TextIO) -> dict[str, 
         if not isinstance(session, str) or not session:
             raise SetupError("UserPromptSubmit requires a session id")
         delivered = refresh_session(deployment, session)
+        held = held_briefings(deployment.stack_root, deployment.instance)
+        behind = [
+            *compaction_rebuild.lines(deployment.state_directory, deployment.instance, session),
+            *behind_lines(deployment, session, held),
+        ]
     except (OSError, ValidationError, SetupError, json.JSONDecodeError) as exc:
         print(f"briefing refresh ERROR: {type(exc).__name__}", file=sys.stderr)
         return {"systemMessage": f"Briefing refresh skipped: {exc}"}
-    if not delivered:
+    if not delivered and not behind:
         return {}
-    context = "\n\n".join(str(item["required_read"]) for item in delivered)
+    context = "\n\n".join([*(str(item["required_read"]) for item in delivered), *behind])
     return {
         "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}
     }
