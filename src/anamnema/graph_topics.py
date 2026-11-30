@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from neo4j import ManagedTransaction
 
 from anamnema.archive_models import digest
-from anamnema.graph_nearest import owned_nearest
+from anamnema.graph_nearest import owned_nearest, owned_rows
 from anamnema.graph_store import GraphStore, MemoryDenied, query, vector_check
 from anamnema.setup_config import SetupError
 
@@ -85,16 +85,17 @@ RETURN n.query_vector AS vector, coalesce(n.placement_pending,false) AS pending
         rows = owned_nearest(
             lambda limit: query(
                 tx,
-                f"""
+                owned_rows(f"""
 CYPHER 25
 MATCH (g:{s.group_label})
  SEARCH g IN (VECTOR INDEX {s.group_label.lower()}_exemplar FOR $vector LIMIT $count)
  SCORE AS score
 RETURN g.id AS id, score, (g.instance=$instance AND g.group_type='topic') AS mine
-""",
+"""),
                 instance=instance,
                 vector=list(vector),
                 count=limit,
+                keep=s.topics.candidates,
             ),
             s.topics.candidates,
         )

@@ -6,7 +6,7 @@ import re
 from typing import Literal
 
 from anamnema.archive_models import digest
-from anamnema.graph_nearest import owned_nearest
+from anamnema.graph_nearest import owned_nearest, owned_rows
 from anamnema.graph_store import GraphStore, vector_check
 from anamnema.memory_models import Facet
 from anamnema.setup_config import SetupError
@@ -57,14 +57,15 @@ class GraphSearch:
         for label, suffix in indexes:
             rows = owned_nearest(
                 lambda limit, label=label, suffix=suffix: self.store.read(
-                    f"""
+                    owned_rows(f"""
 CYPHER 25
 MATCH (n:{label})
  SEARCH n IN (VECTOR INDEX {label.lower()}_{suffix} FOR $vector LIMIT $count) SCORE AS score
 RETURN n.note_id AS id, score, n.instance=$instance AS mine
-""",
+"""),
                     vector=list(vector),
                     count=limit,
+                    keep=count,
                     instance=instance,
                 ),
                 count,
@@ -92,14 +93,15 @@ RETURN n.note_id AS id, score, n.instance=$instance AS mine
             str(row["id"])
             for row in owned_nearest(
                 lambda limit: self.store.read(
-                    f"""
+                    owned_rows(f"""
 CYPHER 25
 MATCH (n:{label})
  SEARCH n IN (FULLTEXT INDEX {label.lower()}_{suffix} FOR $words LIMIT $count) SCORE AS score
-RETURN n.note_id AS id, n.instance=$instance AS mine
-""",
+RETURN n.note_id AS id, score, n.instance=$instance AS mine
+"""),
                     words=words,
                     count=limit,
+                    keep=count,
                     instance=instance,
                 ),
                 count,

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from anamnema.graph_nearest import owned_nearest
+from anamnema.graph_nearest import owned_nearest, owned_rows
 from anamnema.graph_store import GraphStore, vector_check
 from anamnema.setup_config import SetupError
 
@@ -20,12 +20,15 @@ class LessonSearch:
         label = self.store.settings.lesson_label
         rows = owned_nearest(
             lambda budget: self.store.read(
-                f"CYPHER 25 MATCH (l:{label}) "
-                f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
-                "SCORE AS score RETURN l.lesson_id AS id, "
-                "l.instance=$instance AND l.valid=true AS mine",
+                owned_rows(
+                    f"CYPHER 25 MATCH (l:{label}) "
+                    f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
+                    "SCORE AS score RETURN l.lesson_id AS id, score, "
+                    "l.instance=$instance AND l.valid=true AS mine"
+                ),
                 vector=list(vector),
                 budget=budget,
+                keep=count,
                 instance=instance,
             ),
             count,
@@ -41,12 +44,15 @@ class LessonSearch:
         label = self.store.settings.lesson_label
         rows = owned_nearest(
             lambda budget: self.store.read(
-                f"CYPHER 25 MATCH (l:{label}) "
-                f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
-                "SCORE AS score RETURN l.lesson_id AS id, score, "
-                "l.instance=$instance AND l.valid=true AS mine",
+                owned_rows(
+                    f"CYPHER 25 MATCH (l:{label}) "
+                    f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
+                    "SCORE AS score RETURN l.lesson_id AS id, score, "
+                    "l.instance=$instance AND l.valid=true AS mine"
+                ),
                 vector=list(vector),
                 budget=budget,
+                keep=count,
                 instance=instance,
             ),
             count,
@@ -81,12 +87,15 @@ class LessonSearch:
         label = self.store.settings.lesson_label
         return owned_nearest(
             lambda budget: self.store.read(
-                f"CYPHER 25 MATCH (l:{label}) "
-                f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
-                "SCORE AS score RETURN l.lesson_id AS id, score, "
-                "l.instance=$instance AND l.valid=true AND l.lesson_id<>$id AS mine",
+                owned_rows(
+                    f"CYPHER 25 MATCH (l:{label}) "
+                    f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
+                    "SCORE AS score RETURN l.lesson_id AS id, score, "
+                    "l.instance=$instance AND l.valid=true AND l.lesson_id<>$id AS mine"
+                ),
                 vector=row["vector"],
                 budget=budget,
+                keep=count,
                 instance=instance,
                 id=row["id"],
             ),
