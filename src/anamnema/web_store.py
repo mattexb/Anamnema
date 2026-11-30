@@ -25,7 +25,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -57,8 +57,11 @@ class WebStorePolicy(StrictModel):
 
     recheck_days: int = Field(gt=0)
     stored_folder: Nonempty
+    stuck_folder: Nonempty
+    error_characters: int = Field(gt=0)
     note_id_characters: int = Field(gt=0)
     page_date_pattern: Nonempty
+    not_stated: Nonempty
 
 
 def web_store_policy(path: Path | None = None) -> WebStorePolicy:
@@ -86,10 +89,29 @@ def recheck_date(searched_at: str, days: int) -> str:
     return (searched + timedelta(days=days)).date().isoformat()
 
 
+def stated(given: str, policy: WebStorePolicy) -> bool:
+    """Whether a page date is one of the three shapes and the calendar has it.
+
+    "2026-02-30" or "2026-13", a model's typo, is not stated (Vero's review W-5).
+    """
+    if not re.fullmatch(policy.page_date_pattern, given):
+        return False
+    year, month, day = [*given.split("-"), "01", "01"][:3]
+    try:
+        date(int(year), int(month), int(day))
+    except ValueError:
+        return False
+    return True
+
+
+def page_date(given: str, policy: WebStorePolicy) -> str:
+    """The date a fact keeps: the page's own when stated, else the not-stated word."""
+    return given if stated(given, policy) else policy.not_stated
+
+
 def older_of(new_date: str, old_date: str, policy: WebStorePolicy) -> str | None:
     """Which of two page dates is older: "new", "old", or None when it cannot be told."""
-    stated = re.compile(policy.page_date_pattern)
-    if not (stated.fullmatch(new_date) and stated.fullmatch(old_date)):
+    if not (stated(new_date, policy) and stated(old_date, policy)):
         return None
     if new_date.startswith(old_date) or old_date.startswith(new_date):
         return None  # the same day, or one date is a part of the other
@@ -169,15 +191,32 @@ class WebStorer:
     def run(self, limit: int) -> dict[str, Any]:
         """Store up to ``limit`` facts files; what was written, repeated and outdated."""
         totals = {"files": 0, "notes": 0, "already_stored": 0, "repeats": 0, "deferred": 0}
+        totals["refused"] = 0
         dated = {"outdated": 0, "undecided": 0}
         for path in list(self.waiting())[:limit]:
-            counts, outdated = self._one(path)
+            try:
+                counts, outdated = self._one(path)
+            except SetupError:
+                raise  # the store, archive or encoder: the run ends and the file waits
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                self._refuse(path, exc)
+                totals["refused"] += 1
+                continue
             totals["files"] += 1
             for key, value in counts.items():
                 totals[key] += value
             for key, value in outdated.items():
                 dated[key] += value
         return {**totals, **dated}
+
+    def _refuse(self, path: Path, exc: Exception) -> None:
+        """A file wrong in itself moves to the stuck folder with its error (Vero's review W-4):
+        one bad file never stops every later run."""
+        target = path.parent / self._policy.stuck_folder
+        target.mkdir(exist_ok=True)
+        reason = f"{type(exc).__name__}: {exc}"[: self._policy.error_characters]
+        (target / f"{path.stem}.error").write_text(reason, encoding="utf-8")
+        path.replace(target / path.name)
 
     def notes_of(self, kept: dict[str, Any], records: list[Record]) -> list[MemoryNote]:
         """The notes one facts file becomes, embedded, each on its archived record."""
@@ -194,7 +233,7 @@ class WebStorer:
                 tool=str(kept.get("tool")),
                 source=fact["source"],
                 basis=fact["basis"],
-                page_date=fact["date"],
+                page_date=page_date(str(fact["date"]), self._policy),
                 searched_at=searched,
                 recheck_after=recheck_date(searched, self._policy.recheck_days),
                 fetch=str(kept.get("fetch", "")),

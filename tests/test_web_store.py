@@ -1,18 +1,22 @@
 """Extracted web facts become web notes on their own originals; changed facts date each other."""
 
 import json
+import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from search_fixtures import SearchHTTP
 
 from anamnema.archive_mongo import MongoArchive
+from anamnema.graph_search import GraphSearch
 from anamnema.ingest_config import archive_settings
 from anamnema.memory_sources import SourceLookup
 from anamnema.merge_judge import Pair
+from anamnema.merge_policy import merge_policy
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.search_services import CPUEncoder, LocalJSON, load_search_services
 from anamnema.setup_config import Endpoint, SetupError
@@ -26,7 +30,9 @@ from anamnema.web_store import (
     WebServices,
     WebStorer,
     older_of,
+    page_date,
     recheck_date,
+    stated,
     web_store_policy,
 )
 from anamnema.window_store import WindowStore
@@ -209,3 +215,42 @@ def test_at_most_the_cap_of_web_notes_reach_a_prompt() -> None:
     notes = [{"id": str(n), "kind": "web"} for n in range(5)] + [{"id": "f", "kind": "fact"}]
     kept = cap_web(notes, NOTES.max_per_prompt)
     assert [n["id"] for n in kept] == [*map(str, range(NOTES.max_per_prompt)), "f"]
+
+
+def test_one_bad_facts_file_moves_aside_and_the_next_is_stored(web: Any, tmp_path: Path) -> None:
+    """Vero's review W-4: a file wrong in itself goes to stuck with its error; storing goes on."""
+    _, _, storer, _ = web
+    bad = facts_file(tmp_path, "bad", [fact("Broken.")])
+    data = json.loads(bad.read_text(encoding="utf-8"))
+    data["at"] = ""
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    os.utime(bad, (1, 1))
+    facts_file(tmp_path, "good", [fact("Tea is a drink.")])
+    result = storer.run(5)
+    assert (result["refused"], result["files"], result["notes"]) == (1, 1, 1)
+    assert (bad.parent / POLICY.stuck_folder / bad.name).is_file()
+    assert (bad.parent / POLICY.stuck_folder / "bad.error").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("typo", ["2026-02-30", "2026-13", "2026-00-10"])
+def test_a_date_the_calendar_lacks_is_not_stated(typo: str) -> None:
+    """Vero's review W-5: a model's typo is kept as not stated and orders nothing."""
+    assert not stated(typo, POLICY)
+    assert page_date(typo, POLICY) == POLICY.not_stated
+    assert older_of(typo, "2025-01", POLICY) is None
+
+
+def test_a_said_note_never_pairs_with_a_web_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vero's review W-1: the ordinary repeat merge leaves web notes out for a non-web note."""
+    stored = {
+        "web-1": {"id": "web-1", "kind": "web", "status": "active"},
+        "fact-1": {"id": "fact-1", "kind": "fact", "status": "active"},
+    }
+    monkeypatch.setattr(GraphSearch, "meaning", lambda *_a: [("web-1", 0.99), ("fact-1", 0.98)])
+    merger = object.__new__(RepeatMerger)
+    merger.store = SimpleNamespace(note=lambda _i, identity: stored[identity])
+    merger.policy = merge_policy()
+    said = SimpleNamespace(id="n1", instance="i", kind="fact", passage_vector=(1.0, 0.0))
+    assert [pair.old["id"] for pair in merger.candidates([said])] == ["fact-1"]
+    web_fact = SimpleNamespace(id="n2", instance="i", kind="web", passage_vector=(1.0, 0.0))
+    assert [pair.old["id"] for pair in merger.candidates([web_fact])] == ["web-1"]

@@ -38,6 +38,7 @@ from anamnema.web_extract import (
 Extract = Callable[[int], list[Outcome]]
 Store = Callable[[int], dict[str, Any]]
 RUN_COMMAND = "web-run"
+NOTHING_WAITING = "nothing waiting"
 
 
 class WebChainPolicy(StrictModel):
@@ -122,8 +123,22 @@ def start_chain(args: argparse.Namespace) -> bool:
 def run_chain(
     web_dir: Path, capture: WebCapturePolicy, policy: WebChainPolicy, steps: tuple[Extract, Store]
 ) -> dict[str, Any]:
-    """Extract and store until nothing waits, unless another run holds the lock."""
+    """Extract and store until nothing waits, unless another run holds the lock.
+
+    Once unlocked, a run that stopped with nothing waiting looks again: a capture saved after its
+    last round, whose own start found the lock held, would otherwise wait for the next save
+    (Vero's review W-7).
+    """
     web_dir.mkdir(parents=True, exist_ok=True)
+    while True:
+        result = _locked(web_dir, capture, policy, steps)
+        if result.get("stopped") != NOTHING_WAITING or not any(web_dir.glob("*/*.json")):
+            return result
+
+
+def _locked(
+    web_dir: Path, capture: WebCapturePolicy, policy: WebChainPolicy, steps: tuple[Extract, Store]
+) -> dict[str, Any]:
     descriptor = os.open(web_dir / policy.worker_lock, os.O_WRONLY | os.O_CREAT, capture.file_mode)
     try:
         try:
@@ -137,7 +152,7 @@ def run_chain(
 
 def _rounds(batch: int, extract: Extract, store: Store) -> dict[str, Any]:
     totals = {"rounds": 0, "extracted": 0, "failed": 0, "files": 0, "notes": 0}
-    stopped = "nothing waiting"
+    stopped = NOTHING_WAITING
     while True:
         outcomes = extract(batch)
         totals["rounds"] += 1
