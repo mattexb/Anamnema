@@ -14,6 +14,7 @@ from anamnema.merge_graph import MergeGraph, source_key
 from anamnema.merge_judge import MergeJudge, Pair, Verdict
 from anamnema.merge_policy import MergePolicy
 from anamnema.setup_config import SetupError
+from anamnema.web_notes import WEB_KIND
 
 LOGGER = logging.getLogger(__name__)
 
@@ -69,10 +70,14 @@ class RepeatMerger:
                 except MemoryDenied:
                     LOGGER.info("repeat candidate disappeared before judgment")
                     continue
+                # A page's fact and something a person said are never one claim, either way
+                # (Vela's review W-1, 2026-11-29): web notes pair only with web notes.
+                same_kind = (old.get("kind") == WEB_KIND) == (note.kind == WEB_KIND)
                 if (
                     old.get("status", "active") == "active"
                     and not old.get("wrong_open")
                     and not old.get("repeat_of")
+                    and same_kind
                 ):
                     pairs.append(Pair(note, old, score))
             earlier[note.id] = note

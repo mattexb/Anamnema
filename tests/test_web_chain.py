@@ -193,3 +193,24 @@ def test_the_binding_carries_the_chain(tmp_path):
 def test_unreadable_chain_policy_is_an_error(tmp_path):
     with pytest.raises(SetupError):
         web_chain_policy(tmp_path / "missing.json")
+
+
+def test_a_capture_saved_after_the_last_round_is_still_taken(tmp_path):
+    """Vela's review W-7: once unlocked, the run looks again and takes a late capture."""
+    late = tmp_path / "s1" / "late.json"
+    calls = []
+
+    def extract(_batch):
+        calls.append(1)
+        if len(calls) == 1:  # the round finds nothing, then a capture arrives
+            late.parent.mkdir(parents=True, exist_ok=True)
+            late.write_text("{}", encoding="utf-8")
+            return []
+        if late.exists():
+            late.unlink()
+            return [Outcome("late", 1)]
+        return []
+
+    result = run_chain(tmp_path, CAPTURE, CHAIN, (extract, lambda _b: {"files": 0, "notes": 0}))
+    assert result["stopped"] == "nothing waiting"
+    assert not late.exists()

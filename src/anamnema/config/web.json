@@ -34,8 +34,11 @@
   "store": {
     "recheck_days": 90,
     "stored_folder": "stored",
+    "stuck_folder": "stuck",
+    "error_characters": 300,
     "note_id_characters": 24,
-    "page_date_pattern": "\\d{4}(-\\d{2}(-\\d{2})?)?"
+    "page_date_pattern": "\\d{4}(-\\d{2}(-\\d{2})?)?",
+    "not_stated": "not stated"
   },
   "chain_source": "Ported from the source project web_chain (2026-11-29, Matteo: extraction and storing never wait for a hand). A save in the capture hook starts 'anamnema web-run' detached: it extracts the waiting captures with the install's judge and stores the facts files through 'anamnema web-store', chain_batch per round, again while new ones arrive. One run at a time holds worker_lock in the capture folder; a start that finds it held exits, since the running one takes the new capture. A round with a failed extraction ends the run, so a model that is down leaves captures waiting. store_timeout_seconds bounds one store round; max_output_bytes its answer.",
   "chain": {
