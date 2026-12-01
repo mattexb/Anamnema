@@ -12,7 +12,12 @@ Count = Annotated[int, Field(gt=0)]
 
 
 class RetrievalSettings(StrictModel):
-    """Source candidate fusion, paging and first-page reranking coefficients."""
+    """Source candidate fusion, paging and first-page reranking coefficients.
+
+    ``record_searches`` is a debug switch, off unless the owner turns it on: on, each search
+    appends one line to the local day's file in ``searches`` (``~`` is the service user's home),
+    its question clipped to ``search_question_characters`` (``search_log``).
+    """
 
     schema_version: Literal[1]
     vector_candidates: Count
@@ -32,6 +37,14 @@ class RetrievalSettings(StrictModel):
     rerank_page: Count
     rerank_query_characters: Count
     rerank_keep_within: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    record_searches: bool
+    searches: str
+    search_question_characters: Count
+
+    @property
+    def searches_folder(self) -> Path:
+        """The folder of the search records, ``~`` expanded."""
+        return Path(self.searches).expanduser()
 
 
 def load_retrieval(path: Path | None = None) -> RetrievalSettings:

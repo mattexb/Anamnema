@@ -1,5 +1,6 @@
 """Actual graph-backed retrieval ordering, floors, paging and visible reranker degradation."""
 
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -11,6 +12,7 @@ from anamnema.graph_corrections import correct
 from anamnema.memory_models import Outcome
 from anamnema.retrieval import Retriever
 from anamnema.retrieval_config import load_retrieval
+from anamnema.search_log import write_search
 from anamnema.search_services import CPUReranker, LocalJSON, load_search_services
 from anamnema.setup_config import Endpoint, SetupError
 
@@ -81,3 +83,67 @@ def test_rerank_moves_low_scores_to_next_page_and_failure_keeps_order(graph):
         assert failed["rerank"]["status"] == "failed"
         assert failed["rerank"]["reason"]
         assert failed["notes"] == baseline["notes"]
+
+
+def _records(folder):
+    """The search records written under the folder, oldest first."""
+    return [
+        json.loads(line)
+        for day in sorted(folder.glob("*.jsonl"))
+        for line in day.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+def test_search_record_is_off_by_default(graph, tmp_path):
+    """The owner's rule, 2026-12-01: recording searches is a debug switch, shipped off."""
+    instance = "record-off-" + uuid.uuid4().hex
+    graph.put(instance, (note(instance),))
+    shipped = load_retrieval()
+    assert shipped.record_searches is False
+    settings = shipped.model_copy(
+        update={"rerank_enabled": False, "searches": str(tmp_path / "searches")}
+    )
+    assert Retriever(graph, settings).recall(instance, "fourteen", (1.0, 0.0, 0.0, 0.0))["notes"]
+    assert not (tmp_path / "searches").exists()
+
+
+def test_search_record_keeps_the_first_page_before_and_after_the_cut(graph, tmp_path):
+    instance = "record-on-" + uuid.uuid4().hex
+    graph.put(
+        instance,
+        tuple(note(instance, f"n-{i}", text=f"Retention fourteen variant {i}.") for i in range(4)),
+    )
+    folder = tmp_path / "searches"
+    with SearchHTTP() as server:
+        transport = LocalJSON(
+            Endpoint(host="127.0.0.1", port=server.server.server_port),
+            load_search_services(),
+            "fixture-search-token",
+            1.0,
+        )
+        settings = load_retrieval().model_copy(
+            update={
+                "rerank_keep_within": 0.1,
+                "record_searches": True,
+                "searches": str(folder),
+                "search_question_characters": 4,
+            }
+        )
+        first = Retriever(graph, settings, CPUReranker(transport)).recall(
+            instance, "fourteen", (1.0, 0.0, 0.0, 0.0)
+        )
+    (record,) = _records(folder)
+    assert record["instance"] == instance
+    assert record["question"] == "four" and record["question_characters"] == len("fourteen")
+    assert sorted(record["first_page"]) == sorted(i for i, _ in record["candidates"])
+    assert record["rerank"]["kept"] == 1
+    assert [i for i, _ in record["rerank"]["order"]][:1] == record["delivered"]
+    assert record["delivered"] == [n["id"] for n in first["notes"]]
+    assert oct(next(folder.glob("*.jsonl")).stat().st_mode & 0o777) == "0o600"
+
+
+def test_an_unwritable_search_folder_is_logged_not_raised(tmp_path, caplog):
+    blocked = tmp_path / "file"
+    blocked.write_text("not a folder", encoding="utf-8")
+    write_search(blocked, {"question": "q"})
+    assert "search record not written" in caplog.text

@@ -56,6 +56,17 @@ exhausted, rather than filtering a fixed global top-k. This applies to notes,
 passage pieces, topics and words. Foreign candidates never leave the store.
 The vector index itself remains approximate; no index rebuild is implied.
 
+Search records are a debug switch, off as shipped: `record_searches` in the
+retrieval configuration (`config/retrieval.json`, or the file `--retrieval-config`
+names). Turned on, every search appends one private (0600) line to
+`searches/<local day>.jsonl` (default `~/.local/state/anamnema/searches`): the
+instance, the question clipped to `search_question_characters` (500), the
+candidates with their similarity, the first page before the reranker, its order
+with each score, where the cut fell, and the notes delivered. Ids and numbers
+only besides the question. It exists to measure the reranker's cut on real
+searches; nothing reads it but its owner, and a folder that cannot be written is
+logged, never a failed search (KinTools 0.9.4, where the same switch is on).
+
 Correction outcomes keep the source distinctions: right adds positive evidence;
 wrong blocks reading until cleared and may explicitly delete the note; partly
 rewrites in place and refreshes vectors; outdated preserves the historical note;
