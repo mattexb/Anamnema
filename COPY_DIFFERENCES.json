@@ -2556,7 +2556,7 @@
       "additional_sources": [],
       "difference": "neutralized-naming-briefing-core",
       "public": "src/anamnema/config/briefing.json",
-      "public_sha256": "876c3571e7a5e7668b73a45e896d6cccc897b56e6e8057b081b5a90edcaedd03",
+      "public_sha256": "dc35c7018015b22474c812639b08eeb1fda5bde0b60a39de536b18068f099aaf",
       "reason": "Copy only reviewed briefing bounds and three instructions, neutralize private owner references, omit private commands, paths, measured deployment assumptions and source commentary. Alignment feature 12, second half, part 1 (KinTools 7b8d1c9, 2026-11-28): the read-limit tail and the rebuild threshold. Past the read limit a build reads the first notes and stays ready with its warning, the rest its tail (briefing._within_reach, NOT_READ); brief-ask asked again on the same subject reads the tail under its holder (subjects.continuation, cli/briefings._start_tail). A rebuild under the change threshold keeps the bundle and reports what changed (rebuild.Change, changed_since; config rebuild); the nightly pass records it and the next prompt tells each holding session once (the behind line). Differences: the tail is the read-limit tail only (failed batches still make a build partial, as before); a build records its start time in its metadata; the behind line comes through the prompt-time refresh hook, since rebuilds are nightly until the compaction trigger lands; a held build under the holder counts as taken, there being no building state.",
       "source": "src/kin_tools/consolidate/config/default_config.json",
       "source_revision": "7ea685a3d0208c71dfec2b06b257d11b44e58625",
@@ -2566,8 +2566,8 @@
       "additional_sources": [],
       "difference": "neutralized-naming-briefing-core",
       "public": "src/anamnema/briefing_inputs.py",
-      "public_sha256": "c14a28d747cf2e374092e8fa8a6a9d1bbdb22c7a7cfa62ad6b5589d2f40dc4e6",
-      "reason": "Pure whole-note batching with public sanitized dated trust/status/wrongness and clipped attributed source rows. Byte ceilings include separators; never-read tail and unavailable sources remain explicit. No archive-wide fallback.",
+      "public_sha256": "582f4093cbcbbdcc1cf93f3d247f0120027f92fda30abc37e56a7b5ba1a2d6c5",
+      "reason": "Pure whole-note batching with public sanitized dated trust/status/wrongness and clipped attributed source rows. Byte ceilings include separators; never-read tail and unavailable sources remain explicit. No archive-wide fallback. 2026-12-01, ported with KinTools 0.9.5 (task #186): a row cut to briefing row_characters is marked as the briefing's own cut ('[shortened in this briefing only; the full row is in the note's source]') instead of '[clipped]', which briefings reported as a gap in the record. Difference: the marker names no command, since Anamnema's source needs the instance.",
       "source": "src/kin_tools/consolidate/briefing.py",
       "source_revision": "7ea685a3d0208c71dfec2b06b257d11b44e58625",
       "source_sha256": "5ae2454588f51d8b8ee39e2bff36833732fcd00b758765b4e60a2180cc820267"
@@ -2657,10 +2657,10 @@
     {
       "difference": "project-owned-memory-core",
       "public": "tests/test_briefing_inputs.py",
-      "public_sha256": "0d8154133b737462a05056431b45d9928f1937af9f6f85ec4b2507ee227dda70",
+      "public_sha256": "88b5b8d842df98d0e133977f0252c7184a19ff4f1f9d483949e45691d1d9f299",
       "reason": "Project-owned M4 integration/configuration, command/service wiring, documentation or synthetic isolated-store/HTTP/ONNX tests. No private runtime dependency or production fixture.",
       "source": "project:tests/test_briefing_inputs.py",
-      "source_sha256": "0d8154133b737462a05056431b45d9928f1937af9f6f85ec4b2507ee227dda70"
+      "source_sha256": "88b5b8d842df98d0e133977f0252c7184a19ff4f1f9d483949e45691d1d9f299"
     },
     {
       "difference": "project-owned-memory-core",
