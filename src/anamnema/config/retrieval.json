@@ -16,5 +16,8 @@
   "rerank_enabled": true,
   "rerank_page": 8,
   "rerank_query_characters": 1000,
-  "rerank_keep_within": 1.5
+  "rerank_keep_within": 1.5,
+  "record_searches": false,
+  "searches": "~/.local/state/anamnema/searches",
+  "search_question_characters": 500
 }

@@ -11,6 +11,7 @@ from anamnema.graph_store import GraphStore
 from anamnema.memory_models import Facet, MemoryInputError
 from anamnema.memory_rating import NoteRating, effective_trust, priority
 from anamnema.retrieval_config import RetrievalSettings
+from anamnema.search_log import SearchTrace, search_record, write_search
 from anamnema.setup_config import SetupError
 from anamnema.usefulness import entity_types, faded, usefulness_policy
 from anamnema.web_notes import web_header
@@ -97,8 +98,15 @@ class Retriever:
             set(ranked[: s.pool]) | set(closest), key=lambda identity: (place[identity], identity)
         )
         pages, readable = self._pages(instance, pool, place, similarity, at)
-        rerank = self._rerank(question, pages)
-        return {
+        trace = SearchTrace(
+            instance,
+            question,
+            max(s.min_similarity, floor or 0.0),
+            [[identity, round(similarity.get(identity, 0.0), 3)] for identity in pool],
+            [str(header["id"]) for header in pages[0]] if pages else [],
+        )
+        rerank = self._rerank(question, pages, trace)
+        result = {
             "page": page,
             "more": page < len(pages),
             "candidates": len(pool),
@@ -109,6 +117,10 @@ class Retriever:
             if readable
             else "no adequate index answer; the archive itself was not searched",
         }
+        if s.record_searches:
+            record = search_record(trace, s.search_question_characters, result)
+            write_search(s.searches_folder, record)
+        return result
 
     def _pages(
         self,
@@ -176,7 +188,9 @@ class Retriever:
             pages.append(current)
         return pages, len(ordered)
 
-    def _rerank(self, question: str, pages: list[list[dict[str, Any]]]) -> dict[str, Any]:
+    def _rerank(
+        self, question: str, pages: list[list[dict[str, Any]]], trace: SearchTrace
+    ) -> dict[str, Any]:
         if not self.settings.rerank_enabled or not pages:
             return {"status": "disabled" if not self.settings.rerank_enabled else "empty"}
         if self.ranker is None:
@@ -191,6 +205,7 @@ class Retriever:
             return {"status": "failed", "reason": str(exc)}
         order = sorted(range(len(head)), key=lambda index: (-scores[index], index))
         ordered = [head[index] for index in order]
+        trace.reranked = [[str(head[index]["id"]), round(scores[index], 4)] for index in order]
         kept = sum(
             scores[order[0]] - scores[index] <= self.settings.rerank_keep_within for index in order
         )
