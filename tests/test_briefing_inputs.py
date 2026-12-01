@@ -32,7 +32,8 @@ def test_attributed_clipped_sanitized_blocks_do_not_mutate_note_or_sources():
     assert inputs.batches[0].labels == {"n1": "first"}
     assert '"checked":"WRONG"' in rendered and '"said_at":"2026-01-01"' in rendered
     assert "Demo1!xyz" not in rendered and "[secret]" in rendered
-    assert "[clipped]" in rendered and "agent: extra context" not in rendered
+    assert "[shortened in this briefing only; the full row is in the note's source]" in rendered
+    assert "[clipped]" not in rendered and "agent: extra context" not in rendered
     assert (notes, sources) == before and not inputs.source_unavailable
 
 
@@ -75,3 +76,10 @@ def test_policy_validates_budget_order_and_estimate_includes_multibyte_margin():
     ):
         with pytest.raises(ValidationError):
             BriefingPolicy.model_validate_json(json.dumps({**data, **changes}))
+
+
+def test_the_instructions_say_a_shortened_row_is_not_missing_information():
+    """the source project a task: a bare cut marker was reported to the user as a gap in the record."""
+    text = briefing_policy().instructions
+    assert "shortened in this briefing only" in text
+    assert "never missing information" in text

@@ -76,10 +76,17 @@ def prepare_briefing(
     )
 
 
+# A row longer than ``row_characters`` is cut here to fit the prompt, never in the record. The
+# marker says so: the source project' bare "[clipped]" was written into briefings as "the dialogue row is
+# clipped", and sessions told the user the record was cut off while the source held the whole
+# row.
+ROW_CUT = " [shortened in this briefing only; the full row is in the note's source]"
+
+
 def note_block(
     note: dict[str, Any], label: str, rows: list[str], policy: BriefingPolicy, speech: SpeechPolicy
 ) -> str:
-    """Preserve dated trust/status/wrongness and mark clipped dialogue rather than inventing it."""
+    """Preserve dated trust/status/wrongness; a row cut to fit is marked as this briefing's cut."""
     metadata = {
         "kind": note.get("kind"),
         "said_at": note.get("said_at"),
@@ -91,6 +98,6 @@ def note_block(
     }
     block = [f"[{label}] " + canonical(metadata).decode("utf-8"), str(note["text"])]
     for row in rows[: policy.source_rows]:
-        clipped = row[: policy.row_characters]
-        block.append("> " + clipped + (" [clipped]" if len(row) > policy.row_characters else ""))
+        cut = ROW_CUT if len(row) > policy.row_characters else ""
+        block.append("> " + row[: policy.row_characters] + cut)
     return scrub("\n".join(block), speech)[0]
