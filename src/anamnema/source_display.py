@@ -63,9 +63,9 @@ class SourceDisplay:
             "window": reference.key,
             "scan_limited": len(selected) < len(reference.records),
             "budget_reached": clipped,
-            "untranslated_citations": [identity for identity in untranslated],
+            "untranslated_citations": list(untranslated),
             "masked_rows": speech.masked,
-            "dropped": {name: count for name, count in speech.dropped.items()},
+            "dropped": dict(speech.dropped.items()),
         }
         return {"rows": output, "context": context}
 
@@ -83,7 +83,7 @@ class SourceDisplay:
                 "reason": "manual capture has no closed conversation window",
                 "budget_reached": clipped,
                 "masked_rows": speech.masked,
-                "dropped": {name: count for name, count in speech.dropped.items()},
+                "dropped": dict(speech.dropped.items()),
             },
         }
 

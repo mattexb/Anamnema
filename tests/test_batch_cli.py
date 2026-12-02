@@ -53,8 +53,10 @@ def test_prepare_and_run_previews_never_load_setup_secrets_or_start_services(tmp
     ]
     assert main(args) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["closed_windows"] == 0 and report["pending_records"] == 1
-    assert not config.inputs_root.exists() and not config.jobs_root.exists()
+    assert report["closed_windows"] == 0
+    assert report["pending_records"] == 1
+    assert not config.inputs_root.exists()
+    assert not config.jobs_root.exists()
     assert main([*args, "--closed"]) == 0
     assert json.loads(capsys.readouterr().out)["closed_windows"] == 1
     assert not config.inputs_root.exists()
@@ -112,20 +114,25 @@ def test_actual_cli_runs_core_resumes_and_reads_status_without_inputs_or_model(
     arguments = ["batch-window", "run", "--deployment", str(path), "--input", identity, "--apply"]
     assert main(arguments) == 0
     first = json.loads(capsys.readouterr().out)
-    assert first["complete"] and first["nightly_complete"] is False and first["raw_payload_removed"]
+    assert first["complete"]
+    assert first["nightly_complete"] is False
+    assert first["raw_payload_removed"]
     assert [stage["name"] for stage in first["stages"]] == ["archive", "extract", "store"]
     calls = len(model_service.calls)
     assert main([*arguments, "--resume", first["job"]]) == 0
-    assert json.loads(capsys.readouterr().out)["complete"] and len(model_service.calls) == calls
+    assert json.loads(capsys.readouterr().out)["complete"]
+    assert len(model_service.calls) == calls
     PreparedInputs(config.inputs_root, preparation_policy()).path(owner, identity).unlink()
     model_service.model_file.unlink()
     paths["config"].unlink()
     assert main(["batch-window", "status", "--deployment", str(path), "--job", first["job"]]) == 0
-    assert json.loads(capsys.readouterr().out)["complete"] and len(model_service.calls) == calls
+    assert json.loads(capsys.readouterr().out)["complete"]
+    assert len(model_service.calls) == calls
 
 
 def test_unknown_job_status_is_visible_and_creates_nothing(tmp_path, capsys):
     path, config = deployment(tmp_path, tmp_path / "absent-model.gguf")
     assert main(["batch-window", "status", "--deployment", str(path), "--job", "a" * 64]) == 2
     assert "absent or invalid" in json.loads(capsys.readouterr().err)["error"]
-    assert not config.jobs_root.exists() and not config.inputs_root.exists()
+    assert not config.jobs_root.exists()
+    assert not config.inputs_root.exists()

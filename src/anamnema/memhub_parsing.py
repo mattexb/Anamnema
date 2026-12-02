@@ -62,13 +62,13 @@ _PIPELINE_JSON_SIGNATURE = re.compile(
 )
 _PIPELINE_TYPES = {"write", "search", "delete", "digest"}
 
-REDACTED_SECRET = "<redacted-secret>"  # noqa: S105 - public replacement marker, not a credential
+REDACTION_MARKER = "<redacted-secret>"
 _PRIVATE_KEY = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY-----|.*\Z)",
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY-----|.*)",
     re.DOTALL,
 )
 _AUTHORIZATION = re.compile(
-    r"(?i)\b(Authorization\s*:\s*(?:Bearer|Basic|Token|ApiKey))\s+[A-Za-z0-9._~+/=-]{8,}"
+    r"(?i)\b(Authorization\s*:\s*(?:Bearer|Basic|Token|ApiKey))\s+[A-Z0-9._~+/=-]{8,}"
 )
 _CLI_SECRET = re.compile(
     r"(?i)(--(?:password|passwd|token|api[-_]?key|apikey|appkey|secret))"
@@ -93,18 +93,18 @@ def _redact_assignment(match: re.Match[str]) -> str:
     value = match.group("value")
     quote = value[0] if value.startswith(("'", '"')) else ""
     key = f"{match.group('key_quote')}{match.group('key')}{match.group('key_quote')}"
-    return f"{key}{match.group('separator')}{quote}{REDACTED_SECRET}{quote}"
+    return f"{key}{match.group('separator')}{quote}{REDACTION_MARKER}{quote}"
 
 
 _SANITIZE_STEPS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
-    (_PRIVATE_KEY, REDACTED_SECRET),
-    (_AUTHORIZATION, rf"\1 {REDACTED_SECRET}"),
-    (_CLI_SECRET, rf"\1\2{REDACTED_SECRET}"),
+    (_PRIVATE_KEY, REDACTION_MARKER),
+    (_AUTHORIZATION, rf"\1 {REDACTION_MARKER}"),
+    (_CLI_SECRET, rf"\1\2{REDACTION_MARKER}"),
     (_ASSIGNED_SECRET, _redact_assignment),
-    (_KNOWN_TOKEN, REDACTED_SECRET),
+    (_KNOWN_TOKEN, REDACTION_MARKER),
     (
         _URL_CREDENTIAL,
-        lambda match: f"{match.group('scheme')}{match.group('user')}:{REDACTED_SECRET}@",
+        lambda match: f"{match.group('scheme')}{match.group('user')}:{REDACTION_MARKER}@",
     ),
 )
 

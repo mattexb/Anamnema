@@ -77,7 +77,8 @@ class RuntimeInstaller:
             self.search.token_field,
         ):
             raise SetupError("encoder runtime credential differs from the client selector")
-        if self.service.bind != self.setup.services.reranker:
+        bind, reranker = self.service.bind, self.setup.services.reranker
+        if (bind.host, bind.port) != (reranker.host, reranker.port):
             raise SetupError("reranker service bind differs from the configured runtime")
         access = [item for item in self.service.access if item.instance == config.instance]
         if len(access) != 1 or (access[0].entry, access[0].field) != (

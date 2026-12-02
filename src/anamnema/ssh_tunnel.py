@@ -1,7 +1,6 @@
 """Explicit pinned SSH loopback forwarding for an operator's existing model host."""
 
 import base64
-import binascii
 import hashlib
 from pathlib import Path
 from typing import Self
@@ -40,7 +39,7 @@ class ModelTunnel(StrictModel):
             raise ValueError("SSH tunnel requires one plain public host key without a comment")
         try:
             key = base64.b64decode(parts[1], validate=True)
-        except (binascii.Error, ValueError) as exc:
+        except ValueError as exc:
             raise ValueError("SSH host key is not valid base64") from exc
         length = int.from_bytes(key[:4], "big")
         if len(key) <= 4 + length or key[4 : 4 + length] != parts[0].encode("ascii"):

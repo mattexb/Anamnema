@@ -49,7 +49,8 @@ def test_briefing_builds_from_verified_owned_sources_and_commits_full_bundle(bri
     before = builder.graph.note(owner, identity)
     reply(worker, success(structured_output=answer()))
     result = builder.build(owner, "fixture retention", (brief_selector("note:" + identity),))
-    assert result["status"] == "ready" and result["metadata"]["read"] == [identity]
+    assert result["status"] == "ready"
+    assert result["metadata"]["read"] == [identity]
     manifest, pages = builder.files.read(owner, result["briefing"])
     assert manifest.metadata["models"] == ["fixture-model"]
     assert identity in pages[0].read_text(encoding="utf-8")
@@ -62,7 +63,8 @@ def test_failed_worker_preserves_failed_bundle_and_does_not_claim_reading(briefi
     reply(worker, success(is_error=True))
     result = builder.build(owner, "fixture", (brief_selector("note:" + identity),))
     assert result["status"] == "failed"
-    assert result["metadata"]["read"] == [] and result["metadata"]["unread"] == [identity]
+    assert result["metadata"]["read"] == []
+    assert result["metadata"]["unread"] == [identity]
     assert "read batch failed" in result["metadata"]["problems"][0]
     builder.files.read(owner, result["briefing"])
 
@@ -73,15 +75,17 @@ def test_unknown_citation_is_not_successful_recall(briefing):
     body["claims"][0]["notes"] = ["n1", "forged"]
     reply(worker, success(structured_output=body))
     result = builder.build(owner, "fixture", (brief_selector("note:" + identity),))
-    assert result["status"] == "partial" and result["metadata"]["problems"]
+    assert result["status"] == "partial"
+    assert result["metadata"]["problems"]
     _, pages = builder.files.read(owner, result["briefing"])
     assert "Retention was seven" not in pages[0].read_text(encoding="utf-8")
 
 
 def test_foreign_selector_never_calls_worker_or_writes_files(briefing):
     owner, identity, builder, worker = briefing
+    foreign_selector = brief_selector("note:" + identity)
     with pytest.raises(SetupError, match="no owned notes"):
-        builder.build(owner + "-other", "fixture", (brief_selector("note:" + identity),))
+        builder.build(owner + "-other", "fixture", (foreign_selector,))
     assert not (worker.config.cwd / "args.json").exists()
     assert not builder.files.root.exists()
 
@@ -205,7 +209,8 @@ print(json.dumps(json.loads((root/"replies.json").read_text(encoding="utf-8"))[i
     _, pages = builder.files.read(owner, result["briefing"])
     content = "".join(path.read_text(encoding="utf-8") for path in pages)
     if mode != "combine-drops-citation":
-        assert identity in content and "second" in content
+        assert identity in content
+        assert "second" in content
     if mode == "combine-drops-citation":
         assert "citation lost in combining: second" in result["metadata"]["problems"]
 
@@ -240,7 +245,8 @@ def test_unchanged_rebuild_uses_verified_snapshot_without_another_worker(briefin
     first = builder.build(owner, "fixture", (brief_selector("note:" + identity),))
     (worker.config.cwd / "args.json").unlink()
     again = builder.rebuild(owner, first["briefing"])
-    assert again["unchanged"] and again["briefing"] == first["briefing"]
+    assert again["unchanged"]
+    assert again["briefing"] == first["briefing"]
     assert not (worker.config.cwd / "args.json").exists()
 
 
@@ -270,7 +276,8 @@ def test_correction_rebuild_keeps_old_bundle_and_uses_current_notes(briefing):
     updated["claims"][0]["text"] = "Retention is fourteen days according to its source."
     reply(worker, success(structured_output=updated))
     again = builder.rebuild(owner, first["briefing"])
-    assert not again["unchanged"] and again["briefing"] != first["briefing"]
+    assert not again["unchanged"]
+    assert again["briefing"] != first["briefing"]
     assert again["rebuilt_from"] == first["briefing"]
     _, old = builder.files.read(owner, first["briefing"])
     _, new = builder.files.read(owner, again["briefing"])
@@ -285,7 +292,8 @@ def test_failed_build_is_retried_even_when_its_input_has_not_changed(briefing):
     assert first["status"] == "failed"
     reply(worker, success(structured_output=answer()))
     result = builder.rebuild(owner, first["briefing"])
-    assert result["status"] == "ready" and not result["unchanged"]
+    assert result["status"] == "ready"
+    assert not result["unchanged"]
 
 
 def test_an_over_size_first_page_is_condensed_and_uncarried_drafts_overflow(briefing, monkeypatch):
@@ -314,10 +322,12 @@ def test_an_over_size_first_page_is_condensed_and_uncarried_drafts_overflow(brie
 
     monkeypatch.setattr(worker, "judge", staged)
     result = builder.build(owner, "fixture retention", (brief_selector("note:" + identity),))
-    assert result["condensed"] is True and result["metadata"]["condensed"] is True
+    assert result["condensed"] is True
+    assert result["metadata"]["condensed"] is True
     _, pages = builder.files.read(owner, result["briefing"])
     first = pages[0].read_text(encoding="utf-8")
-    assert "Retention: seven days." in first and "detail number 0" not in first
+    assert "Retention: seven days." in first
+    assert "detail number 0" not in first
     further = "".join(page.read_text(encoding="utf-8") for page in pages[1:])
     assert all(f"detail number {i}" in further for i in (1, 2, 3))
     assert replies == []

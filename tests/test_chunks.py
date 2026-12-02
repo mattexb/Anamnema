@@ -77,8 +77,9 @@ def test_multiple_chunks_obey_each_bound_without_dropping_rows(limit):
 @pytest.mark.parametrize("text", ["x" * 100, "<0123456789>" * 10])
 def test_oversized_single_row_fails_instead_of_truncating_or_exceeding_limits(text):
     policy = notes_policy().model_copy(update={"chunk_characters": 80, "chunk_tokens": 30})
+    oversized_row = row(0, "owner", text)
     with pytest.raises(SetupError, match="exceeds configured chunk bounds"):
-        chunks((row(0, "owner", text),), {}, policy)
+        chunks((oversized_row,), {}, policy)
 
 
 def test_empty_rows_are_an_empty_successful_preparation():
@@ -107,5 +108,6 @@ def test_invalid_policy_fails_without_echoing_user_values(tmp_path: Path, change
 
 def test_noninteger_capture_fails_visibly_instead_of_crashing():
     policy = notes_policy().model_copy(update={"numbered_pattern": "(not-a-number)"})
+    non_numeric_row = row(0, "agent", "not-a-number")
     with pytest.raises(SetupError, match="integer item numbers"):
-        bind_answer("agree on 1", row(0, "agent", "not-a-number"), policy)
+        bind_answer("agree on 1", non_numeric_row, policy)

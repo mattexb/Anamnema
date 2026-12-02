@@ -199,7 +199,7 @@ def run_result(
             return {}
         failure, path, failed = found
         service = load_service(deployment.service_config)
-        url = f"http://{service.bind.host}:{service.bind.port}{service.search_path}"
+        url = service.bind.url(service.search_path)
         bearer = recall_hook.service_bearer(deployment, service)
         search = recall_hook.Search(url, bearer, ask, 0.0)
         context = result_context(failure, path, failed, search, policy)

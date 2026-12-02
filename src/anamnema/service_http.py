@@ -42,6 +42,8 @@ class JsonService:
         )
         self.gate = asyncio.Semaphore(settings.max_inflight)
         self.rates: dict[str, tuple[float, int]] = {}
+        # The rate counter is read, then written back: one lock keeps that a single step.
+        self.rate_lock = asyncio.Lock()
         self.schemas: dict[str, Any] = {}
         bearer = HTTPBearer(auto_error=False)
 
@@ -58,18 +60,19 @@ class JsonService:
                 raise HTTPException(
                     401, "invalid service bearer", headers={"WWW-Authenticate": "Bearer"}
                 )
-            now = time.monotonic()
-            began, count = self.rates.get(owner, (now, 0))
-            if now - began >= settings.rate_period_seconds:
-                began, count = now, 0
-            if count >= settings.requests_per_period:
-                LOG.warning("event=rate_limited")
-                raise HTTPException(
-                    429,
-                    "service request rate exceeded",
-                    headers={"Retry-After": str(int(settings.rate_period_seconds) + 1)},
-                )
-            self.rates[owner] = began, count + 1
+            async with self.rate_lock:
+                now = time.monotonic()
+                began, count = self.rates.get(owner, (now, 0))
+                if now - began >= settings.rate_period_seconds:
+                    began, count = now, 0
+                if count >= settings.requests_per_period:
+                    LOG.warning("event=rate_limited")
+                    raise HTTPException(
+                        429,
+                        "service request rate exceeded",
+                        headers={"Retry-After": str(int(settings.rate_period_seconds) + 1)},
+                    )
+                self.rates[owner] = began, count + 1
             return owner
 
         self.principal = principal

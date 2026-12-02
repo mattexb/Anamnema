@@ -105,8 +105,9 @@ def test_partial_join_rolls_back_all_edges_and_marker(graph, owner):
     assert graph.note(owner, "pending") == before
     with pytest.raises(SetupError):
         topics.join(owner, "pending", [(group, 0.9), (group, 0.9)])
+    nan_score = float("nan")
     with pytest.raises(SetupError):
-        topics.join(owner, "pending", [(group, float("nan"))])
+        topics.join(owner, "pending", [(group, nan_score)])
 
 
 def test_cached_exemplars_are_scoped_and_multiple_memberships_are_bounded(graph, owner):
@@ -151,8 +152,10 @@ def test_stale_cached_target_fails_visibly_and_keeps_retry_state(graph, owner):
 def test_topic_bounds_validate_and_old_notes_are_not_backfilled(graph, owner):
     settings = load_memory().model_dump(mode="json")
     settings["topics"]["max_memberships"] = settings["topics"]["candidates"] + 1
+    policy_type = type(load_memory())
+    settings_json = __import__("json").dumps(settings)
     with pytest.raises(ValidationError):
-        type(load_memory()).model_validate_json(__import__("json").dumps(settings))
+        policy_type.model_validate_json(settings_json)
     graph.put(owner, (note(owner),))
     graph.write(
         lambda tx: list(

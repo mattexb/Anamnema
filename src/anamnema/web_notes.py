@@ -13,7 +13,7 @@ from functools import cache
 from importlib.resources import files
 from typing import Any
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
@@ -49,7 +49,7 @@ def web_notes_policy() -> WebNotesPolicy:
     try:
         text = files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
         return WebNotesPolicy.model_validate_json(json.dumps(json.loads(text)["notes"]))
-    except (OSError, UnicodeError, ValueError, KeyError, ValidationError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SetupError(f"invalid web notes policy ({type(exc).__name__})") from exc
 
 

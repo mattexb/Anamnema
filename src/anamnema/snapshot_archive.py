@@ -32,7 +32,7 @@ class SnapshotArchivePolicy(StrictModel):
     @model_validator(mode="after")
     def safe_collection(self) -> SnapshotArchivePolicy:
         """Keep collection selection distinct from arbitrary Mongo command syntax."""
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", self.collection) is None:
+        if re.fullmatch(r"[A-Za-z]\w*", self.collection, re.ASCII) is None:
             raise ValueError("invalid snapshot collection name")
         return self
 

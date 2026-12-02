@@ -86,5 +86,7 @@ def test_manual_down_overrides_pin_and_ambiguous_move_is_unsettled():
 def test_policy_bounds_are_strict():
     raw = card_policy().model_dump(mode="json")
     raw["who"] = raw["front"] + 1
+    policy_type = type(card_policy())
+    policy_json = json.dumps(raw)
     with pytest.raises(ValidationError):
-        type(card_policy()).model_validate_json(json.dumps(raw))
+        policy_type.model_validate_json(policy_json)

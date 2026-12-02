@@ -153,7 +153,7 @@ def grow_capture(
     policy = judge_policy(None)
     try:
         deployment = JudgeConfig.model_validate_json(source_text(config, policy.max_input_bytes))
-    except (OSError, UnicodeError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise SetupError("growth judge configuration cannot be read or validated") from exc
     growth = CardGrowth(
         graph,

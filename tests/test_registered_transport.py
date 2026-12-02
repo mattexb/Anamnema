@@ -36,7 +36,8 @@ def test_registered_exec_keeps_binary_pipes_and_arms_kernel_parent_death(worker,
         input_limit=2,
         registry=registry,
     )
-    assert result.code == 0 and result.stderr == b"private\xff"
+    assert result.code == 0
+    assert result.stderr == b"private\xff"
     assert json.loads(result.stdout)["signal"] == 9
     assert json.loads(result.stdout)["input"] == "00ff"
     assert not list(registry.records_dir.glob("*.json"))

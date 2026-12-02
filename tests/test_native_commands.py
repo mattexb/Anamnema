@@ -35,7 +35,8 @@ def test_binary_stdin_stdout_and_nonzero_exit_are_preserved(runner):
         2.0,
         None,
     )
-    assert result.code == 7 and result.stdout == raw
+    assert result.code == 7
+    assert result.stdout == raw
 
 
 def test_secret_environment_is_child_only_and_stderr_never_returned(runner):
@@ -50,7 +51,8 @@ def test_secret_environment_is_child_only_and_stderr_never_returned(runner):
         2.0,
         {"ANAMNEMA_NATIVE_TEST": "synthetic"},
     )
-    assert result.stdout == b"synthetic" and "ANAMNEMA_NATIVE_TEST" not in os.environ
+    assert result.stdout == b"synthetic"
+    assert "ANAMNEMA_NATIVE_TEST" not in os.environ
 
 
 def test_oversize_input_and_timeout_refuse(runner):

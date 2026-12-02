@@ -7,7 +7,7 @@ import os
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import JsonValue, TypeAdapter
 
 from anamnema.archive_models import Kind, Record, Snapshot, canonical
 from anamnema.ingest_config import ArchiveSettings
@@ -58,7 +58,7 @@ class SubstrateAdapter(ABC):
                     source = JSON_OBJECT.validate_json(raw.decode(self.settings.reader.encoding))
                     canonical(source)
                     kind = self.classify(source)
-                except (ValidationError, ValueError, UnicodeError) as exc:
+                except ValueError as exc:
                     raise SetupError(
                         f"invalid transcript record at physical line {number}"
                     ) from exc

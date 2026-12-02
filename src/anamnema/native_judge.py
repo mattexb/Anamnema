@@ -29,10 +29,10 @@ class NativeEnvelope(BaseModel):
 
 
 @dataclass(frozen=True)
-class Judgement[Answer: StrictModel]:
+class Judgement[AnswerT: StrictModel]:
     """A validated answer and the models actually reported by the native result envelope."""
 
-    answer: Answer
+    answer: AnswerT
     models: tuple[str, ...]
     identity: str
 
@@ -46,7 +46,7 @@ class NativeJudge:
             {"model": config.chosen_model, "policy": policy.model_dump(mode="json")}
         )
 
-    def judge[Answer: StrictModel](self, prompt: str, schema: type[Answer]) -> Judgement[Answer]:
+    def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
         """Validate the entire success envelope and schema before returning any judgement."""
         if not prompt.strip() or len(prompt.encode("utf-8")) > self.policy.max_input_bytes:
             raise SetupError("judge prompt is empty or exceeds configured byte limit")
@@ -69,7 +69,9 @@ class NativeJudge:
         )
         return self._validated(raw, schema)
 
-    def _validated[Answer: StrictModel](self, raw: str, schema: type[Answer]) -> Judgement[Answer]:
+    def _validated[AnswerT: StrictModel](
+        self, raw: str, schema: type[AnswerT]
+    ) -> Judgement[AnswerT]:
         try:
             envelope = NativeEnvelope.model_validate_json(raw)
             answer = schema.model_validate_json(canonical(envelope.structured_output))

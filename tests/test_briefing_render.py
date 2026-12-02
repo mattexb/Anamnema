@@ -21,10 +21,12 @@ def test_overflow_keeps_each_whole_claim_and_its_citations_once():
     original = repr(state)
     policy = briefing_policy().model_copy(update={"summary_tokens": 350})
     rendered = render_briefing("fixture subject", state, policy)
-    assert len(rendered.pages) > 1 and not rendered.oversized_pages
+    assert len(rendered.pages) > 1
+    assert not rendered.oversized_pages
     full = "\n".join(rendered.pages)
     for i in range(1, 9):
-        assert full.count(f"Claim{i}:") == 1 and full.count(f"[note-{i}]") == 1
+        assert full.count(f"Claim{i}:") == 1
+        assert full.count(f"[note-{i}]") == 1
     assert repr(state) == original
 
 
@@ -41,7 +43,8 @@ def test_contradictions_and_open_points_stay_on_page_one_even_if_over_cap():
     )
     assert "Both sources disagree" in rendered.pages[0]
     assert "An unresolved scope" in rendered.pages[0]
-    assert "Old detail" not in rendered.pages[0] and "Old detail" in rendered.pages[1]
+    assert "Old detail" not in rendered.pages[0]
+    assert "Old detail" in rendered.pages[1]
     assert rendered.oversized_pages == (1,)
 
 

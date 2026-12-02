@@ -2,13 +2,13 @@
 
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from anamnema import process_start
 from anamnema.nightly_install import NightlyInstaller, nightly_timer_policy, render_nightly
 from anamnema.setup_config import SetupError
 
@@ -53,12 +53,15 @@ def test_the_oneshot_and_timer_pass_the_native_parser_and_never_restart(tmp_path
     assert verifier is not None, "systemd-analyze is required for native unit verification"
     bodies = _bodies(tmp_path)
     service, timer = bodies["anamnema-nightly.service"], bodies["anamnema-nightly.timer"]
-    assert "Type=oneshot" in service and "Restart" not in service and "[Install]" not in service
+    assert "Type=oneshot" in service
+    assert "Restart" not in service
+    assert "[Install]" not in service
     assert '/nightly %%h.json"' in service
-    assert "OnCalendar=*-*-* 00/3:20:00" in timer and "WantedBy=timers.target" in timer
+    assert "OnCalendar=*-*-* 00/3:20:00" in timer
+    assert "WantedBy=timers.target" in timer
     for name, body in bodies.items():
         (tmp_path / name).write_text(body, encoding="utf-8")
-    completed = subprocess.run(  # noqa: S603 - resolved native parser, synthetic units
+    completed = process_start.run(
         [verifier, "--man=no", "--generators=no", "verify", *(str(tmp_path / n) for n in bodies)],
         check=False,
         capture_output=True,
@@ -102,8 +105,9 @@ def test_a_foreign_or_hand_edited_unit_is_refused_without_change(
     installer.apply(bodies)
     edited = units / "anamnema-nightly.service"
     edited.write_text(edited.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
+    hand_edited_bodies = _bodies(tmp_path, on_calendar="daily")
     with pytest.raises(SetupError, match="edited by hand"):
-        installer.apply(_bodies(tmp_path, on_calendar="daily"))
+        installer.apply(hand_edited_bodies)
     assert edited.read_text(encoding="utf-8").endswith("# mine\n")
 
 
@@ -122,7 +126,8 @@ def test_a_refused_systemctl_keeps_the_writing_receipt_and_a_retry_finishes(
 
 def test_relative_paths_and_separators_are_refused(tmp_path: Path) -> None:
     policy = nightly_timer_policy()
+    relative_executable = Path("anamnema")
     with pytest.raises(SetupError, match="absolute"):
-        render_nightly(Path("anamnema"), tmp_path / "n.json", (), tmp_path, policy)
+        render_nightly(relative_executable, tmp_path / "n.json", (), tmp_path, policy)
     with pytest.raises(SetupError, match="';'"):
         render_nightly(tmp_path / "a", tmp_path / "n.json", (";",), tmp_path, policy)

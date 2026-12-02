@@ -30,16 +30,19 @@ def test_order_failure_and_resume_do_not_reexecute_recorded_success(journal, tmp
 
     operations = {stage: lambda stage=stage: record(stage) for stage in stages}
     operations[stages[1]] = fail
+    target_2 = BatchRunner(journal, operations)
     with pytest.raises(SetupError, match="dependency unavailable"):
-        BatchRunner(journal, operations).run()
+        target_2.run()
     state = journal.inspect()
-    assert state.stages[0].complete and state.stages[1].attempts[-1].status == "failed"
+    assert state.stages[0].complete
+    assert state.stages[1].attempts[-1].status == "failed"
     assert events == list(stages[:2])
     operations[stages[1]] = lambda: record(stages[1])
     assert BatchRunner(journal, operations).run().complete
     assert events == [*stages[:2], *stages[1:]]
     before = list(events)
-    assert BatchRunner(journal, operations).run().complete and events == before
+    assert BatchRunner(journal, operations).run().complete
+    assert events == before
 
 
 def test_unexpected_stop_keeps_running_marker_for_interrupted_replay(journal):
@@ -50,8 +53,9 @@ def test_unexpected_stop_keeps_running_marker_for_interrupted_replay(journal):
 
     operations = {stage: lambda: {"ok": True} for stage in stages}
     operations[stages[0]] = crash
+    target_1 = BatchRunner(journal, operations)
     with pytest.raises(RuntimeError, match="fixture crash"):
-        BatchRunner(journal, operations).run()
+        target_1.run()
     assert journal.inspect().stages[0].attempts[-1].status == "running"
     operations[stages[0]] = lambda: {"replayed": True}
     result = BatchRunner(journal, operations).run()
@@ -62,8 +66,9 @@ def test_unexpected_stop_keeps_running_marker_for_interrupted_replay(journal):
 def test_unverified_nonnumeric_result_cannot_advance_later_stage(journal):
     operations = {stage: lambda: {"ok": True} for stage in journal.plan.stages}
     operations[journal.plan.stages[0]] = lambda: {"unsafe": "synthetic raw model text"}
+    target = BatchRunner(journal, operations)
     with pytest.raises(SetupError, match="numeric counters"):
-        BatchRunner(journal, operations).run()
+        target.run()
     state = journal.inspect()
     assert state.stages[0].attempts[-1].status == "failed"
     assert not any(stage.attempts for stage in state.stages[1:])

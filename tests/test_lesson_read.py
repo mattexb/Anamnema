@@ -51,7 +51,8 @@ def test_event_cannot_vote_on_both_sides_and_repeated_nomination_counts_once(les
         nominate(owner, graph)
         state = reader.read(owner, "lesson-one")
         assert state["vote"] == {"support": 0, "against": 1, "stopped": True}
-        assert len(state["against"]) == 1 and not state["admitted"]
+        assert len(state["against"]) == 1
+        assert not state["admitted"]
 
 
 def test_reputation_only_check_keeps_counter_but_rewrite_holds_both_sides(lessons):
@@ -74,7 +75,8 @@ def test_reputation_only_check_keeps_counter_but_rewrite_holds_both_sides(lesson
     )
     changed = reader.read(owner, "lesson-one", historical=True)
     assert changed["vote"] == {"support": 0, "against": 0, "stopped": False}
-    assert changed["episodes"][0]["held_back"] and changed["against"][0]["held_back"]
+    assert changed["episodes"][0]["held_back"]
+    assert changed["against"][0]["held_back"]
     with pytest.raises(LessonPending):
         reader.read(owner, "lesson-one")
 
@@ -82,37 +84,41 @@ def test_reputation_only_check_keeps_counter_but_rewrite_holds_both_sides(lesson
 def test_counterexample_refuses_foreign_forged_and_stale_inputs_atomically(lessons):
     owner, graph = lessons
     saved(owner, graph)
+    counterexample = LessonAgainst(
+        note="note-one",
+        records=("source-one",),
+        condition="test",
+        reason="test",
+        judged_by="learner",
+    )
+    note_tokens = tokens(owner, graph)
     with pytest.raises(MemoryDenied):
         graph.add_against(
             owner + "other",
             "lesson-one",
-            LessonAgainst(
-                note="note-one",
-                records=("source-one",),
-                condition="test",
-                reason="test",
-                judged_by="learner",
-            ),
+            counterexample,
             1,
-            tokens(owner, graph)["note-one"],
+            note_tokens["note-one"],
         )
     with pytest.raises(MemoryDenied):
         nominate(owner, graph, records=("invented",))
     assert graph.get(owner, "lesson-one")["against"] == []
     before = tokens(owner, graph)["note-one"]
     correct(graph.store, owner, check("source-changed"))
+    counterexample = LessonAgainst(
+        note="note-one",
+        records=("source-one",),
+        condition="test",
+        reason="test",
+        judged_by="learner",
+    )
+    current_lesson = graph.get(owner, "lesson-one", current=False)
     with pytest.raises(MemoryConflict, match="source changed"):
         graph.add_against(
             owner,
             "lesson-one",
-            LessonAgainst(
-                note="note-one",
-                records=("source-one",),
-                condition="test",
-                reason="test",
-                judged_by="learner",
-            ),
-            graph.get(owner, "lesson-one", current=False)["revision"],
+            counterexample,
+            current_lesson["revision"],
             before,
         )
     assert graph.get(owner, "lesson-one", current=False)["against"] == []
@@ -125,7 +131,8 @@ def test_deleted_counterexample_audit_survives_and_its_vote_is_held_back(lessons
     correct(graph.store, owner, check("delete-counter", outcome=Outcome.WRONG, delete=True))
     state = reader.read(owner, "lesson-one", historical=True)
     assert state["against"][0]["records"] == ["source-one"]
-    assert state["vote"]["against"] == 0 and state["against"][0]["held_back"]
+    assert state["vote"]["against"] == 0
+    assert state["against"][0]["held_back"]
     assert graph.affected(owner, "delete-counter") == ["lesson-one"]
 
 
@@ -214,5 +221,7 @@ def test_lessons_stopped_lists_every_lesson_with_a_counterexample(lessons):
     assert run_lessons_stopped(args, graph.store) == {"voted": 0, "stopped": 0, "lessons": []}
     nominate(owner, graph)
     shown = run_lessons_stopped(args, graph.store)
-    assert shown["voted"] == 1 and shown["stopped"] == 1
-    assert shown["lessons"][0]["id"] == "lesson-one" and shown["lessons"][0]["against"] == 1
+    assert shown["voted"] == 1
+    assert shown["stopped"] == 1
+    assert shown["lessons"][0]["id"] == "lesson-one"
+    assert shown["lessons"][0]["against"] == 1

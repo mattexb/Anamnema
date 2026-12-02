@@ -49,8 +49,9 @@ def test_wrong_floor_and_historical_cutoff(graph):
     assert "archive itself was not searched" in past["answer"]
     correct(graph, instance, check(outcome=Outcome.WRONG))
     assert retrieval.recall(instance, "fourteen", (1.0, 0.0, 0.0, 0.0))["notes"] == []
+    naive_cutoff = datetime(2026, 1, 1)
     with pytest.raises(SetupError, match="timezone"):
-        retrieval.recall(instance, "fourteen", (1.0, 0.0, 0.0, 0.0), at=datetime(2026, 1, 1))
+        retrieval.recall(instance, "fourteen", (1.0, 0.0, 0.0, 0.0), at=naive_cutoff)
 
 
 def test_rerank_moves_low_scores_to_next_page_and_failure_keeps_order(graph):
@@ -134,7 +135,8 @@ def test_search_record_keeps_the_first_page_before_and_after_the_cut(graph, tmp_
         )
     (record,) = _records(folder)
     assert record["instance"] == instance
-    assert record["question"] == "four" and record["question_characters"] == len("fourteen")
+    assert record["question"] == "four"
+    assert record["question_characters"] == len("fourteen")
     assert sorted(record["first_page"]) == sorted(i for i, _ in record["candidates"])
     assert record["rerank"]["kept"] == 1
     assert [i for i, _ in record["rerank"]["order"]][:1] == record["delivered"]

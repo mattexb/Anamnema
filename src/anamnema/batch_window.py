@@ -90,9 +90,7 @@ class WindowStages:
 
     def store(self) -> Metrics:
         window, parts = self._input()
-        return {
-            key: value for key, value in self.loader.window(window, parts, self.run_key).items()
-        }
+        return dict(self.loader.window(window, parts, self.run_key).items())
 
     @staticmethod
     def _counters(result: dict[str, JsonValue], keys: tuple[str, ...]) -> Metrics:

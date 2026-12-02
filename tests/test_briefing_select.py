@@ -31,7 +31,8 @@ def test_typed_selectors_are_owned_deduplicated_and_in_source_priority(graph, se
     owner, group = selection
     keys = (f"group:{group}", "note:third", "concept:source-verification", "note:absent")
     selected = select_briefing(graph, owner, tuple(map(brief_selector, keys)), 10)
-    assert selected.resolved == keys[:3] and selected.unresolved == ("note:absent",)
+    assert selected.resolved == keys[:3]
+    assert selected.unresolved == ("note:absent",)
     assert [item["id"] for item in selected.notes] == ["third", "note-one", "second"]
     assert selected.notes[1]["via"] == ["concept:source-verification", f"group:{group}"]
     assert all(item["instance"] == owner for item in selected.notes)
@@ -46,7 +47,9 @@ def test_foreign_and_missing_selector_never_exposes_another_owner(graph, selecti
     other = owner + "-other"
     keys = (f"group:{group}", "concept:source-verification", "note:note-one")
     selected = select_briefing(graph, other, tuple(map(brief_selector, keys)), 10)
-    assert selected.resolved == () and selected.unresolved == keys and not selected.notes
+    assert selected.resolved == ()
+    assert selected.unresolved == keys
+    assert not selected.notes
     graph.put(other, (note(other),))
     selected = select_briefing(graph, other, tuple(map(brief_selector, keys)), 10)
     assert selected.resolved == ("note:note-one",)
@@ -56,8 +59,9 @@ def test_foreign_and_missing_selector_never_exposes_another_owner(graph, selecti
 def test_selection_bound_refuses_instead_of_truncating_without_writes(graph, selection):
     owner, group = selection
     before = [graph.note(owner, identity) for identity in ("note-one", "second", "third")]
+    group_selector = brief_selector(f"group:{group}")
     with pytest.raises(SetupError, match="note limit"):
-        select_briefing(graph, owner, (brief_selector(f"group:{group}"),), 2)
+        select_briefing(graph, owner, (group_selector,), 2)
     after = [graph.note(owner, identity) for identity in ("note-one", "second", "third")]
     assert after == before
 

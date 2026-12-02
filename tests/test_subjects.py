@@ -17,7 +17,9 @@ from anamnema import brief_ask_cli
 from anamnema.briefing_select import brief_selector
 from anamnema.graph_store import query
 from anamnema.hook_session import SessionState, save_session, state_path
+from anamnema.memory_sources import SourceLookup
 from anamnema.recall_hook import RecallDeployment
+from anamnema.search_services import CPUEncoder
 from anamnema.subject_log import (
     COVERED,
     EXPOSURE,
@@ -69,9 +71,12 @@ def test_the_log_counts_what_was_asked(tmp_path: Path) -> None:
     log(path, REQUEST, 6, subject="a", under="", outcome=NOTHING_STORED)
     log(path, REQUEST, 7, subject="b", under="b1", outcome=COVERED)
     found = counts(path)
-    assert found["exposures"] == 2 and found["requests"] == 2
-    assert found["requests_nothing_stored"] == 1 and found["requests_covered"] == 1
-    assert found["requests_narrower"] == 1 and found["no_request_exposures"] == 1
+    assert found["exposures"] == 2
+    assert found["requests"] == 2
+    assert found["requests_nothing_stored"] == 1
+    assert found["requests_covered"] == 1
+    assert found["requests_narrower"] == 1
+    assert found["no_request_exposures"] == 1
     assert found["requests_without_exposure"] == 1
     assert counts(tmp_path / "none.jsonl")["requests"] == 0
 
@@ -109,7 +114,9 @@ def test_a_built_briefing_records_what_it_cites_and_its_parent(briefing: Any) ->
     reply(worker, success(structured_output=answer()))
     built = builder.build(owner, "retention", (brief_selector("note:" + identity),), "parent-b")
     meta = built["metadata"]
-    assert meta["cited"] == [identity] and meta["judged"] == [] and meta["pages"] == []
+    assert meta["cited"] == [identity]
+    assert meta["judged"] == []
+    assert meta["pages"] == []
     assert meta["parent"] == "parent-b"
 
 
@@ -137,12 +144,21 @@ def _ask(tmp_path: Path, owner: str, **changes: Any) -> argparse.Namespace:
     return argparse.Namespace(**{**values, **changes})
 
 
-class Encoder:
+class Encoder(CPUEncoder):
     def __init__(self, vector: tuple[float, ...]) -> None:
         self.vector = vector
 
-    def encode(self, texts: list[str], passage: bool) -> tuple[tuple[float, ...], ...]:
+    def encode(
+        self, texts: list[str], passage: bool, *, subjects: list[str] | None = None
+    ) -> tuple[tuple[float, ...], ...]:
         return tuple(self.vector for _ in texts)
+
+
+class NoSources(SourceLookup):
+    """A lookup over no archive: the brief-ask path under test never opens a source."""
+
+    def __init__(self) -> None:
+        pass
 
 
 def test_brief_ask_says_nothing_stored_or_already_covered(
@@ -154,22 +170,26 @@ def test_brief_ask_says_nothing_stored_or_already_covered(
     assert path is not None
     save_session(path, SessionState(messages=6))
     args = _ask(tmp_path, owner)
-    nothing = brief_ask_cli.run_brief_ask(args, graph, Encoder(FAR), None)  # type: ignore[arg-type]
+    nothing = brief_ask_cli.run_brief_ask(args, graph, Encoder(FAR), NoSources())
     assert nothing["status"] == NOTHING_STORED
     monkeypatch.setattr(brief_ask_cli, "stack_of", lambda _args: (None, None))
     monkeypatch.setattr(
         brief_ask_cli, "held_briefings", lambda *_a: [_held(cited=("a",), pages=())]
     )
-    covered = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), None)  # type: ignore[arg-type]
-    assert covered["status"] == COVERED and covered["covered_by"] == "b1"
+    covered = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), NoSources())
+    assert covered["status"] == COVERED
+    assert covered["covered_by"] == "b1"
     monkeypatch.setattr(
         brief_ask_cli, "held_briefings", lambda *_a: [_held(cited=("z",), pages=(("a",),))]
     )
-    paged = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), None)  # type: ignore[arg-type]
-    assert paged["status"] == ON_PAGE and paged["page"] == 2
+    paged = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), NoSources())
+    assert paged["status"] == ON_PAGE
+    assert paged["page"] == 2
     report = brief_ask_cli.run_subject_report(args)
-    assert report["requests"] == 3 and report["requests_covered"] == 1
-    assert report["requests_on_page"] == 1 and report["requests_nothing_stored"] == 1
+    assert report["requests"] == 3
+    assert report["requests_covered"] == 1
+    assert report["requests_on_page"] == 1
+    assert report["requests_nothing_stored"] == 1
 
 
 def test_only_explicit_left_outs_count_as_judged() -> None:
@@ -196,7 +216,8 @@ def test_only_explicit_left_outs_count_as_judged() -> None:
     held = [_held(cited=("a",), judged=("off",), pages=(("cut",),))]
     assert covered_by(held, ["a", "cut"]) is None
     assert on_page(held, ["a", "cut"]) == (held[0], 2)  # the cut note's page is named
-    assert covered_by(held, ["a", "skip"]) is None and on_page(held, ["a", "skip"]) is None
+    assert covered_by(held, ["a", "skip"]) is None
+    assert on_page(held, ["a", "skip"]) is None
 
 
 def test_the_subject_question_comes_at_the_first_message_and_every_fifth(
@@ -223,13 +244,15 @@ def test_the_subject_question_comes_at_the_first_message_and_every_fifth(
     path.parent.mkdir()
     roots = (builder.files.root, stack)
     first = subject_reminder(path, "s1", owner, roots)
-    assert first is not None and f"{built['briefing']} (retention)" in first
+    assert first is not None
+    assert f"{built['briefing']} (retention)" in first
     assert [subject_reminder(path, "s1", owner, roots) for _ in range(4)] == [None] * 4
     assert subject_reminder(path, "s1", owner, roots) is not None  # the sixth message
     new_window(path)
     assert subject_reminder(path, "s1", owner, (None, None)) is not None  # after a compaction
     found = counts(tmp_path / "s" / "s1.subjects.jsonl")
-    assert found["exposures"] == 3 and found["no_request_exposures"] == 3
+    assert found["exposures"] == 3
+    assert found["no_request_exposures"] == 3
 
 
 def test_a_build_past_the_read_limit_is_ready_with_its_tail() -> None:
@@ -282,7 +305,7 @@ def test_brief_ask_builds_the_tail_under_its_holder(
         _ask(tmp_path, owner, subject="retention"),
         graph,
         Encoder(NEAR),
-        None,  # type: ignore[arg-type]
+        NoSources(),
     )
     assert built == [("retention", ("note:t1",), "b1")]
     assert answer["continues"] == "b1"
@@ -299,12 +322,14 @@ def test_a_change_under_the_threshold_keeps_the_briefing_behind() -> None:
     assert changed_since(meta, now).notes == 0
     later = [{**n, "checked_at": "2026-11-28T11:00:00Z"} if n["id"] == "n1" else n for n in now]
     small = changed_since(meta, [*later, {"id": "new"}])
-    assert small.reason == "1 added, 1 checked or rewritten" and not small.due(policy)
+    assert small.reason == "1 added, 1 checked or rewritten"
+    assert not small.due(policy)
     big = changed_since(meta, [*now, *({"id": f"x{i}"} for i in range(6))])
     assert big.due(policy)
     assert changed_since({"selected": []}, now).unknown  # no start recorded: always rebuilt
     bad = changed_since(meta, [{"id": "n1", "rewritten_at": "not a date"}])
-    assert bad.unknown and bad.due(policy)
+    assert bad.unknown
+    assert bad.due(policy)
 
 
 def test_the_behind_line_is_said_once_per_session(tmp_path: Path) -> None:

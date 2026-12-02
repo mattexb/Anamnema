@@ -48,12 +48,20 @@ def test_owned_card_commit_stale_revision_and_unknown_support_roll_back(cards):
     cards.commit(owner, "example", revision, lines(), "synthetic-writer")
     before = cards.card(owner, "example")
     assert before["statements"][0]["historical"] is False
+    foreign_note_lines = lines()
     with pytest.raises(MemoryDenied):
-        cards.commit(owner, "example", revision, [{**lines()[0], "notes": ["foreign-note"]}], "bad")
+        cards.commit(
+            owner,
+            "example",
+            revision,
+            [{**foreign_note_lines[0], "notes": ["foreign-note"]}],
+            "bad",
+        )
     assert cards.card(owner, "example") == before
     cards.link(owner, "example", "note-one", "Change source pin", pinned=False)
+    stale_lines = lines()
     with pytest.raises(MemoryConflict, match="inputs changed"):
-        cards.commit(owner, "example", revision, lines(), "stale")
+        cards.commit(owner, "example", revision, stale_lines, "stale")
     with pytest.raises(CardPending):
         cards.card(owner, "example")
     with pytest.raises(MemoryDenied):

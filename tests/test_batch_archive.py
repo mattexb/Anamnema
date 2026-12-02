@@ -53,10 +53,13 @@ def test_actual_archive_stage_journal_and_verified_retirement_leave_recoverable_
         return {"verified": True}
 
     result = BatchRunner(journal, {"archive": operation.archive_input, "later": later}).run()
-    assert result.complete and loaded == [window]
-    assert operation.retire_payload(journal) and not payload.exists()
+    assert result.complete
+    assert loaded == [window]
+    assert operation.retire_payload(journal)
+    assert not payload.exists()
     assert not operation.retire_payload(journal)
-    assert operation.load() == window and journal.plan.input_path.is_file()
+    assert operation.load() == window
+    assert journal.plan.input_path.is_file()
     assert BatchRunner(journal, {"archive": operation.archive_input, "later": later}).run().complete
     assert loaded == [window]
 

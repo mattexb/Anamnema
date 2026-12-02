@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from anamnema import process_start
 from anamnema.continuity import Continuity
 from anamnema.continuity_config import ContinuityConfig, continuity_policy
 from anamnema.continuity_state import StateFiles
@@ -55,7 +56,8 @@ def test_identity_nonce_is_only_in_last_managed_line_and_ack_cleans_copy(continu
     context = core.start("session-one", "startup")
     files, held = state(core)
     item = held.reads[0]
-    assert item.token not in context and str(files.folder / item.blob) in context
+    assert item.token not in context
+    assert str(files.folder / item.blob) in context
     data = files.content(item.blob)
     assert json.loads(data.splitlines()[-1]) == {"read_token": item.token}
     assert "Synthetic assistant" in data
@@ -115,7 +117,9 @@ def test_idle_snapshot_is_not_owed_until_compact_then_ack_spools_once(continuity
     assert core.stop("session-one", "wrong hash") == injected
     assert core.stop("session-one", core.snapshot_ack("session-one", snapshot)) == ""
     _, held = state(core)
-    assert held.snapshot is None and held.spool == () and held.last_snapshot.applied
+    assert held.snapshot is None
+    assert held.spool == ()
+    assert held.last_snapshot.applied
     assert (files.folder / core.policy.spool_directory / snapshot.blob).exists()
     assert "unavailable" in core.start("session-one", "compact")
     assert core.stage("session-one", text).digest == snapshot.digest
@@ -129,10 +133,8 @@ def test_identity_and_snapshot_ack_are_partial_and_independent(continuity):
     snapshot = core.stage("session-one", snapshot_text(core))
     core.start("session-one", "compact")
     reason = core.stop("session-one", ack(core, held))
-    assert (
-        core.policy.read_marker not in reason
-        and core.snapshot_ack("session-one", snapshot) in reason
-    )
+    assert core.policy.read_marker not in reason
+    assert core.snapshot_ack("session-one", snapshot) in reason
     assert state(core)[1].reads == ()
     assert core.stop("session-one", core.snapshot_ack("session-one", snapshot)) == ""
 
@@ -143,8 +145,9 @@ def test_unread_snapshot_cannot_be_replaced(continuity):
     core.stage("session-one", snapshot_text(core))
     core.start("session-one", "compact")
     before = state(core)[1]
+    replacement_text = snapshot_text(core, body="Different task.")
     with pytest.raises(SetupError, match="refusing replacement"):
-        core.stage("session-one", snapshot_text(core, body="Different task."))
+        core.stage("session-one", replacement_text)
     assert state(core)[1] == before
 
 
@@ -160,7 +163,8 @@ def test_identity_outage_warns_without_creating_unfulfillable_debt_and_can_be_re
     identity = core.config.identity_files[0]
     identity.unlink()
     assert "Identity read unavailable" in core.start("session-one", "startup")
-    assert state(core)[1].failure is None and not state(core)[1].initialized
+    assert state(core)[1].failure is None
+    assert not state(core)[1].initialized
     assert core.stop("session-one", "done") == ""
     identity.write_text("Restored synthetic identity", encoding="utf-8")
     assert core.start("session-one", "startup")
@@ -195,8 +199,9 @@ def test_corrupt_or_redirected_state_is_never_reset_or_followed(continuity, tmp_
     else:
         (files.folder / held.reads[0].blob).write_text("changed", encoding="utf-8")
     before = journal.read_bytes()
+    held_ack = ack(core, held)
     with pytest.raises(SetupError):
-        core.stop("session-one", ack(core, held))
+        core.stop("session-one", held_ack)
     assert journal.read_bytes() == before
 
 
@@ -220,8 +225,9 @@ def test_failed_journal_commit_preserves_owed_reads_and_retry_settles(continuity
         raise OSError("fixture interrupted before journal publication")
 
     monkeypatch.setattr(StateFiles, "commit", stopped)
+    held_ack = ack(core, held)
     with pytest.raises(SetupError):
-        core.stop("session-one", ack(core, held))
+        core.stop("session-one", held_ack)
     assert (files.folder / held.reads[0].blob).exists()
     assert state(core)[1] == held
     monkeypatch.setattr(StateFiles, "commit", commit)
@@ -240,8 +246,9 @@ def test_failed_snapshot_journal_write_leaves_recoverable_orphan_not_lost_debt(
         raise OSError("fixture interrupted after content write")
 
     monkeypatch.setattr(StateFiles, "commit", stopped)
+    staged_text = snapshot_text(core)
     with pytest.raises(SetupError):
-        core.stage("session-one", snapshot_text(core))
+        core.stage("session-one", staged_text)
     monkeypatch.setattr(StateFiles, "commit", original)
     assert state(core)[1].snapshot is None
     spool = files.folder / core.policy.spool_directory
@@ -311,7 +318,7 @@ if sys.argv[4] == 'staging':
 else:
     core.stop('session-one', sys.argv[5])
 """
-    process = subprocess.Popen(  # noqa: S603 - own interpreter and synthetic fixture paths
+    process = process_start.start(
         [
             sys.executable,
             "-c",
@@ -340,9 +347,11 @@ else:
     assert state(core)[1] == before
     if applied:
         target = files.folder / core.policy.spool_directory / applied.blob
-        assert target.is_file() and (files.folder / applied.blob).is_file()
+        assert target.is_file()
+        assert (files.folder / applied.blob).is_file()
         assert core.stop("session-one", core.snapshot_ack("session-one", applied)) == ""
-        assert target.is_file() and not (files.folder / applied.blob).exists()
+        assert target.is_file()
+        assert not (files.folder / applied.blob).exists()
         assert len(list(target.parent.iterdir())) == 1
     else:
         assert not list(files.folder.glob("*" + core.policy.blob_suffix))

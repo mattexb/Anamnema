@@ -46,18 +46,22 @@ def job(queue):
 
 
 def test_queue_status_is_read_only_and_failure_keeps_exact_retryable_input(queue):
-    assert queue.inspect().pending == () and not queue.deployment.state_root.exists()
+    assert queue.inspect().pending == ()
+    assert not queue.deployment.state_root.exists()
     request = job(queue)
     assert queue.enqueue(request) == request.id
     queue.failed(request, "unflushed")
     pending = queue.inspect().pending
-    assert len(pending) == 1 and pending[0].attempts == 1 and pending[0].error == "unflushed"
+    assert len(pending) == 1
+    assert pending[0].attempts == 1
+    assert pending[0].error == "unflushed"
     assert pending[0].model_dump(exclude={"attempts", "error", "not_before"}) == request.model_dump(
         exclude={"attempts", "error", "not_before"}
     )
     queue.complete(pending[0], {"inserted": 1, "notes_model_calls": 0})
     state = queue.inspect()
-    assert not state.pending and state.history[0].job == request.id
+    assert not state.pending
+    assert state.history[0].job == request.id
     assert {p.name for p in queue.folder.iterdir()} == {
         queue.policy.lock_file,
         queue.policy.state_file,
@@ -69,17 +73,19 @@ def test_full_queue_refuses_new_event_without_discarding_pending_work(queue):
     request = job(queue)
     queue.enqueue(request)
     before = queue.inspect()
+    overflow_job = job(queue)
     with pytest.raises(SetupError, match="full"):
-        queue.enqueue(job(queue))
+        queue.enqueue(overflow_job)
     assert queue.inspect() == before
 
 
 def test_separate_worker_lock_allows_enqueue_and_refuses_second_worker(queue):
     with queue.worker():
         queue.enqueue(job(queue))
+        concurrent_worker = queue.worker()
         with pytest.raises(SetupError, match="busy"):
-            with queue.worker():
-                pytest.fail("concurrent worker was admitted")
+            with concurrent_worker:
+                pass
     assert len(queue.inspect().pending) == 1
 
 
@@ -100,7 +106,8 @@ def test_brief_journal_contention_retries_without_losing_a_native_request(queue)
         time.sleep(0.03)
         assert sender.is_alive()
     sender.join(timeout=2)
-    assert not sender.is_alive() and not errors
+    assert not sender.is_alive()
+    assert not errors
     assert queue.inspect().pending == (request,)
 
 
@@ -131,21 +138,21 @@ def test_corrupt_or_foreign_queue_is_not_reset_and_cannot_capture_another_path(q
     original = target.read_bytes()
     for replacement in (b"broken-json", json.dumps({"instance": "foreign"}).encode("utf-8")):
         queue.files.save(target, replacement)
+        blocked_job = job(queue)
         with pytest.raises(SetupError):
-            queue.enqueue(job(queue))
+            queue.enqueue(blocked_job)
         assert target.read_bytes() == replacement
     queue.files.save(target, original)
+    model_copy = request.model_copy(
+        update={
+            "transcript": queue.deployment.cwd / "outside.jsonl",
+            "selection": request.selection.model_copy(
+                update={"transcript": queue.deployment.cwd / "outside.jsonl"}
+            ),
+        }
+    )
     with pytest.raises(SetupError, match="outside"):
-        queue.enqueue(
-            request.model_copy(
-                update={
-                    "transcript": queue.deployment.cwd / "outside.jsonl",
-                    "selection": request.selection.model_copy(
-                        update={"transcript": queue.deployment.cwd / "outside.jsonl"}
-                    ),
-                }
-            )
-        )
+        queue.enqueue(model_copy)
     assert queue.inspect().pending == (request,)
 
 
@@ -162,14 +169,16 @@ def test_byte_quota_and_history_are_bounded_without_blocking_old_success(queue):
     next_request = job(queue)
     queue.enqueue(next_request)
     queue.complete(next_request, {"already_present": 1})
-    assert len(queue.inspect().history) == 1 and queue.inspect().history[0].job == next_request.id
+    assert len(queue.inspect().history) == 1
+    assert queue.inspect().history[0].job == next_request.id
 
 
 def test_changed_pending_request_and_unsafe_leftover_temp_are_refused(queue):
     request = job(queue)
     queue.enqueue(request)
+    changed_request = request.model_copy(update={"expected": ()})
     with pytest.raises(SetupError, match="changed"):
-        queue.complete(request.model_copy(update={"expected": ()}), {"inserted": 1})
+        queue.complete(changed_request, {"inserted": 1})
     leftover = queue.folder / (queue.policy.temporary_prefix + "interrupted")
     queue.files.save(leftover, b"unpublished state")
     queue.failed(request, "capture_failed")
@@ -178,7 +187,8 @@ def test_changed_pending_request_and_unsafe_leftover_temp_are_refused(queue):
     before = queue.inspect()
     with pytest.raises((SetupError, OSError)):
         queue.failed(request, "capture_failed")
-    assert queue.inspect() == before and leftover.is_symlink()
+    assert queue.inspect() == before
+    assert leftover.is_symlink()
 
 
 def test_permanent_and_exhausted_jobs_move_off_pending_without_losing_input(queue):
@@ -187,16 +197,20 @@ def test_permanent_and_exhausted_jobs_move_off_pending_without_losing_input(queu
     queue.enqueue(first)
     queue.failed(first, "configuration_changed")
     state = queue.inspect()
-    assert not state.pending and state.failed[0].selection == first.selection
+    assert not state.pending
+    assert state.failed[0].selection == first.selection
     second = job(queue)
     queue.enqueue(second)
     queue.failed(second, "unflushed")
     queue.failed(second, "unflushed")
     state = queue.inspect()
-    assert not state.pending and len(state.failed) == 2 and state.failed[-1].attempts == 2
+    assert not state.pending
+    assert len(state.failed) == 2
+    assert state.failed[-1].attempts == 2
     assert state.failed[-1].expected == second.expected
     retry_id = queue.retry(first.id, "Original configuration restored.")
-    assert retry_id == first.id and queue.inspect().pending[0].attempts == 0
+    assert retry_id == first.id
+    assert queue.inspect().pending[0].attempts == 0
     assert queue.inspect().pending[0].selection == first.selection
 
 

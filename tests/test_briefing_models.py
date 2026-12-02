@@ -24,7 +24,8 @@ def test_unknown_citation_drops_the_whole_claim_not_just_the_bad_id():
     ledger = BriefLedger(("first", "second"))
     ledger.read(answer(claim("n1", "foreign"), claim("n2")), {"n1": "first", "n2": "second"})
     assert [c.notes for c in ledger.claims] == [("second",)]
-    assert ledger.left_out[0].note == "first" and ledger.status == "partial"
+    assert ledger.left_out[0].note == "first"
+    assert ledger.status == "partial"
     assert any("dropped whole" in problem for problem in ledger.problems)
 
 
@@ -38,8 +39,10 @@ def test_every_note_is_cited_omitted_or_suspect_and_none_mutates_memory():
         ),
         {"n1": "first", "n2": "second", "n3": "third"},
     )
-    assert ledger.status == "ready" and ledger.processed == set(ledger.selected)
-    assert ledger.claims[0].notes == ("first",) and ledger.claims[0].text == "one continued"
+    assert ledger.status == "ready"
+    assert ledger.processed == set(ledger.selected)
+    assert ledger.claims[0].notes == ("first",)
+    assert ledger.claims[0].text == "one continued"
     assert [item.note for item in ledger.suspect] == ["second"]
     assert [item.note for item in ledger.left_out] == ["third"]
 
@@ -55,7 +58,8 @@ def test_combine_cannot_launder_a_note_that_only_appeared_in_an_omission():
         labels,
     )
     ledger.combine(CombinedBrief(claims=(claim("n1", "n2"),)), labels)
-    assert not ledger.claims and ledger.status == "partial"
+    assert not ledger.claims
+    assert ledger.status == "partial"
     assert any("lost in combining" in item.reason for item in ledger.left_out)
 
 
@@ -66,7 +70,8 @@ def test_lost_combine_citation_is_visible_and_contradiction_is_preserved():
     ledger.combine(CombinedBrief(claims=(claim("n1", "n2", kind="contradiction"),)), labels)
     assert ledger.claims[0].type == "contradiction"
     assert ledger.claims[0].notes == ("first", "second")
-    assert ledger.left_out[-1].note == "third" and ledger.status == "partial"
+    assert ledger.left_out[-1].note == "third"
+    assert ledger.status == "partial"
 
 
 def test_selected_but_never_read_is_not_ready_and_unknown_disposition_does_not_account():
@@ -76,7 +81,8 @@ def test_selected_but_never_read_is_not_ready_and_unknown_disposition_does_not_a
         answer(left_out=(BriefDisposition(note="foreign", reason="not relevant"),)),
         {"n1": "first"},
     )
-    assert ledger.processed == {"first"} and ledger.status == "partial"
+    assert ledger.processed == {"first"}
+    assert ledger.status == "partial"
     assert ledger.left_out[0].note == "first"
 
 
@@ -85,8 +91,9 @@ def test_bad_or_repeated_batch_leaves_existing_ledger_unchanged():
     ledger.read(answer(claim("n1")), {"n1": "first"})
     for labels in ({}, {"n1": "foreign"}, {"n1": "first"}, {"x": "second", "y": "second"}):
         before = repr(ledger)
+        unlabelled_answer = answer()
         with pytest.raises(SetupError):
-            ledger.read(answer(), labels)
+            ledger.read(unlabelled_answer, labels)
         assert repr(ledger) == before
     for selected in (("same", "same"), ("",)):
         with pytest.raises(SetupError):

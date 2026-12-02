@@ -142,7 +142,8 @@ def test_loader_interruption_corrected_pending_note_and_model_free_replay(
         "RETURN n.note_id AS id, coalesce(n.placement_pending,false) AS pending",
         instance=instance,
     )
-    assert len(rows) == 3 and sum(row["pending"] for row in rows) == 2
+    assert len(rows) == 3
+    assert sum(row["pending"] for row in rows) == 2
     corrected = reached[1]
     check = Correction(
         id="pending-rewrite",
@@ -170,7 +171,8 @@ def test_loader_interruption_corrected_pending_note_and_model_free_replay(
     monkeypatch.setattr(loader.encoder, "embed_note", unexpected_embedding)
     replay_loader = MemoryLoader(loader.store, loader.sources, loader.extraction, loader.encoder)
     replay = replay_loader.window(window, parts, "fixture-run")
-    assert replay["inserted"] == 0 and replay["placed_again"] == 2
+    assert replay["inserted"] == 0
+    assert replay["placed_again"] == 2
     assert replay["already_present"] == 3
     for identity, previous in before.items():
         assert engine.store.note(instance, identity) == {
@@ -224,8 +226,10 @@ def test_merge_occurrences_precede_placement_and_replay_does_not_rejudge(
     calls = len(model_service.calls)
     replay = MemoryLoader(loader.store, loader.sources, loader.extraction, loader.encoder, merger)
     result = replay.window(window, parts, "fixture-run")
-    assert result["already_present"] == 3 and result["inserted"] == 0
-    assert result["placed_again"] == 1 and result["merge_judged"] == 0
+    assert result["already_present"] == 3
+    assert result["inserted"] == 0
+    assert result["placed_again"] == 1
+    assert result["merge_judged"] == 0
     assert len(model_service.calls) == calls
     opened = engine.sources.open_note(engine.store, instance, root, include_raw=True)
     assert len(opened["occurrences"]) == 2
@@ -384,6 +388,16 @@ def _cli_options(instance, engine, server, archive, tmp_path, notes_port=None):
     return options
 
 
+def test_search_at_needs_an_iso_time_with_its_offset(memory_workflow, tmp_path, capsys):
+    instance, _, engine, server, _, _, _, archive = memory_workflow
+    options = _cli_options(instance, engine, server, archive, tmp_path)
+    assert main(["search", "fourteen", "--at", "2026-11-01T09:00+01:00", *options]) == 0
+    capsys.readouterr()
+    for bad, message in (("2026-11-01T09:00", "offset"), ("yesterday", "ISO")):
+        assert main(["search", "fourteen", "--at", bad, *options]) == 2
+        assert message in json.loads(capsys.readouterr().err)["error"]
+
+
 def test_actual_cli_store_search_source_history(memory_workflow, tmp_path, capsys):
     instance, original, engine, server, _, _, _, archive = memory_workflow
     options = _cli_options(instance, engine, server, archive, tmp_path)
@@ -470,13 +484,15 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
     )[0]["id"]
     assert main(["source", "--note", root, *options]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["also_said_count"] == 1 and shown["retold_count"] == 1
+    assert shown["also_said_count"] == 1
+    assert shown["retold_count"] == 1
     alias = shown["occurrences"][0]["alias"]
     assert main(["unmerge", "--note", alias, "--reason", "Wrong merge", *options]) == 0
     assert json.loads(capsys.readouterr().out)["undone"] is True
     assert main(store) == 0
     replay = json.loads(capsys.readouterr().out)["windows"][0]
-    assert replay["already_present"] == 3 and replay["merge_judged"] == 0
+    assert replay["already_present"] == 3
+    assert replay["merge_judged"] == 0
     assert len(model_service.calls) == 1
 
 

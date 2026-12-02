@@ -47,7 +47,7 @@ class CapturePolicy(StrictModel):
             raise SetupError("capture and extraction marker catalogues differ")
         if not {"marker", "text", "entity"}.issubset(re.compile(speech.marked_pattern).groupindex):
             raise SetupError("capture grammar needs marker, text and entity groups")
-        if not set((*self.failure_kinds, *self.principle_kinds, *self.event_time_kinds)).issubset(
+        if not {*self.failure_kinds, *self.principle_kinds, *self.event_time_kinds}.issubset(
             self.kinds.values()
         ):
             raise SetupError("capture roles name an unconfigured kind")

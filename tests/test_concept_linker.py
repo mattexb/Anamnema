@@ -50,10 +50,13 @@ def test_every_judged_note_gets_its_state_and_a_left_out_one_keeps_its_links() -
     assert states["real-c"] == (NO_FIT, "only unknown concepts: no-such-concept")
     assert states["real-d"] == (FAILED, "not in the answer")
     assert links.bindings == {"real-a": ["code-quality-gate"], "real-b": [], "real-c": []}
-    assert "real-d" not in links.bindings and links.model == "fixture-model"
+    assert "real-d" not in links.bindings
+    assert links.model == "fixture-model"
     prompt = model.prompts[0]
-    assert "real-a" not in prompt and '"label":"n1"' in prompt
-    assert "owner: run the gate first" in prompt and "code-quality-gate" in prompt
+    assert "real-a" not in prompt
+    assert '"label":"n1"' in prompt
+    assert "owner: run the gate first" in prompt
+    assert "code-quality-gate" in prompt
 
 
 def test_a_guarded_proposal_is_kept_and_a_failed_one_leaves_no_link() -> None:
@@ -72,12 +75,15 @@ def test_a_guarded_proposal_is_kept_and_a_failed_one_leaves_no_link() -> None:
     links = linker.link(NOTES, {}, load_vocabulary(), {"log-old": ""})
     assert [p.concept.id for p in links.proposals] == ["log-rotation"]
     assert [r["id"] for r in links.rejected] == ["log-broad"]
-    assert links.bindings["real-a"] == ["log-rotation"] and links.bindings["real-b"] == []
+    assert links.bindings["real-a"] == ["log-rotation"]
+    assert links.bindings["real-b"] == []
 
 
 def test_an_answer_outside_the_schema_writes_nothing() -> None:
     linker, _ = _linker("not json at all")
+    vocabulary = load_vocabulary()
     with pytest.raises(SetupError, match="invalid structured answer"):
-        linker.link(NOTES[:1], {}, load_vocabulary(), {})
+        linker.link(NOTES[:1], {}, vocabulary, {})
+    vocabulary = load_vocabulary()
     with pytest.raises(SetupError, match="batch"):
-        linker.link([], {}, load_vocabulary(), {})
+        linker.link([], {}, vocabulary, {})

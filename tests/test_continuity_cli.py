@@ -48,12 +48,14 @@ def test_cli_exact_ack_and_stop_hook_active_still_holds_debt(tmp_path, monkeypat
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     assert main(stop) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["decision"] == "block" and token not in result["reason"]
+    assert result["decision"] == "block"
+    assert token not in result["reason"]
     payload["last_assistant_message"] = policy.read_marker + " " + token
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     assert main(stop) == 0
     output = capsys.readouterr()
-    assert json.loads(output.out) == {} and "SUCCESS" in output.err
+    assert json.loads(output.out) == {}
+    assert "SUCCESS" in output.err
 
 
 @pytest.mark.parametrize("raw", ["", "[]", "{", '{"hook_event_name":"Wrong"}'])
@@ -62,7 +64,8 @@ def test_cli_bad_stop_input_fails_closed_visibly(tmp_path, monkeypatch, capsys, 
     monkeypatch.setattr("sys.stdin", io.StringIO(raw))
     assert main(command) == 0
     output = capsys.readouterr()
-    assert json.loads(output.out)["decision"] == "block" and "ERROR" in output.err
+    assert json.loads(output.out)["decision"] == "block"
+    assert "ERROR" in output.err
 
 
 @pytest.mark.parametrize("active", [None, "false", 0, 1, [], {}])
@@ -73,8 +76,9 @@ def test_native_stop_active_must_be_an_actual_boolean(active):
         "last_assistant_message": "done",
         "stop_hook_active": active,
     }
+    event_policy = continuity_policy()
     with pytest.raises(ValueError, match="boolean"):
-        continuity_event(payload, "stop", continuity_policy())
+        continuity_event(payload, "stop", event_policy)
 
 
 def test_cli_snapshot_staging_is_not_precompact_or_model_execution(tmp_path, capsys):

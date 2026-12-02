@@ -106,7 +106,9 @@ def test_empty_stop_does_not_create_state_and_expected_hashes_keep_multiplicity(
     )
     text = "fact: Repeated line.\nfact: Repeated line."
     job = request_from_event(payload(queue, text), "stop", queue.deployment, queue.policy)
-    assert job is not None and len(job.expected) == 2 and job.expected[0] == job.expected[1]
+    assert job is not None
+    assert len(job.expected) == 2
+    assert job.expected[0] == job.expected[1]
     write_record(job.transcript, "fact: Repeated line.")
     assert not expectations_present(job, prepare_job(job, queue.deployment))
     write_record(job.transcript, text)
@@ -134,8 +136,9 @@ def test_waiting_for_native_flush_uses_real_records_then_configuration_change_re
     config = json.loads(queue.deployment.config.read_text(encoding="utf-8"))
     config["services"]["notes"]["port"] += 1
     queue.deployment.config.write_text(json.dumps(config), encoding="utf-8")
+    changed_config_deadline = time.monotonic() + 1
     with pytest.raises(CapturePending, match="configuration_changed"):
-        _ready(job, queue.deployment, queue.policy, time.monotonic() + 1)
+        _ready(job, queue.deployment, queue.policy, changed_config_deadline)
 
 
 def test_no_flush_is_pending_and_a_bad_job_does_not_poison_later_jobs(event_queue, monkeypatch):
@@ -144,10 +147,12 @@ def test_no_flush_is_pending_and_a_bad_job_does_not_poison_later_jobs(event_queu
     second = request_from_event(
         payload(queue, "fact: Another note."), "stop", queue.deployment, queue.policy
     )
-    assert first is not None and second is not None
+    assert first is not None
+    assert second is not None
     write_record(first.transcript, "Not flushed.")
+    unflushed_deadline = time.monotonic() + 1
     with pytest.raises(CapturePending, match="unflushed"):
-        _ready(first, queue.deployment, queue.policy, time.monotonic() + 1)
+        _ready(first, queue.deployment, queue.policy, unflushed_deadline)
     queue.enqueue(first)
     queue.enqueue(second)
 
@@ -175,8 +180,9 @@ def test_changed_child_source_selection_cannot_complete_a_request(event_queue, m
         "notes_model_calls": 0,
     }
     monkeypatch.setattr("anamnema.capture_worker.run_worker", lambda *_: json.dumps(result))
+    failed_job_deadline = time.monotonic() + 1
     with pytest.raises(CapturePending, match="capture_failed"):
-        execute_job(job, queue.deployment, queue.policy, time.monotonic() + 1)
+        execute_job(job, queue.deployment, queue.policy, failed_job_deadline)
 
 
 def test_watch_accepts_new_work_and_attempts_a_failed_request_only_once(event_queue, monkeypatch):
@@ -188,7 +194,8 @@ def test_watch_accepts_new_work_and_attempts_a_failed_request_only_once(event_qu
     second = request_from_event(
         payload(queue, "fact: Added while worker runs."), "stop", queue.deployment, queue.policy
     )
-    assert first is not None and second is not None
+    assert first is not None
+    assert second is not None
     queue.enqueue(first)
 
     def execute(job, *_):
@@ -208,7 +215,8 @@ def test_watch_accepts_new_work_and_attempts_a_failed_request_only_once(event_qu
     finally:
         sender.join(timeout=2)
     assert result["completed"] == result["failed"] == result["pending"] == 1
-    assert queue.inspect().pending[0].attempts == 1 and result["worker_budget_exhausted"]
+    assert queue.inspect().pending[0].attempts == 1
+    assert result["worker_budget_exhausted"]
 
 
 def test_watch_retries_due_unflushed_job_in_same_lifetime(event_queue, monkeypatch):
@@ -231,8 +239,10 @@ def test_watch_retries_due_unflushed_job_in_same_lifetime(event_queue, monkeypat
 
     monkeypatch.setattr("anamnema.capture_worker.execute_job", execute)
     result = _drain(argparse.Namespace(apply=True, watch=True), queue)
-    assert result["completed"] == result["failed"] == 1 and result["pending"] == 0
-    assert attempts == [request.id, request.id] and not queue.inspect().failed
+    assert result["completed"] == result["failed"] == 1
+    assert result["pending"] == 0
+    assert attempts == [request.id, request.id]
+    assert not queue.inspect().failed
 
 
 def test_watch_waits_out_overlapping_manual_worker_instead_of_exiting(event_queue, monkeypatch):
@@ -253,7 +263,8 @@ def test_watch_waits_out_overlapping_manual_worker_instead_of_exiting(event_queu
         time.sleep(0.03)
         assert watcher.is_alive()
     watcher.join(timeout=2)
-    assert not watcher.is_alive() and results[0]["completed"] == 1
+    assert not watcher.is_alive()
+    assert results[0]["completed"] == 1
     assert results[0]["busy_encounters"] >= 1
 
 
@@ -272,7 +283,8 @@ def test_hook_cli_dry_run_and_failure_are_nonblocking_without_required_read_stat
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(invalid)))
     assert main([*args, "--apply"]) == 0
     output = json.loads(capsys.readouterr().out)
-    assert "systemMessage" in output and "decision" not in output
+    assert "systemMessage" in output
+    assert "decision" not in output
     assert not queue.deployment.state_root.exists()
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload(queue))))
     assert main([*args, "--apply"]) == 0
@@ -340,6 +352,7 @@ def test_actual_queued_capture_child_cli_replays_after_completion_record_interru
         assert not engine.store.known(instance, digest(["marked", instance, later.identity, 0]))
         monkeypatch.setattr(queue, "complete", complete)
         assert drain_capture(queue)["completed"] == 1
-        assert not queue.inspect().pending and len(server.calls) == calls
+        assert not queue.inspect().pending
+        assert len(server.calls) == calls
         assert queue.inspect().history[-1].summary["already_present"] == 1
         assert not notes.calls

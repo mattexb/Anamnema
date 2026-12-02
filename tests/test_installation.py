@@ -152,7 +152,8 @@ def test_plan_keeps_settings_units_and_journals_absent(installation, monkeypatch
         installation.runtime.secrets, "lookup", lambda *_: pytest.fail("secret in plan")
     )
     result = installation.plan()
-    assert result["complete"] is False and result["mode"] == "dry-run"
+    assert result["complete"] is False
+    assert result["mode"] == "dry-run"
     assert result["databases"]["mongodb"]["state"] == "absent"
     assert not installation.profile.state_root.exists()
     assert not installation.profile.claude_settings.exists()
@@ -199,7 +200,8 @@ def test_failure_stops_dependents_and_retry_replays_only_the_failed_effect(
     report = installation.apply(allow_downloads=False)
     assert report["complete"] is True
     assert calls[:3] == ["models", "schema", "services"]
-    assert "release_ready" not in report and "native_claude_acceptance" not in report
+    assert "release_ready" not in report
+    assert "native_claude_acceptance" not in report
 
 
 def test_explicit_pre_login_checkpoint_is_never_reported_as_complete(installation, monkeypatch):

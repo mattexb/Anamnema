@@ -179,7 +179,7 @@ class LlamaProvider:
             return result
         except SetupError:
             raise
-        except (ConnectionError, TimeoutError, http.client.RemoteDisconnected) as exc:
+        except (ConnectionError, TimeoutError) as exc:
             raise ServiceNotReady(f"llama.cpp transport failed ({type(exc).__name__})") from exc
         except (OSError, http.client.HTTPException, ValidationError, ValueError) as exc:
             raise SetupError(f"llama.cpp transport failed ({type(exc).__name__})") from exc

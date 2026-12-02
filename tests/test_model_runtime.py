@@ -38,19 +38,23 @@ def runtime(tmp_path):
 
 def test_runtime_units_are_pure_cpu_only_and_use_runtime_keyring_lookup(runtime):
     units = model_units(runtime, load_config())
-    assert len(units) == 3 and not runtime.executable.exists()
+    assert len(units) == 3
+    assert not runtime.executable.exists()
     for name in ("encoder", "notes"):
         unit = units[f"anamnema-{name}.service"]
-        assert unit.scope == "user" and unit.account is None
+        assert unit.scope == "user"
+        assert unit.account is None
         args = unit.command
-        assert args[1:3] == ("keyring", "run") and "--apply" in args
+        assert args[1:3] == ("keyring", "run")
+        assert "--apply" in args
         assert args[args.index("--secret") + 1] == "LLAMA_API_KEY=model/fixture:token"
         assert args[args.index("--device") + 1] == "none"
         assert args[args.index("--n-gpu-layers") + 1] == "0"
         assert args[args.index("--host") + 1] == "127.0.0.1"
         assert "--api-key" not in args
         text = render_worker_unit(unit, worker_unit_policy())
-        assert "KillMode=control-group" in text and "Environment=" not in text
+        assert "KillMode=control-group" in text
+        assert "Environment=" not in text
     assert "--embedding" in units["anamnema-encoder.service"].command
     assert "--jinja" in units["anamnema-notes.service"].command
     assert "serve-reranker" in units["anamnema-reranker.service"].command
@@ -60,16 +64,19 @@ def test_runtime_units_are_pure_cpu_only_and_use_runtime_keyring_lookup(runtime)
     "change", [{"field": "token:other"}, {"entry": "line\nbreak"}, {"entry": ""}]
 )
 def test_runtime_reference_cannot_change_the_keyring_command(change):
+    dumps = json.dumps({"entry": "model", "field": "token", **change})
     with pytest.raises(ValidationError):
-        RuntimeToken.model_validate_json(json.dumps({"entry": "model", "field": "token", **change}))
+        RuntimeToken.model_validate_json(dumps)
 
 
 def test_model_batch_and_paths_are_validated(runtime):
     raw = runtime.model_dump(mode="json")
     raw["encoder"]["micro_batch"] = 1024
+    runtime_json = json.dumps(raw)
     with pytest.raises(ValidationError):
-        ModelRuntime.model_validate_json(json.dumps(raw))
+        ModelRuntime.model_validate_json(runtime_json)
     raw = runtime.model_dump(mode="json")
     raw["setup_file"] = "relative.json"
+    relative_setup_json = json.dumps(raw)
     with pytest.raises(ValidationError):
-        ModelRuntime.model_validate_json(json.dumps(raw))
+        ModelRuntime.model_validate_json(relative_setup_json)

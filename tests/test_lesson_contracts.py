@@ -22,8 +22,9 @@ from anamnema.setup_config import SetupError
 )
 def test_lesson_policy_rejects_ambiguous_vocabulary_and_request_overrides(changes):
     value = {**lesson_policy().model_dump(mode="json"), **changes}
+    policy_json = json.dumps(value)
     with pytest.raises(ValidationError):
-        LessonPolicy.model_validate_json(json.dumps(value))
+        LessonPolicy.model_validate_json(policy_json)
 
 
 def test_lesson_policy_missing_or_corrupt_file_fails_visibly(tmp_path):
@@ -50,5 +51,6 @@ def test_lesson_policy_missing_or_corrupt_file_fails_visibly(tmp_path):
     ],
 )
 def test_incoherent_requests_are_refused_before_infrastructure(value):
+    request_json = json.dumps(value)
     with pytest.raises(ValidationError):
-        LessonRequest.model_validate_json(json.dumps(value))
+        LessonRequest.model_validate_json(request_json)

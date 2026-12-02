@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 from typing import Any, TextIO
 
+from anamnema import process_start
 from anamnema.ingest_config import archive_settings
 from anamnema.secret_service import SecretService
 from anamnema.setup_config import SetupError, load_config
@@ -98,7 +99,7 @@ def _run_program(args: argparse.Namespace, service: SecretService) -> None:
         if (
             not separator
             or not field_separator
-            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", variable) is None
+            or re.fullmatch(r"[A-Za-z_]\w*", variable, re.ASCII) is None
             or variable in bindings
         ):
             raise SetupError("keyring run needs unique ENV=ENTRY:FIELD references")
@@ -111,8 +112,8 @@ def _run_program(args: argparse.Namespace, service: SecretService) -> None:
             raise SetupError("keyring value cannot be placed in a process environment")
         environment[variable] = value
     try:
-        os.execve(program[0], program, environment)  # noqa: S606 - explicit absolute program; no shell
-    except (OSError, ValueError, UnicodeError) as exc:
+        process_start.become(program, environment)
+    except (OSError, ValueError) as exc:
         raise SetupError(
             f"keyring child cannot start ({type(exc).__name__}); values withheld"
         ) from exc

@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from search_fixtures import SearchHTTP
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 
+from anamnema import process_start
 from anamnema.archive_models import Record, Snapshot, digest
 from anamnema.capture_writer import CaptureWriter
 from anamnema.cli import main
@@ -51,8 +51,11 @@ def test_one_detector_captures_and_excludes_only_genuine_markers():
     assert [mark.index for mark in marks] == [0, 1, 2]
     assert marks[0].entity == "Project (test)"
     remaining = without_marked(text, speech_policy())
-    assert "Keep this fact" not in remaining and "Check before claiming" not in remaining
-    assert "quoted" in remaining and "fenced" in remaining and "another example" in remaining
+    assert "Keep this fact" not in remaining
+    assert "Check before claiming" not in remaining
+    assert "quoted" in remaining
+    assert "fenced" in remaining
+    assert "another example" in remaining
 
 
 @pytest.mark.parametrize("field,value", [("isMeta", True), ("isSidechain", True), ("type", "user")])
@@ -73,7 +76,9 @@ def test_current_stretch_whole_backstop_repeats_and_native_uuid_reuse():
     data = snapshot(old, boundary, new, new)
     recent = captured_marks(data, capture_policy(), speech_policy())
     whole = captured_marks(data, capture_policy(), speech_policy(), whole=True)
-    assert len(recent) == 1 and len(whole) == 2 and whole[0].id != whole[1].id
+    assert len(recent) == 1
+    assert len(whole) == 2
+    assert whole[0].id != whole[1].id
     assert captured_marks(data, capture_policy(), speech_policy(), whole=True) == whole
 
 
@@ -97,7 +102,8 @@ def test_last_turn_ignores_non_owner_prompt_boundaries_and_preserves_ids(noise):
     policy, speech = capture_policy(), speech_policy()
     last = captured_marks(data, policy, speech, last_turn=True)
     whole = captured_marks(data, policy, speech, whole=True)
-    assert last == (whole[-1],) and len(whole) == 2
+    assert last == (whole[-1],)
+    assert len(whole) == 2
 
 
 @pytest.mark.parametrize("prompt", ["injection", "peer", "image", "wrapper"])
@@ -119,7 +125,8 @@ def test_native_non_tool_user_boundaries_bound_autonomous_capture(prompt):
     )
     policy = capture_policy().model_copy(update={"max_marks": 1})
     marks = captured_marks(data, policy, speech, last_turn=True)
-    assert len(marks) == 1 and marks[0].text == "Latest turn."
+    assert len(marks) == 1
+    assert marks[0].text == "Latest turn."
 
 
 def test_last_turn_handles_boundaries_empty_turns_and_no_prompt_fallback():
@@ -179,8 +186,9 @@ def test_invalid_capture_is_visible_before_mutation(problem):
         data = snapshot(record("fact: Foreign.", sessionId="other-session"))
     else:
         data = snapshot(row, record("fact: Other.", instance="foreign"))
+    speech_rules = speech_policy()
     with pytest.raises(SetupError):
-        captured_marks(data, policy, speech_policy(), whole=True)
+        captured_marks(data, policy, speech_rules, whole=True)
 
 
 def test_optional_capture_metadata_does_not_change_older_insertion_hashes():
@@ -202,8 +210,9 @@ def test_optional_capture_metadata_does_not_change_older_insertion_hashes():
     assert note.fingerprint == "8d18cf985540e92a9f0f664dc91a9b43ad3f3d8a1a068ec98ce4cdc5bc1abd81"
     raw = note.model_dump(mode="json")
     raw["window"] = None
+    dumps = json.dumps(raw)
     with pytest.raises(ValidationError, match="unwindowed"):
-        MemoryNote.model_validate_json(json.dumps(raw))
+        MemoryNote.model_validate_json(dumps)
     raw["window"] = "w"
     raw["capture_origin"] = {
         "source_id": "source",
@@ -211,8 +220,9 @@ def test_optional_capture_metadata_does_not_change_older_insertion_hashes():
         "marker": "fact",
         "text_digest": digest("Not this source text"),
     }
+    note_json = json.dumps(raw)
     with pytest.raises(ValidationError, match="capture origin"):
-        MemoryNote.model_validate_json(json.dumps(raw))
+        MemoryNote.model_validate_json(note_json)
 
 
 def prepared(memory_workflow, text="mistake: I skipped a check.\nlearned_lesson: Verify first."):
@@ -235,19 +245,25 @@ def prepared(memory_workflow, text="mistake: I skipped a check.\nlearned_lesson:
 def test_actual_capture_origin_link_source_view_and_no_vote_replay(memory_workflow):
     instance, engine, server, _, marks, writer = prepared(memory_workflow)
     first = writer.apply(instance, marks)
-    assert first["inserted"] == 2 and first["notes_model_calls"] == 0
+    assert first["inserted"] == 2
+    assert first["notes_model_calls"] == 0
     failure, principle = (engine.store.note(instance, mark.id) for mark in marks)
     origin = CaptureOrigin.model_validate_json(principle["capture_origin"])
-    assert origin.lesson_of == failure["note_id"] and principle["lesson_of"] == marks[0].id
-    assert failure["capture_mode"] == "marked" and not failure.get("window")
+    assert origin.lesson_of == failure["note_id"]
+    assert principle["lesson_of"] == marks[0].id
+    assert failure["capture_mode"] == "marked"
+    assert not failure.get("window")
     assert failure["event_time"] == marks[0].timestamp
     shown = engine.sources.open_note(engine.store, instance, marks[0].id)
-    assert shown["context"]["source_only"] is True and shown["context"]["status"] == "partial"
-    assert "mistake:" in str(shown["rows"]) and shown["judge_against"] == [marks[0].source_id]
+    assert shown["context"]["source_only"] is True
+    assert shown["context"]["status"] == "partial"
+    assert "mistake:" in str(shown["rows"])
+    assert shown["judge_against"] == [marks[0].source_id]
     before = {mark.id: engine.store.note(instance, mark.id) for mark in marks}
     calls = len(server.calls)
     replay = writer.apply(instance, marks)
-    assert replay["inserted"] == 0 and replay["already_present"] == 2
+    assert replay["inserted"] == 0
+    assert replay["already_present"] == 2
     assert len(server.calls) == calls
     assert {mark.id: engine.store.note(instance, mark.id) for mark in marks} == before
 
@@ -265,7 +281,8 @@ def test_interrupted_placement_retries_stored_corrected_vector_without_reembeddi
     with pytest.raises(OSError, match="before placement"):
         writer.apply(instance, marks)
     stored = engine.store.note(instance, marks[0].id)
-    assert stored["capture_origin"] and stored["placement_pending"]
+    assert stored["capture_origin"]
+    assert stored["placement_pending"]
     assert correct(
         engine.store,
         instance,
@@ -288,7 +305,8 @@ def test_interrupted_placement_retries_stored_corrected_vector_without_reembeddi
     monkeypatch.setattr(writer.topics, "place", place)
     result = writer.apply(instance, marks)
     after = engine.store.note(instance, marks[0].id)
-    assert result["placed_again"] == 1 and len(server.calls) == calls
+    assert result["placed_again"] == 1
+    assert len(server.calls) == calls
     for field in (
         "text",
         "query_vector",
@@ -321,7 +339,8 @@ def test_deleted_capture_is_not_resurrected_and_foreign_source_is_refused(memory
         None,
     )
     calls = len(server.calls)
-    assert writer.apply(instance, marks)["not_materialized"] == 1 and len(server.calls) == calls
+    assert writer.apply(instance, marks)["not_materialized"] == 1
+    assert len(server.calls) == calls
     with pytest.raises(SetupError, match="ownership"):
         writer.apply("foreign", marks)
     forged = dataclasses.replace(marks[0], text="Not the words in the source")
@@ -354,10 +373,11 @@ def test_changed_semantic_policy_refuses_reinterpretation_but_bounds_can_change(
         == 1
     )
     changed = writer.policy.model_copy(update={"event_time_kinds": ()})
+    changed_writer = CaptureWriter(
+        engine.store, engine.sources, engine.encoder, changed, writer.speech
+    )
     with pytest.raises(MemoryConflict, match="policy changed"):
-        CaptureWriter(engine.store, engine.sources, engine.encoder, changed, writer.speech).apply(
-            instance, marks
-        )
+        changed_writer.apply(instance, marks)
     assert engine.store.note(instance, marks[0].id) == original
 
 
@@ -370,7 +390,8 @@ def test_owner_only_policy_edits_do_not_break_capture_replay(memory_workflow):
     result = CaptureWriter(
         engine.store, engine.sources, engine.encoder, writer.policy, changed
     ).apply(instance, marks)
-    assert result["already_present"] == 1 and len(server.calls) == calls
+    assert result["already_present"] == 1
+    assert len(server.calls) == calls
     assert engine.store.note(instance, marks[0].id) == original
 
 
@@ -394,7 +415,8 @@ def test_origin_replay_compares_values_not_json_layout_or_omitted_defaults(memor
     before = engine.store.note(instance, marks[0].id)
     calls = len(server.calls)
     assert writer.apply(instance, marks)["already_present"] == 1
-    assert engine.store.note(instance, marks[0].id) == before and len(server.calls) == calls
+    assert engine.store.note(instance, marks[0].id) == before
+    assert len(server.calls) == calls
     for corrupt in (
         None,
         "invalid-json",
@@ -415,7 +437,8 @@ def test_origin_replay_compares_values_not_json_layout_or_omitted_defaults(memor
         damaged = engine.store.note(instance, marks[0].id)
         with pytest.raises(MemoryConflict, match="capture origin"):
             writer.apply(instance, marks)
-        assert engine.store.note(instance, marks[0].id) == damaged and len(server.calls) == calls
+        assert engine.store.note(instance, marks[0].id) == damaged
+        assert len(server.calls) == calls
 
 
 def test_missing_lookup_result_is_a_visible_capture_error(memory_workflow, monkeypatch):
@@ -424,7 +447,8 @@ def test_missing_lookup_result_is_a_visible_capture_error(memory_workflow, monke
     monkeypatch.setattr(writer.sources, "records", lambda *_: ())
     with pytest.raises(SetupError, match="source lookup"):
         writer.apply(instance, marks)
-    assert not engine.store.known(instance, marks[0].id) and len(server.calls) == calls
+    assert not engine.store.known(instance, marks[0].id)
+    assert len(server.calls) == calls
 
 
 @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
@@ -454,7 +478,8 @@ def test_empty_capture_or_preview_uses_no_credentials_or_services(
         args.append("--apply")
     assert main(args) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["sources_verified"] is False and result["graph_written"] is False
+    assert result["sources_verified"] is False
+    assert result["graph_written"] is False
 
 
 def test_last_turn_cli_previews_only_current_turn_without_infrastructure(
@@ -476,7 +501,9 @@ def test_last_turn_cli_previews_only_current_turn_without_infrastructure(
     args = ["capture", "--file", str(path), "--session", "session-one", "--instance", "fixture"]
     assert main([*args, "--last-turn"]) == 0
     preview = json.loads(capsys.readouterr().out)
-    assert preview["marks"] == 1 and preview["last_turn"] and not preview["whole"]
+    assert preview["marks"] == 1
+    assert preview["last_turn"]
+    assert not preview["whole"]
     with pytest.raises(SystemExit):
         main([*args, "--last-turn", "--whole"])
 
@@ -513,7 +540,7 @@ def test_cli_apply_captures_and_replays_with_real_isolated_services(
         "--apply",
     ]
     command = [sys.executable, "-m", "anamnema", *args]
-    first_run = subprocess.run(  # noqa: S603 - own Python entry point and synthetic configs
+    first_run = process_start.run(
         command,
         check=False,
         capture_output=True,
@@ -524,10 +551,13 @@ def test_cli_apply_captures_and_replays_with_real_isolated_services(
     )
     assert first_run.returncode == 0, first_run.stderr
     first = json.loads(first_run.stdout)
-    assert first["sources_verified"] and first["inserted"] == 1 and first["notes_model_calls"] == 0
-    assert first["last_turn"] and not first["whole"]
+    assert first["sources_verified"]
+    assert first["inserted"] == 1
+    assert first["notes_model_calls"] == 0
+    assert first["last_turn"]
+    assert not first["whole"]
     calls = len(server.calls)
-    second_run = subprocess.run(  # noqa: S603 - own Python entry point and synthetic configs
+    second_run = process_start.run(
         command,
         check=False,
         capture_output=True,
@@ -538,8 +568,10 @@ def test_cli_apply_captures_and_replays_with_real_isolated_services(
     )
     assert second_run.returncode == 0, second_run.stderr
     replay = json.loads(second_run.stdout)
-    assert replay["already_present"] == 1 and replay["graph_written"] is False
-    assert len(server.calls) == calls and path.read_text(encoding="utf-8") == raw + "\n"
+    assert replay["already_present"] == 1
+    assert replay["graph_written"] is False
+    assert len(server.calls) == calls
+    assert path.read_text(encoding="utf-8") == raw + "\n"
     assert capture_notes_server.calls == []
 
 
@@ -560,7 +592,8 @@ def test_competing_capture_commits_once_and_reports_the_existing_note(memory_wor
 
     monkeypatch.setattr(engine.encoder, "embed_note", competing)
     result = writer.apply(instance, marks)
-    assert result["inserted"] == 0 and result["already_present"] == 1
+    assert result["inserted"] == 0
+    assert result["already_present"] == 1
     note = engine.store.note(instance, marks[0].id)
     assert note["trust_positive"] == engine.store.settings.trust_prior_positive
     assert note["trust_negative"] == engine.store.settings.trust_prior_negative

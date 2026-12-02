@@ -158,7 +158,7 @@ class Carry:
                 unread, vectors = split_held(
                     holding, state.carry_vector, questions, self.policy.carry_similarity
                 )
-            except SetupError, OSError, ValueError:
+            except OSError, ValueError:
                 unread, vectors = [], {}
         loaded = [e for e in holding if e.name not in unread]
         record_session(

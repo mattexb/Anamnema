@@ -47,9 +47,12 @@ def test_empty_excluded_and_secret_shaped_notes_never_generate(linker):
     ]
     before = [dict(note) for note in notes]
     result = writer.judge(notes, roster())
-    assert len(result.links) == 3 and all(not item.entities for item in result.links)
+    assert len(result.links) == 3
+    assert all(not item.entities for item in result.links)
     assert [item.text for item in result.links] == [note["text"] for note in notes]
-    assert len(result.problems) == 2 and notes == before and not server.calls
+    assert len(result.problems) == 2
+    assert notes == before
+    assert not server.calls
 
 
 def test_labels_resolve_and_proposals_are_deduplicated_without_creation(linker):
@@ -70,7 +73,8 @@ def test_labels_resolve_and_proposals_are_deduplicated_without_creation(linker):
     assert [item.text for item in result.links] == ["Device.", "New device."]
     assert result.links[0].ambiguous[0].candidates == ("Device Alpha", "Device Beta")
     assert [item.proposed for item in result.links] == [("New Device",), ("New Device",)]
-    assert len(result.proposals) == 1 and len(result.problems) == 1
+    assert len(result.proposals) == 1
+    assert len(result.problems) == 1
     assert result.model == writer.identity
     body = server.calls[0]
     assert body["response_format"]["type"] == "json_schema"
@@ -82,7 +86,8 @@ def test_missing_answer_stays_pending_and_unknown_note_label_refuses(linker):
     notes = [{"id": "one", "text": "A device."}]
     answer(server)
     result = writer.judge(notes, ())
-    assert not result.links and "remains pending" in result.problems[0]
+    assert not result.links
+    assert "remains pending" in result.problems[0]
     answer(server, n9=row())
     with pytest.raises(SetupError, match="unknown note labels"):
         writer.judge(notes, ())
@@ -113,7 +118,8 @@ def test_unsafe_answers_drop_and_known_proposal_resolves(linker):
     )
     result = writer.judge([{"id": "one", "text": "Device."}], roster())
     assert result.links[0].entities == ("Device Alpha",)
-    assert not result.proposals and not result.links[0].ambiguous
+    assert not result.proposals
+    assert not result.links[0].ambiguous
     assert len(result.problems) == 5
 
 
@@ -139,7 +145,8 @@ def test_roster_fields_are_scrubbed_and_secret_name_is_not_a_label(linker):
         ),
     )
     prompt = server.calls[0]["messages"][0]["content"]
-    assert "Demo1!xyz" not in prompt and '"label":"e2"' in prompt
+    assert "Demo1!xyz" not in prompt
+    assert '"label":"e2"' in prompt
     assert '"label":"e1"' not in prompt
 
 
@@ -148,11 +155,13 @@ def test_bounds_refuse_before_generation(linker):
     note = {"id": "one", "text": "Device."}
     with pytest.raises(SetupError, match="repeats a note"):
         writer.judge([note, note], ())
+    duplicate_roster = (roster()[0], roster()[0])
     with pytest.raises(SetupError, match="canonical name"):
-        writer.judge([note], (roster()[0], roster()[0]))
+        writer.judge([note], duplicate_roster)
     writer.policy = writer.policy.model_copy(update={"max_roster_entities": 1})
+    oversized_roster = roster()
     with pytest.raises(SetupError, match="roster exceeds"):
-        writer.judge([note], roster())
+        writer.judge([note], oversized_roster)
     writer.policy = writer.policy.model_copy(update={"max_input_bytes": 1})
     with pytest.raises(SetupError, match="byte bound"):
         writer.judge([note], ())
@@ -166,5 +175,6 @@ def test_policy_rejects_controlled_options_credentials_and_duplicate_types():
         {"model_options": {"headers": {"Authorization": "synthetic"}}},
         {"proposal_types": ["person", "person"]},
     ):
+        policy_json = json.dumps({**defaults, **update})
         with pytest.raises(ValueError):
-            EntityLinkPolicy.model_validate_json(json.dumps({**defaults, **update}))
+            EntityLinkPolicy.model_validate_json(policy_json)

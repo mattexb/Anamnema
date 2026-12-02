@@ -55,8 +55,9 @@ def test_encoder_prefixes_exact_tokens_trim_and_reordered_indexes(monkeypatch):
 def test_encoder_refuses_malformed_vectors(rows):
     with SearchHTTP() as server:
         server.override["/v1/embeddings"] = {"data": rows}
+        cpu_encoder = CPUEncoder(connection(server))
         with pytest.raises(SetupError):
-            CPUEncoder(connection(server)).encode(["fourteen"], passage=False)
+            cpu_encoder.encode(["fourteen"], passage=False)
 
 
 def test_encoder_piece_offsets_cover_original_text():
@@ -136,5 +137,6 @@ def test_real_onnx_cpu_inference_and_authenticated_http(onnx_ranker):
 
 
 def test_missing_or_invalid_onnx_has_safe_error(tmp_path):
+    onnx_config = load_onnx()
     with pytest.raises(SetupError, match="initialization"):
-        ONNXRanker(tmp_path, load_onnx())
+        ONNXRanker(tmp_path, onnx_config)

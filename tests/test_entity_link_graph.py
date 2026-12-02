@@ -122,7 +122,8 @@ class _Writer:
 
     def judge(self, notes: list[dict[str, Any]], roster: Any) -> EntityLinking:
         self.calls += 1
-        assert [n["id"] for n in notes] == ["note-one"] and roster
+        assert [n["id"] for n in notes] == ["note-one"]
+        assert roster
         return self.answer
 
 
@@ -130,7 +131,8 @@ def test_link_pending_persists_and_rotates_unanswered_notes(graph: Any, linked: 
     owner, links, _cards = linked
     silent = _Writer(EntityLinking((), (), ("note-one: missing entity answer",), "m"))
     report = link_pending(links, cast(EntityLinkWriter, silent), owner, 10)
-    assert report["written"] == 0 and report["problems"]
+    assert report["written"] == 0
+    assert report["problems"]
     assert graph.note(owner, "note-one")["entity_link_attempts"] == 1
     answered = _Writer(EntityLinking((_link(),), (), (), "m"))
     report = link_pending(links, cast(EntityLinkWriter, answered), owner, 10)

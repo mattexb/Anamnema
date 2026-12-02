@@ -42,10 +42,12 @@ def pipeline(memory_workflow, model_service, tmp_path):
 def test_three_real_stages_complete_then_resume_without_model_or_graph_rewrites(pipeline):
     owner, _, engine, core, model, journal = pipeline
     result = BatchRunner(journal, core.operations()).run()
-    assert result.complete and result.stages[1].attempts[-1].metrics["model_calls"] > 0
+    assert result.complete
+    assert result.stages[1].attempts[-1].metrics["model_calls"] > 0
     assert result.stages[2].attempts[-1].metrics["inserted"] > 0
     notes = engine.search(owner, "retention")["notes"]
-    assert notes and engine.sources.open_note(engine.store, owner, notes[0]["id"])
+    assert notes
+    assert engine.sources.open_note(engine.store, owner, notes[0]["id"])
     before = engine.store.note(owner, notes[0]["id"])
     calls = len(model.calls)
     assert core.archive.retire_payload(journal)
@@ -85,14 +87,17 @@ def test_lost_store_result_replays_known_notes_without_overwriting_intervening_c
 
     operations = core.operations()
     operations["store"] = committed_then_stop
+    batchrunner = BatchRunner(journal, operations)
     with pytest.raises(RuntimeError, match="after store commit"):
-        BatchRunner(journal, operations).run()
+        batchrunner.run()
     before = engine.store.note(owner, identities[0])
     calls = len(model.calls)
     result = BatchRunner(journal, core.operations()).run()
-    assert result.complete and result.stages[2].attempts[0].category == "interrupted"
+    assert result.complete
+    assert result.stages[2].attempts[0].category == "interrupted"
     assert result.stages[2].attempts[-1].metrics["inserted"] == 0
-    assert engine.store.note(owner, identities[0]) == before and len(model.calls) == calls
+    assert engine.store.note(owner, identities[0]) == before
+    assert len(model.calls) == calls
     assert len(history(engine.store, owner, identities[0])) == 1
 
 
@@ -106,5 +111,7 @@ def test_changed_deployment_cannot_resume_same_job_identity(pipeline, tmp_path):
         load_config().model_copy(update={"backend": "cpu"}),
     )
     assert changed.profile != core.profile
+    plan = changed.plan()
+    changed_policy = batch_policy()
     with pytest.raises(SetupError, match="plan changed"):
-        BatchJournal(journal.root, changed.plan(), batch_policy(), identity=journal.plan.identity)
+        BatchJournal(journal.root, plan, changed_policy, identity=journal.plan.identity)

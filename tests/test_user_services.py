@@ -49,7 +49,8 @@ def test_plan_has_no_files_or_commands_and_apply_verifies_active(installation):
     installer, units = installation
     rendered = installer.plan(units)
     assert "KillMode=control-group" in rendered["anamnema-fixture.service"]
-    assert not installer.config.units_directory.exists() and not installer.receipt.exists()
+    assert not installer.config.units_directory.exists()
+    assert not installer.receipt.exists()
     assert not calls(installer)
     assert installer.apply(units) == {"active": True, "units": 1, "unchanged": False}
     assert [call[1] for call in calls(installer)] == [
@@ -59,7 +60,8 @@ def test_plan_has_no_files_or_commands_and_apply_verifies_active(installation):
         "is-active",
     ]
     path = installer.config.units_directory / "anamnema-fixture.service"
-    assert path.read_text() == rendered[path.name] and path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text() == rendered[path.name]
+    assert path.stat().st_mode & 0o777 == 0o600
     assert installer.receipt.stat().st_mode & 0o777 == 0o600
     assert installer.apply(units)["unchanged"] is True
     assert calls(installer)[-1] == ["--user", "is-active", "--quiet", path.name]
@@ -80,7 +82,8 @@ def test_unowned_target_is_never_adopted_or_overwritten(installation, kind):
         target.mkdir()
     with pytest.raises(SetupError, match="unowned"):
         installer.apply(units)
-    assert not installer.receipt.exists() and not calls(installer)
+    assert not installer.receipt.exists()
+    assert not calls(installer)
     if kind == "file":
         assert target.read_text() == "foreign"
 
@@ -146,8 +149,9 @@ def test_upgrade_edited_or_missing_owned_file_refuses_then_clean_upgrade_works(i
 def test_changed_names_or_receipt_scope_refuse(installation):
     installer, units = installation
     installer.apply(units)
+    renamed_units = {"anamnema-other.service": next(iter(units.values()))}
     with pytest.raises(SetupError, match="changing owned service names"):
-        installer.apply({"anamnema-other.service": next(iter(units.values()))})
+        installer.apply(renamed_units)
     raw = json.loads(installer.receipt.read_text())
     raw["scope"] = "foreign"
     installer.files.save(installer.receipt, json.dumps(raw).encode())
@@ -161,8 +165,9 @@ def test_plan_refuses_system_scope_invalid_names_and_bounds(installation):
     for proposed in ({}, {"foreign.service": unit}):
         with pytest.raises(SetupError):
             installer.plan(proposed)
+    system_scope_units = {"anamnema-fixture.service": unit.model_copy(update={"scope": "system"})}
     with pytest.raises(SetupError, match="logged-in user"):
-        installer.plan({"anamnema-fixture.service": unit.model_copy(update={"scope": "system"})})
+        installer.plan(system_scope_units)
     installer.config = installer.config.model_copy(update={"max_state_bytes": 1})
     with pytest.raises(SetupError, match="receipt exceeds"):
         installer.plan(units)
@@ -179,7 +184,8 @@ def test_entire_plan_is_preflighted_before_first_file_write(installation):
     with pytest.raises(SetupError, match="unowned"):
         installer.apply(units)
     assert not (installer.config.units_directory / "anamnema-fixture.service").exists()
-    assert not installer.receipt.exists() and not calls(installer)
+    assert not installer.receipt.exists()
+    assert not calls(installer)
 
 
 def test_existing_publicly_writable_directory_is_not_repaired(installation):
@@ -219,7 +225,8 @@ def test_abort_prepared_first_install_removes_only_owned_files(installation, mon
     foreign = installer.config.units_directory / "foreign.service"
     foreign.write_text("foreign")
     assert installer.rollback() == {"rolled_back": True, "active": False, "units": 0}
-    assert not target.exists() and not installer.receipt.exists()
+    assert not target.exists()
+    assert not installer.receipt.exists()
     assert foreign.read_text() == "foreign"
     changed = {
         name: unit.model_copy(update={"description": "new renderer"})
@@ -302,5 +309,6 @@ def test_remove_retries_after_unlink_and_keeps_foreign_units(installation, monke
     assert json.loads(installer.receipt.read_text())["phase"] == "removing"
     monkeypatch.setattr(installer, "_command", command)
     assert installer.remove() == {"removed": True, "units": 1}
-    assert not installer.receipt.exists() and foreign.read_text() == "foreign"
+    assert not installer.receipt.exists()
+    assert foreign.read_text() == "foreign"
     assert installer.remove() == {"removed": False, "units": 0}

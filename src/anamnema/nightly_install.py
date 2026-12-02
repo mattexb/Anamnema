@@ -16,6 +16,7 @@ from typing import Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
+from anamnema import process_start
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
@@ -213,7 +214,7 @@ class NightlyInstaller:
 
     def _command(self, *arguments: str) -> None:
         try:
-            result = subprocess.run(  # noqa: S603 - explicit systemctl argv, no shell
+            result = process_start.run(
                 [str(self.systemctl), "--user", *arguments],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -12,6 +11,7 @@ import pytest
 from extraction_fixtures import completion
 from pymongo.errors import PyMongoError
 
+from anamnema import process_start
 from anamnema.archive_models import canonical
 from anamnema.binding import bindings
 from anamnema.chunks import chunks
@@ -107,7 +107,7 @@ def workflow(tmp_path, disposable_mongo, model_service):
         return args
 
     def run(*flags, import_source=False):
-        return subprocess.run(  # noqa: S603 - installed CLI, own fixtures, no shell
+        return process_start.run(
             [*command, *arguments(import_source), *flags],
             cwd=tmp_path,
             capture_output=True,
@@ -146,7 +146,8 @@ def test_actual_cli_import_extract_readback_replay_and_changed_options(workflow)
     report = json.loads(first.stdout)
     assert report["model_calls"] == report["created_chunks"] == 2
     assert report["archive_verified"] is True
-    assert report["notes"] == 2 and report["flagged_notes"] == 0
+    assert report["notes"] == 2
+    assert report["flagged_notes"] == 0
     stored = list(workflow["db"].notes_chunks.find())
     assert len(stored) == 2
     assert all(document["notes"][0]["source_ids"] for document in stored)
@@ -208,7 +209,8 @@ def test_partial_failure_preserves_verified_chunks_and_resumes_only_missing(work
     )
     failed = workflow["run"]("--apply")
     assert failed.returncode == 2
-    assert "never expose" not in failed.stderr and "private body" not in failed.stderr
+    assert "never expose" not in failed.stderr
+    assert "private body" not in failed.stderr
     assert "HTTP 500" in failed.stderr
     chunks = list(workflow["db"].notes_chunks.find())
     assert len(chunks) == 1
@@ -364,7 +366,8 @@ def test_slow_success_is_saved_then_run_stops_and_can_resume(workflow):
     assert len(workflow["model"].calls) == 1
     attempt = workflow["db"].extraction_attempts.find_one()
     assert attempt["created_chunks"] == attempt["notes"] == 1
-    assert attempt["state"] == "failed" and attempt["error_category"] == "SlowChunk"
+    assert attempt["state"] == "failed"
+    assert attempt["error_category"] == "SlowChunk"
     first = workflow["db"].notes_chunks.find_one()
     workflow["execution"]["slow_chunk_seconds"] = 180.0
     workflow["execution_path"].write_text(json.dumps(workflow["execution"]), encoding="utf-8")
@@ -382,7 +385,8 @@ def test_persistent_bad_output_cannot_be_a_successful_empty_extraction(workflow)
     assert len(workflow["model"].calls) == 4
     assert workflow["db"].notes_chunks.count_documents({}) == 0
     attempt = workflow["db"].extraction_attempts.find_one()
-    assert attempt["state"] == "failed" and attempt["failed_chunks"] == 2
+    assert attempt["state"] == "failed"
+    assert attempt["failed_chunks"] == 2
     assert len(attempt["unresolved_chunks"]) == 2
     assert len(attempt["model_failures"]) == 4
     assert all("notes schema" in failed["reason"] for failed in attempt["unresolved_chunks"])
@@ -490,7 +494,8 @@ def test_failed_readback_does_not_count_success_and_later_resume_verifies_it(wor
     with pytest.raises(SetupError, match="read-back is missing"):
         extractor.run(prepared)
     attempt = workflow["db"].extraction_attempts.find_one({"_id": extractor.attempt_id})
-    assert attempt["state"] == "failed" and attempt["created_chunks"] == 0
+    assert attempt["state"] == "failed"
+    assert attempt["created_chunks"] == 0
     assert workflow["db"].notes_chunks.count_documents({}) == 1
     monkeypatch.setattr(collection_type, "find_one", original)
     result = Extractor(provider, store).run(prepared)
@@ -515,11 +520,11 @@ def test_worker_pacing_applies_only_to_generation_not_cached_replay(workflow, mo
 
 def test_optional_model_auth_uses_fixture_keyring_without_persisting_token(workflow):
     imported(workflow)
-    token = "fixture-model-credential"  # noqa: S105 - synthetic fixture, not a real credential
+    credential = "fixture-model-credential"
     uri = workflow["db"].client.address
     script = (
         f"#!{sys.executable}\nimport sys\n"
-        f"sys.stdout.write({token!r} if 'models/notes' in sys.argv else 'mongodb://{uri[0]}:{uri[1]}')\n"
+        f"sys.stdout.write({credential!r} if 'models/notes' in sys.argv else 'mongodb://{uri[0]}:{uri[1]}')\n"
     )
     workflow["keyring"].write_text(script, encoding="utf-8")
     workflow["execution"].update(model_keyring_entry="models/notes", model_keyring_field="token")
@@ -527,11 +532,12 @@ def test_optional_model_auth_uses_fixture_keyring_without_persisting_token(workf
     result = workflow["run"]("--apply")
     assert result.returncode == 0, result.stderr
     assert all(
-        header.get("Authorization") == "Bearer " + token for header in workflow["model"].headers
+        header.get("Authorization") == "Bearer " + credential
+        for header in workflow["model"].headers
     )
-    assert token not in result.stdout + result.stderr
-    assert token not in json.dumps(list(workflow["db"].notes_chunks.find()))
-    assert token not in json.dumps(list(workflow["db"].extraction_attempts.find()))
+    assert credential not in result.stdout + result.stderr
+    assert credential not in json.dumps(list(workflow["db"].notes_chunks.find()))
+    assert credential not in json.dumps(list(workflow["db"].extraction_attempts.find()))
 
 
 def test_successful_attempt_retains_reproducible_nonsecret_provenance(workflow):

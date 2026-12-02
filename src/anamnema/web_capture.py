@@ -26,7 +26,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, TextIO, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.hook_merge import HookBinding
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -87,7 +87,7 @@ def web_capture_policy(path: Path | None = None) -> WebCapturePolicy:
         )
         section = json.dumps(json.loads(text)["capture"])
         return WebCapturePolicy.model_validate_json(section)
-    except (OSError, UnicodeError, ValueError, KeyError, ValidationError) as exc:
+    except (OSError, ValueError, KeyError) as exc:
         raise SetupError(f"invalid web capture policy ({type(exc).__name__})") from exc
 
 

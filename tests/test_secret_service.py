@@ -4,12 +4,12 @@ import hashlib
 import io
 import json
 import os
-import subprocess
 import sys
 import warnings
 
 import pytest
 
+from anamnema import process_start
 from anamnema.archive_access import keyring_secret
 from anamnema.cli import main
 from anamnema.ingest_config import archive_settings
@@ -95,7 +95,8 @@ def test_preview_and_missing_replace_confirmation_never_read_value_or_start_tool
     assert json.loads(capsys.readouterr().out)["keyring_accessed"] is False
     assert main(command(path, "put", "--apply", "--stdin")) == 2
     assert "confirm-replace" in json.loads(capsys.readouterr().err)["error"]
-    assert stream.tell() == 0 and not (root / "arguments.json").exists()
+    assert stream.tell() == 0
+    assert not (root / "arguments.json").exists()
 
 
 @pytest.mark.parametrize("mode", ["fail-store", "fail-lookup", "mismatch"])
@@ -106,11 +107,9 @@ def test_failures_redact_tool_output_and_never_claim_verified(keyring, monkeypat
     monkeypatch.setattr("sys.stdin", io.StringIO(value))
     assert main(command(path, "put", "--apply", "--confirm-replace", "--stdin")) == 2
     output = capsys.readouterr()
-    assert (
-        not output.out
-        and value not in output.err
-        and "synthetic-private-error-detail" not in output.err
-    )
+    assert not output.out
+    assert value not in output.err
+    assert "synthetic-private-error-detail" not in output.err
     assert "error" in json.loads(output.err)
 
 
@@ -148,7 +147,8 @@ def test_non_tty_and_failed_hidden_prompt_have_no_echo_fallback(keyring, monkeyp
     monkeypatch.setattr("anamnema.keyring_cli.getpass.getpass", warning)
     assert main(command(path, "put", "--apply", "--confirm-replace")) == 2
     assert "no echo fallback" in json.loads(capsys.readouterr().err)["error"]
-    assert stream.tell() == 0 and not (root / "arguments.json").exists()
+    assert stream.tell() == 0
+    assert not (root / "arguments.json").exists()
 
 
 def test_low_level_lookup_uses_the_same_exact_secret_service(keyring):
@@ -173,7 +173,7 @@ def test_run_executes_child_with_exact_secret_only_in_environment(keyring):
         '"argv": sys.argv[1:]}))\n',
         encoding="utf-8",
     )
-    result = subprocess.run(  # noqa: S603 - explicit fixture Python and synthetic child only
+    result = process_start.run(
         [
             sys.executable,
             "-m",

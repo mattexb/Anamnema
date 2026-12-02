@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from anamnema import process_start
 from anamnema.continuity_config import continuity_policy
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import SetupError
@@ -35,7 +36,8 @@ def test_atomic_files_preserve_time_and_fail_before_publish_without_losing_prior
     monkeypatch.setattr("anamnema.private_files.os.replace", stopped)
     with pytest.raises(OSError, match="before replace"):
         files.save(path, b"new")
-    assert files.read(path, 3) == b"old" and list(root.iterdir()) == [path]
+    assert files.read(path, 3) == b"old"
+    assert list(root.iterdir()) == [path]
 
 
 @pytest.mark.parametrize("kind", ["symlink", "hardlink", "fifo", "public", "oversize"])
@@ -75,9 +77,9 @@ def test_lock_refuses_concurrent_owner_then_releases_without_resetting_state(pri
     path, journal = root / ".lock", root / "state.json"
     files.save(journal, b"pending")
     with files.locked(path):
-        with pytest.raises(SetupError, match="busy"):
-            with files.locked(path):
-                pytest.fail("busy lock admitted another owner")
+        contender = files.locked(path)
+        with pytest.raises(SetupError, match="busy"), contender:
+            pass
     with files.locked(path):
         assert files.read(journal, 7) == b"pending"
 
@@ -92,7 +94,7 @@ def test_process_kill_releases_only_lock_and_retains_durable_state(private):
         f"c=f.locked(pathlib.Path({str(lock)!r})); c.__enter__(); "
         "print('locked',flush=True); time.sleep(30)"
     )
-    child = subprocess.Popen(  # noqa: S603 - own Python child and synthetic paths, no shell
+    child = process_start.start(
         [sys.executable, "-c", code],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -100,13 +102,15 @@ def test_process_kill_releases_only_lock_and_retains_durable_state(private):
         encoding="utf-8",
     )
     try:
-        assert child.stdout is not None and child.stdout.readline().strip() == "locked"
-        with pytest.raises(SetupError, match="busy"):
-            with files.locked(lock):
-                pytest.fail("live worker lock was not exclusive")
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "locked"
+        contender = files.locked(lock)
+        with pytest.raises(SetupError, match="busy"), contender:
+            pass
         child.kill()
         stdout, stderr = child.communicate(timeout=10)
-        assert not stdout and not stderr
+        assert not stdout
+        assert not stderr
         with files.locked(lock):
             assert files.read(journal, 9) == b"retryable"
     finally:

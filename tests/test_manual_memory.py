@@ -55,7 +55,9 @@ def test_a_remembered_fact_rests_on_its_own_original_and_takes_its_facets(manual
     entry = Entry("fact", "The NAS srv-nas-007 is at 192.0.2.50 now.", "matteo")
     result = remember(services, speech_policy(), instance, entry)
     note = graph.note(instance, result["note"])
-    assert note["kind"] == "fact" and note["substrate"] == "manual" and note.get("window") is None
+    assert note["kind"] == "fact"
+    assert note["substrate"] == "manual"
+    assert note.get("window") is None
     assert note["source_ids"] == [result["manual_entry"]]
     assert {"ip:192.0.2.50", "name:srv-nas-007"} <= set(result["facets"])
     opened = services[2].open_note(graph, instance, result["note"])
@@ -84,14 +86,18 @@ def test_a_remembered_fact_joins_the_named_card_by_hand(manual: Any) -> None:
 
 def test_a_bad_entry_is_refused_before_anything_is_written(manual: Any) -> None:
     instance, graph, services = manual
+    speech_rules = speech_policy()
+    unknown_kind_entry = Entry("rule", "No.", "matteo")
     with pytest.raises(SetupError, match="one of fact, failure, principle"):
-        remember(services, speech_policy(), instance, Entry("rule", "No.", "matteo"))
+        remember(services, speech_rules, instance, unknown_kind_entry)
+    speech_rules = speech_policy()
+    unknown_entity_entry = Entry("fact", "X.", "m", entities=("Nobody",))
     with pytest.raises(SetupError, match="fits 0 entities"):
-        remember(
-            services, speech_policy(), instance, Entry("fact", "X.", "m", entities=("Nobody",))
-        )
+        remember(services, speech_rules, instance, unknown_entity_entry)
+    speech_rules = speech_policy()
+    blank_text_entry = Entry("fact", "   ", "matteo")
     with pytest.raises(SetupError, match="needs its text"):
-        remember(services, speech_policy(), instance, Entry("fact", "   ", "matteo"))
+        remember(services, speech_rules, instance, blank_text_entry)
     assert (
         graph.read(
             f"MATCH (n:{graph.settings.note_label} {{instance:$instance}}) RETURN n.note_id AS id",
@@ -124,10 +130,10 @@ def test_an_event_time_and_a_project_are_kept_and_any_live_entity_is_taken(manua
     assert note["event_time"].startswith("2026-11-27T18:00:00")
     assert "project:anamnema" in result["facets"]
     assert result["cards"][0]["entity"] == "Lab Printer"
+    speech_rules = speech_policy()
+    naive_time_entry = Entry("fact", "X.", "m", event_time="2026-11-27")
     with pytest.raises(SetupError, match="time zone"):
-        remember(
-            services, speech_policy(), instance, Entry("fact", "X.", "m", event_time="2026-11-27")
-        )
+        remember(services, speech_rules, instance, naive_time_entry)
 
 
 class _Builder:

@@ -49,7 +49,7 @@ class CardWriter:
         """Write only supported statements, reporting dropped labels and capacity changes."""
         if not notes:
             return WrittenCard([], "", [])
-        move_data: list[JsonValue] = [move for move in moves]
+        move_data: list[JsonValue] = list(moves)
         data: dict[str, JsonValue] = {
             "entity": {
                 "name": str(entity["name"]),

@@ -38,7 +38,8 @@ def test_a_newer_revision_replaces_the_file_and_keeps_the_last_good_one(tmp_path
     assert export_boot(_reader("r1", [_row(1)]), path, "a")["written"]
     assert export_boot(_reader("r2", [_row(1), _row(2)]), path, "a")["count"] == 2
     header, rows = read_boot(path)
-    assert header["revision"] == "r2" and [r["uuid"] for r in rows] == ["u1", "u2"]
+    assert header["revision"] == "r2"
+    assert [r["uuid"] for r in rows] == ["u1", "u2"]
     assert read_boot(path.with_name("critical.jsonl.prev"))[0]["revision"] == "r1"
     assert export_boot(_reader("r2", [_row(1), _row(2)]), path, "a")["reason"] == "unchanged"
 
@@ -94,7 +95,9 @@ def test_a_damaged_file_falls_back_to_the_last_good_one(tmp_path: Path, damage: 
     with pytest.raises(BootFileError):
         read_boot(path)
     shown = boot_text(path)
-    assert "using the previous good file" in shown and "truth 1" in shown and "truth 2" not in shown
+    assert "using the previous good file" in shown
+    assert "truth 1" in shown
+    assert "truth 2" not in shown
 
 
 def test_session_start_reads_the_boot_file_or_its_last_good_copy(tmp_path: Path) -> None:
@@ -108,7 +111,8 @@ def test_session_start_reads_the_boot_file_or_its_last_good_copy(tmp_path: Path)
     files = StateFiles(core.config, core.policy, "session-one")
     with files.locked() as held:
         data = files.content(held.reads[0].blob)
-    assert "using the previous good file" in data and "truth 1" in data
+    assert "using the previous good file" in data
+    assert "truth 1" in data
 
 
 def _args(file: Path, action: str, **given: Any) -> argparse.Namespace:
@@ -126,23 +130,28 @@ def test_add_and_drop_rewrite_the_boot_file_at_once(graph: Any, tmp_path: Path) 
         _args(path, "add", instance=owner, entity="Assistant", text="I check first."), graph
     )
     entry = added["change"]["added"]
-    assert added["boot_file"]["written"] and [r["uuid"] for r in read_boot(path)[1]] == [entry]
+    assert added["boot_file"]["written"]
+    assert [r["uuid"] for r in read_boot(path)[1]] == [entry]
+    duplicate_add_args = _args(
+        path, "add", instance=owner, entity="Assistant", text="I check first."
+    )
     with pytest.raises(MemoryConflict, match="already holds"):
-        run_identity(
-            _args(path, "add", instance=owner, entity="Assistant", text="I check first."), graph
-        )
+        run_identity(duplicate_add_args, graph)
+    unknown_entity_args = _args(path, "add", instance=owner, entity="Nobody", text="x")
     with pytest.raises(MemoryDenied, match="no live entity"):
-        run_identity(_args(path, "add", instance=owner, entity="Nobody", text="x"), graph)
+        run_identity(unknown_entity_args, graph)
     dropped = run_identity(
         _args(path, "drop", instance=owner, entry=entry, reason="no longer true"), graph
     )
-    assert dropped["boot_file"]["written"] and read_boot(path)[1] == []
+    assert dropped["boot_file"]["written"]
+    assert read_boot(path)[1] == []
     assert (
         run_identity(_args(path, "export", instance=owner), graph)["boot_file"]["reason"]
         == "unchanged"
     )
+    relative_export_args = _args(Path("relative.jsonl"), "export", instance=owner)
     with pytest.raises(SetupError, match="absolute"):
-        run_identity(_args(Path("relative.jsonl"), "export", instance=owner), graph)
+        run_identity(relative_export_args, graph)
 
 
 def test_the_boot_file_follows_a_drop_and_a_rename_of_its_entities(

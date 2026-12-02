@@ -41,19 +41,24 @@ def test_promotion_cap_replacement_and_reranking_are_durable(cards):
     source = graph.store.note(owner, "note-one")
     moves = CardMoves(graph)
     result = moves.move(owner, "example", target[:16], "Keep this visible", True)
-    assert result["moved"] == target and result["bumped"] is not None
+    assert result["moved"] == target
+    assert result["bumped"] is not None
     front = graph.card(owner, "example")["statements"]
-    assert len(front) == graph.policy.front and any(item["id"] == target for item in front)
+    assert len(front) == graph.policy.front
+    assert any(item["id"] == target for item in front)
     inputs = graph.inputs(owner, "example")
     assert inputs.entity["revision"] == revision + 1
-    assert len(inputs.moves) == 1 and inputs.moves[0]["reason"] == "Keep this visible"
+    assert len(inputs.moves) == 1
+    assert inputs.moves[0]["reason"] == "Keep this visible"
     rewritten = [{"text": "Fact 4", "notes": ["note-one"], "front": False}]
     assert CardRanker._tiers(rewritten, inputs.moves) == ([RAISED], [])
+    stale_lines = lines()
     with pytest.raises(MemoryConflict):
-        graph.commit(owner, "example", revision, lines(), "stale")
+        graph.commit(owner, "example", revision, stale_lines, "stale")
     moves.move(owner, "example", target, "Move to facts", False)
     inputs = graph.inputs(owner, "example")
-    assert len(inputs.moves) == 1 and inputs.moves[0]["front"] is False
+    assert len(inputs.moves) == 1
+    assert inputs.moves[0]["front"] is False
     assert CardRanker._tiers(rewritten, inputs.moves) == ([LOWERED], [])
     assert all(item["id"] != target for item in graph.card(owner, "example")["statements"])
     assert graph.store.note(owner, "note-one") == source
@@ -85,11 +90,12 @@ def test_interruption_rolls_back_every_part_and_retry_is_durable(cards, monkeypa
     monkeypatch.setattr(moves, method, stopped)
     with pytest.raises(RuntimeError, match="fixture interrupted"):
         moves.move(owner, "example", target, "Keep this visible", True)
-    assert (
+    after = (
         graph.card(owner, "example"),
         graph.card(owner, "example", 2),
         graph.inputs(owner, "example"),
-    ) == before
+    )
+    assert after == before
     monkeypatch.setattr(moves, method, original)
     moves.move(owner, "example", target, "Keep this visible", True)
     assert len(graph.inputs(owner, "example").moves) == 1
@@ -119,17 +125,20 @@ def test_refused_selection_or_stale_card_leaves_state_unchanged(cards, bad):
     else:
         graph.decide(owner, "example", "drop", "Retired")
     before = graph.entity(owner, "example"), graph._lines(owner, "example")
+    card_moves = CardMoves(graph)
     with pytest.raises((MemoryDenied, CardPending)):
-        CardMoves(graph).move(caller, "example", target, "Refuse", True)
-    assert (graph.entity(owner, "example"), graph._lines(owner, "example")) == before
+        card_moves.move(caller, "example", target, "Refuse", True)
+    after = (graph.entity(owner, "example"), graph._lines(owner, "example"))
+    assert after == before
 
 
 @pytest.mark.parametrize("front", ["false", "true", 0, 1, None, [], {}])
 def test_direct_move_does_not_use_truthiness(cards, front):
     owner, graph = cards
     before = graph.entity(owner, "example")
+    card_moves = CardMoves(graph)
     with pytest.raises(MemoryInputError):
-        CardMoves(graph).move(owner, "example", "line", "No coercion", front)
+        card_moves.move(owner, "example", "line", "No coercion", front)
     assert graph.entity(owner, "example") == before
 
 
@@ -166,7 +175,8 @@ def test_forget_failure_preserves_intent_card_and_history(cards, monkeypatch):
     monkeypatch.setattr(moves, "_advance", stopped)
     with pytest.raises(RuntimeError, match="after forget"):
         moves.forget(owner, "example", identity, "Forget")
-    assert (graph.card(owner, "example"), graph.history(owner, "example")) == before
+    after = (graph.card(owner, "example"), graph.history(owner, "example"))
+    assert after == before
 
 
 def test_actual_rebuild_preserves_demotion_and_exposes_ambiguous_intent(linked_card):
@@ -193,7 +203,8 @@ def test_actual_rebuild_preserves_demotion_and_exposes_ambiguous_intent(linked_c
     result = engine.cards.rebuild(owner, "example")
     assert result["problems"] == ["manual move needs settlement: " + decision["move"]]
     intent = graph.card(owner, "example")["moves"]
-    assert len(intent) == 1 and intent[0]["unsettled"] is True
+    assert len(intent) == 1
+    assert intent[0]["unsettled"] is True
 
 
 @pytest.mark.parametrize("operation", ["promote", "demote", "forget"])
@@ -221,7 +232,8 @@ def test_http_move_bearer_owner_and_stale_generation_guard(linked_card):
         == 403
     )
     response = client.post(settings.card_path, json=body, headers={"Authorization": "Bearer own"})
-    assert response.status_code == 200 and response.json()["front"] is False
+    assert response.status_code == 200
+    assert response.json()["front"] is False
     assert len(model.calls) == 1
     card_answer(model, "Retention is seven days.")
 

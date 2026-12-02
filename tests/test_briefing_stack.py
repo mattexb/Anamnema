@@ -29,14 +29,17 @@ def bundle(stack, text="Synthetic ready recall.\n", status="ready"):
 
 
 def test_status_creates_nothing_and_delivery_requires_real_ack(stack):
-    assert stack.status("session-one")["held"] == {} and not stack.root.exists()
+    assert stack.status("session-one")["held"] == {}
+    assert not stack.root.exists()
     identity = bundle(stack)
     original = stack.bundles.read("example", identity)[1][0].read_bytes()
     first = stack.deliver("session-one", identity)
     held = state(stack.continuity)[1]
-    assert len(held.reads) == 1 and held.reads[0].token not in first["required_read"]
+    assert len(held.reads) == 1
+    assert held.reads[0].token not in first["required_read"]
     repeated = stack.deliver("session-one", identity)
-    assert repeated == first and state(stack.continuity)[1] == held
+    assert repeated == first
+    assert state(stack.continuity)[1] == held
     assert stack.continuity.stop("session-one", "read it")
     assert stack.continuity.stop("session-one", ack(stack.continuity, held)) == ""
     assert stack.bundles.read("example", identity)[1][0].read_bytes() == original
@@ -80,7 +83,8 @@ def test_nonready_build_never_creates_stack_or_read_debt(stack, status):
     identity = bundle(stack, status=status)
     with pytest.raises(SetupError, match="only a ready"):
         stack.deliver("session-one", identity)
-    assert not stack.root.exists() and not stack.continuity.config.state_root.exists()
+    assert not stack.root.exists()
+    assert not stack.continuity.config.state_root.exists()
 
 
 def test_bundle_change_before_managed_copy_is_refused_and_retry_retains_reservation(
@@ -143,7 +147,8 @@ def test_existing_reservation_replays_even_after_the_hard_cap_shrinks(stack, mon
     stack.briefing = stack.briefing.model_copy(update={"context_tokens": 1})
     monkeypatch.setattr(stack.continuity, "require", actual)
     result = stack.deliver("session-one", identity)
-    assert result["above_hard_limit"] and result["required_read"]
+    assert result["above_hard_limit"]
+    assert result["required_read"]
 
 
 def test_explicit_rerequest_after_drop_and_ack_gets_a_new_read_proof(stack):
@@ -165,7 +170,8 @@ def test_empty_page_is_a_controlled_refusal_before_any_state(stack, text):
     identity = bundle(stack, text=text)
     with pytest.raises(SetupError, match="page is empty"):
         stack.deliver("session-one", identity)
-    assert not stack.root.exists() and not stack.continuity.config.state_root.exists()
+    assert not stack.root.exists()
+    assert not stack.continuity.config.state_root.exists()
 
 
 def test_cli_read_preview_deliver_status_and_drop_share_actual_read_gate(stack, tmp_path, capsys):
@@ -186,7 +192,8 @@ def test_cli_read_preview_deliver_status_and_drop_share_actual_read_gate(stack, 
     assert json.loads(capsys.readouterr().out)["required_read_registered"] is False
     assert main(["briefing", "deliver", *session, "--briefing", identity]) == 0
     assert json.loads(capsys.readouterr().out)["files_written"] is False
-    assert not stack.root.exists() and not stack.continuity.config.state_root.exists()
+    assert not stack.root.exists()
+    assert not stack.continuity.config.state_root.exists()
     assert main(["briefing", "deliver", *session, "--briefing", identity, "--apply"]) == 0
     assert "required_read" in json.loads(capsys.readouterr().out)
     held = state(stack.continuity)[1]

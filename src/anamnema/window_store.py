@@ -34,7 +34,7 @@ class WindowReference(StrictModel):
         """The captured order participates in identity; repeated records cannot count twice."""
         if len(set(self.records)) != len(self.records):
             raise ValueError("window repeats a source identity")
-        if digest([self.boundary, [identity for identity in self.records]]) != self.key:
+        if digest([self.boundary, list(self.records)]) != self.key:
             raise ValueError("window identity does not match its ordered references")
         return self
 

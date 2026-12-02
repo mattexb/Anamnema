@@ -105,7 +105,9 @@ def test_bad_attestation_or_wrong_tunnel_refuses(remote, update):
 
 def test_descriptor_is_bounded_and_never_auto_detected_as_remote(remote):
     path, _, endpoint, config, _, _ = remote
+    model_copy = config.model_copy(update={"max_attestation_bytes": 1})
     with pytest.raises(SetupError, match="byte bound"):
-        LlamaProvider(endpoint, config.model_copy(update={"max_attestation_bytes": 1}), path)
+        LlamaProvider(endpoint, model_copy, path)
+    remote_config = extraction_config()
     with pytest.raises(SetupError):
-        LlamaProvider(endpoint, extraction_config(), path)
+        LlamaProvider(endpoint, remote_config, path)

@@ -122,7 +122,7 @@ def chain_lessons(
         command = _lesson_command(notes, deployment, "link-concepts")
         run_worker(command, deployment, bounds, "link step")
         linked = True
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         linked = type(exc).__name__
     left = remaining - (time.monotonic() - started)
     if left <= 0:
@@ -131,7 +131,7 @@ def chain_lessons(
     try:
         output = run_worker(_lesson_command(notes, deployment), deployment, bounds, "lesson step")
         report = LessonChainReport.model_validate_json(output)
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         return {
             "notes": len(notes),
             "linked": linked,
@@ -160,7 +160,7 @@ def _ready(
             if expectations_present(job, prepared):
                 return prepared
             category = "unflushed"
-        except SetupError, OSError, ValueError:
+        except OSError, ValueError:
             category = "invalid_transcript"
         remaining = until - time.monotonic()
         if remaining <= 0:
@@ -215,7 +215,7 @@ def execute_job(
     try:
         output = run_worker(_command(job, deployment), deployment, bounds, "capture worker")
         result = CaptureChildReport.model_validate_json(output)
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise CapturePending("capture_failed") from exc
     if configuration_digest(deployment, policy) != job.config_digest:
         raise CapturePending("configuration_changed")

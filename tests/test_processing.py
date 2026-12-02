@@ -3,13 +3,12 @@
 import dataclasses
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from anamnema import archive_access
+from anamnema import archive_access, process_start
 from anamnema.archive_models import Record
 from anamnema.archive_mongo import MongoArchive, import_snapshot
 from anamnema.cli import main
@@ -89,8 +88,9 @@ def test_mixed_ownership_fails_instead_of_combining_records(tmp_path: Path, fiel
     snapshot = capture(tmp_path, [conversation("one"), conversation("two")], closed=True)
     rows = list(snapshot.records)
     rows[1] = dataclasses.replace(rows[1], **{field: "another"})
+    replace = dataclasses.replace(snapshot, records=tuple(rows))
     with pytest.raises(SetupError, match="one instance"):
-        prepare(dataclasses.replace(snapshot, records=tuple(rows)))
+        prepare(replace)
 
 
 @pytest.mark.parametrize("field", ["after", "at"])
@@ -98,8 +98,9 @@ def test_invalid_closing_reference_is_not_accepted(tmp_path: Path, field: str):
     snapshot = capture(tmp_path, [conversation("one")], closed=True)
     last = snapshot.records[-1]
     bad = dataclasses.replace(last, source={**last.source, field: "wrong"})
+    unclosed_snapshot = dataclasses.replace(snapshot, records=(*snapshot.records[:-1], bad))
     with pytest.raises(SetupError, match="preceding conversation"):
-        prepare(dataclasses.replace(snapshot, records=(*snapshot.records[:-1], bad)))
+        prepare(unclosed_snapshot)
 
 
 def test_a_boundary_resets_the_preceding_row_reference(tmp_path: Path):
@@ -114,8 +115,9 @@ def test_a_boundary_resets_the_preceding_row_reference(tmp_path: Path):
         original.source_line,
         {"after": original.identity, "at": original.timestamp},
     )
+    reset_snapshot = dataclasses.replace(snapshot, records=(*snapshot.records, closing))
     with pytest.raises(SetupError, match="preceding conversation"):
-        prepare(dataclasses.replace(snapshot, records=(*snapshot.records, closing)))
+        prepare(reset_snapshot)
 
 
 def test_empty_and_summary_only_sources_are_explicit(tmp_path: Path):
@@ -224,7 +226,7 @@ def test_installed_process_preview_outside_checkout_keeps_files_unchanged(tmp_pa
         "session",
         "--closed",
     ]
-    result = subprocess.run(  # noqa: S603 - own installed interpreter and synthetic file
+    result = process_start.run(
         command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False
     )
     assert result.returncode == 0, result.stderr
@@ -233,7 +235,7 @@ def test_installed_process_preview_outside_checkout_keeps_files_unchanged(tmp_pa
     assert report["archive_verified"] is False
     assert report["notes_generated"] is False
     assert "local-only-text" not in result.stdout
-    rejected = subprocess.run(  # noqa: S603 - same own command, reserved operation
+    rejected = process_start.run(
         [*command, "--apply", "--archive-config", str(tmp_path / "missing.json")],
         cwd=tmp_path,
         capture_output=True,

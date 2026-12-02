@@ -45,7 +45,6 @@ class SetupChoices(BaseModel):
             raise ValueError("choose a non-root keyring owner")
         if self.keyring_owner and account and self.keyring_owner != account:
             raise ValueError("the application must use its own account's keyring")
-        if self.service_scope == "user":
-            if account is None:
-                raise ValueError("user application services must name their account")
+        if self.service_scope == "user" and account is None:
+            raise ValueError("user application services must name their account")
         return self

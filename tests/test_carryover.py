@@ -60,7 +60,8 @@ def test_after_a_compaction_the_other_briefing_waits_until_reached(carry: Any) -
     save_session(path, SessionState(last_vector=tuple(RETENTION)))
     new_window(path)
     state = load_session(path)
-    assert state.carry_pending and state.carry_vector == tuple(RETENTION)
+    assert state.carry_pending
+    assert state.carry_vector == tuple(RETENTION)
     first = carry_context(path, found, "go on", set())
     assert "(retention) came back after the compaction" in first
     assert "is held, not loaded: hearing" in first

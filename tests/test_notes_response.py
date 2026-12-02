@@ -71,7 +71,8 @@ def test_missing_citations_are_explicit_and_empty_chunk_has_no_candidate():
     response = validate_response(sample(rows=()), policy, speech_policy())
     note = source_notes(response, Chunk(0, (), ""), policy)[0]
     assert "no cited rows" in note["problems"]
-    assert note["source_ids"] == [] and note["said_at"] is None
+    assert note["source_ids"] == []
+    assert note["said_at"] is None
 
 
 @pytest.mark.parametrize(
@@ -87,8 +88,10 @@ def test_missing_citations_are_explicit_and_empty_chunk_has_no_candidate():
     ],
 )
 def test_local_schema_refuses_bad_answers_without_echoing_them(content):
+    strict_notes_policy = notes_policy()
+    speech_rules = speech_policy()
     with pytest.raises(SetupError, match="violates the configured notes schema"):
-        validate_response(content, notes_policy(), speech_policy())
+        validate_response(content, strict_notes_policy, speech_rules)
 
 
 def test_dynamic_schema_limits_match_local_validation():
@@ -97,12 +100,14 @@ def test_dynamic_schema_limits_match_local_validation():
     too_many = json.loads(sample())
     too_many["concepts"] *= 2
     for content in (json.dumps(too_many), sample(rows=(0, 2))):
+        speech_rules = speech_policy()
         with pytest.raises(SetupError):
-            validate_response(content, policy, speech_policy())
+            validate_response(content, policy, speech_rules)
+    sample_content = sample()
+    shorter_policy = policy.model_copy(update={"note_characters": 40})
+    speech_rules = speech_policy()
     with pytest.raises(SetupError):
-        validate_response(
-            sample(), policy.model_copy(update={"note_characters": 40}), speech_policy()
-        )
+        validate_response(sample_content, shorter_policy, speech_rules)
 
 
 def test_prompt_request_and_identity_include_all_result_shaping_policy():
@@ -110,7 +115,8 @@ def test_prompt_request_and_identity_include_all_result_shaping_policy():
     body = request_body(chunk(), policy, "model")
     assert body["messages"][0]["content"] == render(policy, "sample")
     assert body["response_format"]["json_schema"]["schema"] == schema(policy)
-    assert not body["stream"] and body["max_tokens"] > 0
+    assert not body["stream"]
+    assert body["max_tokens"] > 0
     model = {"alias": "model", "sha256": "a" * 64, "build": "fixture"}
     initial = run_identity(model, policy, speech)
     changed = policy.model_copy(update={"nearest_rows": policy.nearest_rows + 1})

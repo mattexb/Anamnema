@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 from test_graph import note
 from test_lesson_graph import document, tokens
 from test_lesson_graph import lessons as lessons
@@ -19,26 +20,38 @@ from anamnema.lesson_merge import (
     merge_lessons,
 )
 from anamnema.lesson_models import LessonEpisode, LessonRoute
+from anamnema.llama_provider import LlamaProvider
+from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
 
 VECTOR = (1.0, 0.0, 0.0, 0.0)
 
 
-class Provider:
+class Provider(LlamaProvider):
     """A model that gives one fixed answer and records each prompt."""
 
-    identity = {"alias": "fixture-lesson-model"}
-
     def __init__(self, answer: dict[str, Any]) -> None:
+        self.identity = {"alias": "fixture-lesson-model"}
         self.answer, self.prompts = answer, []
 
-    def generate(self, body: dict[str, Any]) -> str:
-        self.prompts.append(body["messages"][0]["content"])
+    def generate(self, body: dict[str, JsonValue]) -> str:
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        first = messages[0]
+        assert isinstance(first, dict)
+        content = first["content"]
+        assert isinstance(content, str)
+        self.prompts.append(content)
         return json.dumps(self.answer)
 
 
-class Encoder:
-    def encode(self, texts: list[str], passage: bool) -> tuple[tuple[float, ...], ...]:
+class Encoder(CPUEncoder):
+    def __init__(self) -> None:
+        pass
+
+    def encode(
+        self, texts: list[str], passage: bool, *, subjects: list[str] | None = None
+    ) -> tuple[tuple[float, ...], ...]:
         assert passage
         return tuple(VECTOR for _ in texts)
 
@@ -107,9 +120,12 @@ def two(lessons: Any) -> tuple[str, Any]:
 
 def _services(graph: Any, answer: dict[str, Any]) -> tuple[MergeServices, Provider]:
     provider = Provider(answer)
-    merger = Merger(provider, lesson_merge_policy(), load_vocabulary())  # type: ignore[arg-type]
-    rows = lambda note_id: [f"owner: the words behind {note_id}"]  # noqa: E731
-    return MergeServices(graph.store, Encoder(), merger, rows), provider  # type: ignore[arg-type]
+    merger = Merger(provider, lesson_merge_policy(), load_vocabulary())
+
+    def rows(note_id: str) -> list[str]:
+        return [f"owner: the words behind {note_id}"]
+
+    return MergeServices(graph.store, Encoder(), merger, rows), provider
 
 
 def test_groups_join_the_closest_pairs_within_the_limit() -> None:
@@ -124,14 +140,16 @@ def test_a_merge_keeps_one_lesson_with_every_episode_and_marks_the_other(two: An
     result = merge_lessons(services, owner)  # grouped by closeness: the vectors are equal
     assert result["groups_found"] == 1
     merged = result["calls"][0]["merges"][0]
-    assert merged["kept"] == "lesson-one" and merged["absorbed"] == ["lesson-two"]
+    assert merged["kept"] == "lesson-one"
+    assert merged["absorbed"] == ["lesson-two"]
     assert "owner: the words behind note-two" in provider.prompts[0]
     kept = graph.get(owner, "lesson-one")
     assert kept["statement"] == "Read the retention source before relying on it."
     assert {e["note"] for e in kept["episodes"]} == {"note-one", "note-two"}
     assert len(kept["history"]) == 1  # the earlier version kept
     gone = graph.get(owner, "lesson-two", current=False)
-    assert gone["status"] == MERGED and gone["merged_into"] == "lesson-one"
+    assert gone["status"] == MERGED
+    assert gone["merged_into"] == "lesson-one"
     assert "note-two" in gone["merge_reason"]
     links = graph.store.read(
         f"MATCH (n:{graph.store.settings.note_label} {{instance:$o, note_id:'note-two'}})"
@@ -157,7 +175,8 @@ def test_a_dry_run_and_a_bad_answer_change_nothing(two: Any) -> None:
     before = graph.get(owner, "lesson-one")
     services, _ = _services(graph, {"merges": [_merge()]})
     dry = merge_lessons(services, owner, given=[["lesson-one", "lesson-two"]], write=False)
-    assert dry["calls"][0]["merges"][0]["kept"] == "lesson-one" and not dry["calls"][0]["written"]
+    assert dry["calls"][0]["merges"][0]["kept"] == "lesson-one"
+    assert not dry["calls"][0]["written"]
     assert graph.get(owner, "lesson-one")["revision"] == before["revision"]
     bad = {
         "merges": [

@@ -9,6 +9,7 @@ import uuid
 import pytest
 from test_graph import check, note
 
+from anamnema import process_start
 from anamnema.archive_models import digest
 from anamnema.batch_input import input_digest
 from anamnema.batch_journal import BatchJournal
@@ -35,7 +36,8 @@ def journal(tmp_path):
 
 
 def test_status_creates_nothing_and_all_stages_must_succeed_in_order(journal):
-    assert not journal.inspect().complete and not journal.root.exists()
+    assert not journal.inspect().complete
+    assert not journal.root.exists()
     with journal.worker() as work:
         assert work.begin() == "import"
         with pytest.raises(SetupError, match="has not finished"):
@@ -63,7 +65,8 @@ def test_interrupted_and_failed_attempts_remain_visible_and_later_stages_do_not_
         assert work.begin() == "import"
         work.fail("import", "operation_failed", {"verified_before_failure": 1})
     state = journal.inspect()
-    assert not state.complete and not state.stages[1].attempts
+    assert not state.complete
+    assert not state.stages[1].attempts
     assert [a.category for a in state.stages[0].attempts] == ["interrupted", "operation_failed"]
     with journal.worker() as work:
         assert work.begin() == "import"
@@ -71,7 +74,8 @@ def test_interrupted_and_failed_attempts_remain_visible_and_later_stages_do_not_
         assert work.begin() == "process"
         work.fail("process", "timeout")
     attempts = journal.inspect().stages[0].attempts
-    assert len(attempts) == 3 and attempts[1].metrics == {"verified_before_failure": 1}
+    assert len(attempts) == 3
+    assert attempts[1].metrics == {"verified_before_failure": 1}
 
 
 def test_input_change_and_plan_change_refuse_without_advancing(journal):
@@ -92,9 +96,10 @@ def test_two_workers_cannot_run_same_job_and_status_does_not_need_worker_lock(jo
     with journal.worker() as work:
         assert work.begin() == "import"
         assert other.inspect().stages[0].attempts[-1].status == "running"
+        second_worker = other.worker()
         with pytest.raises(PrivateStateBusy):
-            with other.worker():
-                pytest.fail("second worker admitted")
+            with second_worker:
+                pass
 
 
 def test_invalid_counters_and_state_quota_preserve_prior_running_state(journal):
@@ -103,8 +108,9 @@ def test_invalid_counters_and_state_quota_preserve_prior_running_state(journal):
         before = journal.inspect()
         with pytest.raises(SetupError, match="numeric"):
             work.succeed("import", {"invalid": "synthetic-private-value"})
+        nan_counter = float("nan")
         with pytest.raises(SetupError, match="invalid batch transition"):
-            work.succeed("import", {"invalid": float("nan")})
+            work.succeed("import", {"invalid": nan_counter})
         assert journal.inspect() == before
         original = journal.policy
         size = (journal.folder / journal.policy.state_file).stat().st_size
@@ -139,7 +145,8 @@ def test_lost_stage_result_replays_real_graph_write_without_replacing_a_correcti
         assert work.begin() == "store"
         assert graph.put(owner, (proposed,)) == 0
         work.succeed("store", {"inserted": 0, "already_present": 1})
-    assert graph.note(owner, proposed.id) == before and journal.inspect().complete
+    assert graph.note(owner, proposed.id) == before
+    assert journal.inspect().complete
     assert journal.inspect().stages[0].attempts[0].category == "interrupted"
 
 
@@ -166,7 +173,7 @@ with BatchJournal(pathlib.Path(data["root"]),plan,policy).worker() as work:
     print("ready",flush=True)
     time.sleep(60)
 """
-    process = subprocess.Popen(  # noqa: S603 - fixture-only Python process, no model or service
+    process = process_start.start(
         [sys.executable, "-c", code, str(config)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -177,7 +184,8 @@ with BatchJournal(pathlib.Path(data["root"]),plan,policy).worker() as work:
         assert process.stdout.readline().strip() == "ready"
         process.kill()
         _, errors = process.communicate(timeout=5)
-        assert process.returncode != 0 and not errors
+        assert process.returncode != 0
+        assert not errors
     finally:
         if process.poll() is None:
             process.kill()
@@ -209,7 +217,8 @@ def test_input_bounds_and_symlink_refusal_do_not_mutate_prepared_source(journal,
     linked.symlink_to(journal.plan.input_path)
     with pytest.raises(SetupError, match="symlink"):
         input_digest(linked, journal.policy)
-    assert journal.plan.input_path.read_bytes() == before and not journal.root.exists()
+    assert journal.plan.input_path.read_bytes() == before
+    assert not journal.root.exists()
 
 
 def test_attempt_quota_refuses_retry_without_losing_failed_history(journal):

@@ -39,6 +39,7 @@ from typing import Annotated, Any, Self, cast
 
 from pydantic import Field, ValidationError, model_validator
 
+from anamnema import process_start
 from anamnema.judge_config import JudgeConfig
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
@@ -246,7 +247,7 @@ class Worker:
 
     def _start(self) -> subprocess.Popen[bytes]:
         try:
-            return subprocess.Popen(  # noqa: S603 - explicit validated argv, no shell
+            return process_start.start(
                 self._command,
                 cwd=self._cwd,
                 stdin=subprocess.PIPE,

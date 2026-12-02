@@ -109,8 +109,9 @@ def test_manifest_identity_or_owner_edits_are_refused(inputs, window):
 
 
 def test_open_tail_and_mixed_scope_refuse_before_writing(inputs, window):
+    open_tail_window = Window(window.records[-1], window.records[:-1])
     with pytest.raises(SetupError, match="one closed window"):
-        inputs.save(Window(window.records[-1], window.records[:-1]))
+        inputs.save(open_tail_window)
     other = Record(
         "foreign",
         "claude",
@@ -120,8 +121,9 @@ def test_open_tail_and_mixed_scope_refuse_before_writing(inputs, window):
         1,
         {"message": "Foreign."},
     )
+    foreign_instance_window = Window(window.boundary, (other,))
     with pytest.raises(SetupError, match="one instance"):
-        inputs.save(Window(window.boundary, (other,)))
+        inputs.save(foreign_instance_window)
     assert not inputs.root.exists()
 
 
@@ -164,7 +166,8 @@ def test_self_consistent_manifest_cannot_hide_trailing_compressed_data(inputs, w
 
 def test_nonfinite_record_refuses_with_no_raw_value_diagnostics_or_files(inputs, window):
     invalid = replace(window.records[0], source={"synthetic-private-field": float("nan")})
+    invalid_window = Window(window.boundary, (invalid,))
     with pytest.raises(SetupError, match="cannot be saved") as failure:
-        inputs.save(Window(window.boundary, (invalid,)))
+        inputs.save(invalid_window)
     assert "synthetic-private-field" not in str(failure.value)
     assert not inputs.root.exists()

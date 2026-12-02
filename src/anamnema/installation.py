@@ -405,7 +405,7 @@ class NativeInstaller:
             session="native-installation",
             input_path=self.profile_path,
             input_digest=self._inputs[str(self.profile_path)],
-            profile_digest=digest({name: value for name, value in self._inputs.items()}),
+            profile_digest=digest(dict(self._inputs.items())),
             stages=names,
         )
         journal = BatchJournal(self.profile.state_root / "jobs", plan, batch_policy())
@@ -493,9 +493,7 @@ class NativeInstaller:
         return {"ready": True}
 
     def _models(self, allow_downloads: bool) -> Metrics:
-        return {
-            key: value for key, value in self.runtime.apply(allow_downloads=allow_downloads).items()
-        }
+        return dict(self.runtime.apply(allow_downloads=allow_downloads).items())
 
     def _services(self) -> Metrics:
         self.application_units.apply(self._units())
@@ -543,7 +541,7 @@ class NativeInstaller:
                     > self.service.max_response_bytes
                 ):
                     raise SetupError("installed memory health response exceeded its bound")
-        except (ConnectionError, TimeoutError, http.client.RemoteDisconnected) as exc:
+        except (ConnectionError, TimeoutError) as exc:
             raise ServiceNotReady(
                 f"installed memory service transport not ready ({type(exc).__name__})"
             ) from exc

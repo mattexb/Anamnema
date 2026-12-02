@@ -1,0 +1,115 @@
+"""Nightly timer policy refusals, an interrupted removal, and a service manager that fails."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+from test_nightly_install import _bodies, _calls
+from test_nightly_install import installer as installer
+
+from anamnema.nightly_install import (
+    NightlyInstaller,
+    NightlyTimerPolicy,
+    nightly_timer_policy,
+)
+from anamnema.setup_config import SetupError
+
+
+def test_a_timer_calendar_over_two_lines_is_refused() -> None:
+    data = json.loads(nightly_timer_policy().model_dump_json())
+    calendar_json = json.dumps({**data, "on_calendar": "daily\nExecStart=/bin/true"})
+    with pytest.raises(ValidationError, match="timer calendar must be one line"):
+        NightlyTimerPolicy.model_validate_json(calendar_json)
+
+
+def test_a_policy_file_that_is_missing_or_invalid_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SetupError, match="invalid nightly timer policy"):
+        nightly_timer_policy(tmp_path / "absent.json")
+    invalid = tmp_path / "policy.json"
+    invalid.write_text("{}", encoding="utf-8")
+    with pytest.raises(SetupError, match="invalid nightly timer policy"):
+        nightly_timer_policy(invalid)
+    data = json.loads(nightly_timer_policy().model_dump_json())
+    invalid.write_text(json.dumps({**data, "command_seconds": 5.0}), encoding="utf-8")
+    assert nightly_timer_policy(invalid).command_seconds == 5.0
+
+
+def test_relative_installer_paths_are_refused(tmp_path: Path) -> None:
+    for units, state, manager in (
+        (Path("units"), tmp_path, tmp_path / "systemctl"),
+        (tmp_path, Path("state"), tmp_path / "systemctl"),
+        (tmp_path, tmp_path, Path("systemctl")),
+    ):
+        timer_policy = nightly_timer_policy()
+        with pytest.raises(SetupError, match="paths must be absolute"):
+            NightlyInstaller(units, state, manager, timer_policy)
+
+
+def test_an_unfinished_removal_blocks_a_new_apply(
+    installer: NightlyInstaller, tmp_path: Path
+) -> None:
+    bodies = _bodies(tmp_path)
+    installer.apply(bodies)
+    (tmp_path / "fail").write_text("", encoding="utf-8")
+    with pytest.raises(SetupError, match="refused"):
+        installer.remove()
+    assert json.loads(installer.receipt.read_text(encoding="utf-8"))["phase"] == "removing"
+    with pytest.raises(SetupError, match="finish nightly remove"):
+        installer.apply(bodies)
+
+
+def test_a_change_of_unit_names_needs_a_removal_first(
+    installer: NightlyInstaller, tmp_path: Path
+) -> None:
+    installer.apply(_bodies(tmp_path))
+    renamed = {"anamnema-other.service": "[Service]\n", "anamnema-other.timer": "[Timer]\n"}
+    with pytest.raises(SetupError, match="unit names changed"):
+        installer.apply(renamed)
+
+
+def test_removal_skips_the_manager_for_units_already_deleted_by_hand(
+    installer: NightlyInstaller, tmp_path: Path
+) -> None:
+    installer.apply(_bodies(tmp_path))
+    for unit in (tmp_path / "units").iterdir():
+        unit.unlink()
+    before = len(_calls(tmp_path))
+    assert installer.remove() == {"removed": 2}
+    assert _calls(tmp_path)[before:] == [["--user", "daemon-reload"]]
+
+
+def test_a_receipt_that_is_not_ours_is_refused(installer: NightlyInstaller, tmp_path: Path) -> None:
+    installer.apply(_bodies(tmp_path))
+    installer.receipt.write_text('{"version": 2}', encoding="utf-8")
+    receipt_bodies = _bodies(tmp_path)
+    with pytest.raises(SetupError, match="receipt is invalid"):
+        installer.plan(receipt_bodies)
+
+
+def test_a_service_manager_that_is_missing_or_hangs_is_a_retryable_error(tmp_path: Path) -> None:
+    policy = nightly_timer_policy().model_copy(update={"command_seconds": 0.3})
+    bodies = _bodies(tmp_path)
+    missing = NightlyInstaller(
+        tmp_path / "units-a", tmp_path / "state-a", tmp_path / "no-such-systemctl", policy
+    )
+    with pytest.raises(SetupError, match="failed or timed out"):
+        missing.apply(bodies)
+    hanging = tmp_path / "hanging-systemctl"
+    hanging.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n", encoding="utf-8")
+    hanging.chmod(0o700)
+    slow = NightlyInstaller(tmp_path / "units-b", tmp_path / "state-b", hanging, policy)
+    with pytest.raises(SetupError, match="failed or timed out"):
+        slow.apply(bodies)
+
+
+def test_the_timer_is_never_installed_as_root(
+    installer: NightlyInstaller, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("anamnema.nightly_install.os.getuid", lambda: 0)
+    root_bodies = _bodies(tmp_path)
+    with pytest.raises(SetupError, match="must not be installed as root"):
+        installer.apply(root_bodies)
+    assert not (tmp_path / "state").exists()
+    assert not (tmp_path / "calls").exists()

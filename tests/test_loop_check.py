@@ -26,9 +26,11 @@ def test_the_window_starts_at_the_last_compaction(tmp_path: Path) -> None:
     transcript.write_text("\n".join(json.dumps(line) for line in lines))
     end = datetime(2026, 11, 28, 11, tzinfo=UTC)
     span = window_span(transcript, "s1", end)
-    assert span.start == datetime(2026, 11, 28, 9, tzinfo=UTC) and span.session == "s1"
+    assert span.start == datetime(2026, 11, 28, 9, tzinfo=UTC)
+    assert span.session == "s1"
+    window_end = datetime(2026, 11, 28, 7, tzinfo=UTC)
     with pytest.raises(ValueError, match="no timed line"):
-        window_span(transcript, "s1", datetime(2026, 11, 28, 7, tzinfo=UTC))
+        window_span(transcript, "s1", window_end)
 
 
 def test_a_fixed_note_and_a_lesson_that_came_back_are_recorded(graph: Any, tmp_path: Path) -> None:
@@ -52,7 +54,8 @@ def test_a_fixed_note_and_a_lesson_that_came_back_are_recorded(graph: Any, tmp_p
     assert [n["note"] for n in found["noted"]["notes"]] == ["lesson"]
     assert {t["note"] for t in found["came_back"]["traces"]} == {"fixed", "lesson"}
     misleading = found["came_back"]["outdated_or_wrong_delivered"]
-    assert [m["note"] for m in misleading] == ["old"] and misleading[0]["wrong_open"]
+    assert [m["note"] for m in misleading] == ["old"]
+    assert misleading[0]["wrong_open"]
     assert found["line"].startswith("window: 2 notes checked (1 right, 1 wrong)")
     written = write(tmp_path / "reports", found)
     assert json.loads(written.read_text())["label"] == "window"

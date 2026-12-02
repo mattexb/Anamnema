@@ -15,6 +15,8 @@ def cut_mark(mark: str, ceiling: int) -> str:
         bounds = [len(mark.format(left=n).encode("utf-8")) for n in (0, sys.maxsize)]
         if max(bounds) >= ceiling:
             raise SetupError("entry_cut_mark does not fit under max_dialogue_bytes")
+    except SetupError:
+        raise
     except (KeyError, IndexError, ValueError, TypeError) as exc:
         raise SetupError("entry_cut_mark is not a usable format") from exc
     return mark

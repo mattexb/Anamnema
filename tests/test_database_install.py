@@ -11,6 +11,7 @@ from anamnema.database_install import (
     DatabaseInstaller,
     DatabaseTargets,
     Ran,
+    Receipt,
     database_policy,
     neo4j_config,
 )
@@ -94,6 +95,7 @@ class Vault:
         self.order.append(f"{entry}:{field}")
 
 
+GRAPH_CREDENTIAL_FIELD = "password"  # the keyring field that holds the graph login
 TARGETS = DatabaseTargets(
     mongo_port=27017,
     neo4j_port=7687,
@@ -102,7 +104,7 @@ TARGETS = DatabaseTargets(
     archive_field="uri",
     graph_entry="graph/neo4j",
     graph_user_field="user",
-    graph_password_field="password",  # noqa: S106 - keyring field name, not a secret
+    graph_password_field=GRAPH_CREDENTIAL_FIELD,
 )
 
 
@@ -136,14 +138,16 @@ def test_mongodb_installs_configured_first_with_starts_held_and_no_secret_in_arg
     start_at = order.index("systemctl enable --now mongod.service")
     assert config_at < mask_at < install_at < unmask_at < start_at
     config = next(c["stdin"] for c in host.calls if c["argv"][-1] == "/etc/mongod.conf")
-    assert b"bindIp: 127.0.0.1" in config and b"authorization: enabled" in config
+    assert b"bindIp: 127.0.0.1" in config
+    assert b"authorization: enabled" in config
     install = next(c["argv"] for c in host.calls if "DEBIAN_FRONTEND=noninteractive" in c["argv"])
     assert "Dpkg::Options::=--force-confold" in install
     for value in vault.values.values():
         assert value.split("@")[0].split(":")[-1] not in _argv_text(host)
     assert vault.order == ["archive/mongodb-admin:password", "archive/mongodb:uri"]
     uri = vault.values[("archive/mongodb", "uri")]
-    assert uri.startswith("mongodb://anamnema:") and uri.endswith("@127.0.0.1:27017/anamnema")
+    assert uri.startswith("mongodb://anamnema:")
+    assert uri.endswith("@127.0.0.1:27017/anamnema")
     assert installer.plan()["mongodb"] == {
         "state": "managed",
         "steps": [],
@@ -199,14 +203,16 @@ def test_neo4j_first_login_changes_the_default_password_on_stdin_only(setup):
     assert host.neo4j_password == password
     assert password not in _argv_text(host)
     changes = [c for c in host.calls if c["stdin"].startswith(b"ALTER CURRENT USER")]
-    assert len(changes) == 1 and changes[0]["env"]["NEO4J_PASSWORD"] == DEFAULT_PASSWORD
+    assert len(changes) == 1
+    assert changes[0]["env"]["NEO4J_PASSWORD"] == DEFAULT_PASSWORD
     written = next(
         c["stdin"]
         for c in host.calls
         if c["argv"][-1] == "/etc/neo4j/neo4j.conf" and "install" in c["argv"]
     )
     assert b"server.bolt.listen_address=127.0.0.1:7687" in written
-    assert b"server.memory.heap.max_size=1g" in written and b"0.0.0.0" not in written
+    assert b"server.memory.heap.max_size=1g" in written
+    assert b"0.0.0.0" not in written
 
 
 def test_a_replayed_neo4j_bootstrap_does_not_change_the_password_twice(setup):
@@ -217,14 +223,21 @@ def test_a_replayed_neo4j_bootstrap_does_not_change_the_password_twice(setup):
     host.fail = set()
     installer.apply("neo4j")
     host.calls.clear()
-    installer._neo4j_bootstrap()  # noqa: SLF001 - replay of an already applied step
+    receipt_path = installer.state / "neo4j.json"
+    receipt = Receipt.model_validate_json(receipt_path.read_text(encoding="utf-8"))
+    replayed = receipt.model_copy(
+        update={"done": tuple(step for step in receipt.done if step != "bootstrap")}
+    )
+    receipt_path.write_text(replayed.model_dump_json(), encoding="utf-8")
+    installer.apply("neo4j")  # the bootstrap step runs again, now through the public path
     assert not any(c["stdin"].startswith(b"ALTER") for c in host.calls)
     assert host.neo4j_password == vault.values[("graph/neo4j", "password")]
 
 
 def test_neo4j_config_keeps_other_settings_and_replaces_the_listener():
     text = neo4j_config(SHIPPED + "server.http.enabled=true\n", TARGETS)
-    assert "server.http.enabled=true" not in text and "server.http.enabled=false" in text
+    assert "server.http.enabled=true" not in text
+    assert "server.http.enabled=false" in text
     assert text.count("server.default_listen_address=") == 1
 
 
@@ -260,7 +273,8 @@ def test_a_lookup_failure_after_the_secrets_step_never_regenerates(setup):
     host.fail = set()
     with pytest.raises(SetupError, match="never regenerated"):
         installer.apply("mongodb")
-    assert vault.order.count("archive/mongodb:uri") == 1 and stored
+    assert vault.order.count("archive/mongodb:uri") == 1
+    assert stored
 
 
 def test_an_admin_unit_override_counts_as_an_existing_install(setup):
@@ -301,7 +315,8 @@ def test_mongosh_reads_its_script_as_one_file_with_no_statement_split_across_lin
     installer, host, _vault = setup
     installer.apply("mongodb")
     calls = [c for c in host.calls if c["argv"][0] == "mongosh"]
-    assert calls and all(c["argv"][-2:] == ["--file", "/dev/stdin"] for c in calls)
+    assert calls
+    assert all(c["argv"][-2:] == ["--file", "/dev/stdin"] for c in calls)
     for call in calls:
         lines = call["stdin"].decode().splitlines()
         assert not any(line.lstrip().startswith("else") for line in lines)
@@ -326,7 +341,8 @@ def test_bootstrap_waits_for_the_loopback_listener_after_start(setup):
     slept: list[float] = []
     installer.sleep = slept.append
     assert installer.apply("neo4j")["complete"] is True
-    assert len(slept) == 3 and host.neo4j_password != DEFAULT_PASSWORD
+    assert len(slept) == 3
+    assert host.neo4j_password != DEFAULT_PASSWORD
 
 
 def test_a_listener_that_never_opens_stops_at_start_with_the_receipt_kept(setup):

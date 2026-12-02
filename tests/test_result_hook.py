@@ -72,7 +72,9 @@ def test_a_failure_brings_its_notes_never_its_text(tmp_path: Path, bearer: None)
     context = out["hookSpecificOutput"]["additionalContext"]
     assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUseFailure"
     assert context.startswith("After this tool failed:")
-    assert "[n1]" in context and "[n2]" in context and "[n3]" not in context  # two at most
+    assert "[n1]" in context
+    assert "[n2]" in context
+    assert "[n3]" not in context  # two at most
     assert "timed out" not in context
     assert asked == [
         {"question": "ssh: connect timed out", "with_vector": True, "min_similarity": 0.85}
@@ -111,7 +113,9 @@ def test_the_session_state_is_shared_with_the_prompt_hook(tmp_path: Path, bearer
         _asked([]),
     )
     context = out["hookSpecificOutput"]["additionalContext"]
-    assert "[n1]" not in context and "[n2]" in context and "[n3]" in context
+    assert "[n1]" not in context
+    assert "[n2]" in context
+    assert "[n3]" in context
     assert load_session(path).pushed == ("n1", "n2", "n3")
     again = run_result(
         _event(tmp_path, "PostToolUseFailure", "permission denied"),
@@ -164,8 +168,10 @@ def test_both_result_events_are_bound(tmp_path: Path) -> None:
     bindings = result_bindings(tmp_path / "anamnema", tmp_path / "r.json", result_hook_policy())
     assert [b.event for b in bindings] == ["PostToolUse", "PostToolUseFailure"]
     assert all(b.command[1] == "result-hook" for b in bindings)
+    relative_executable = Path("anamnema")
+    hook_policy = result_hook_policy()
     with pytest.raises(recall_hook.SetupError, match="absolute"):
-        result_bindings(Path("anamnema"), tmp_path / "r.json", result_hook_policy())
+        result_bindings(relative_executable, tmp_path / "r.json", hook_policy)
 
 
 def test_after_an_outage_the_tool_hooks_rest(tmp_path: Path, bearer: None) -> None:
@@ -204,5 +210,7 @@ def test_two_hooks_writing_at_once_keep_both_deliveries(tmp_path: Path) -> None:
     record_session(path, ["n1"], 50, result_vector=(1.0,))
     record_session(path, ["n2", "n1"], 40, last_vector=(0.5,))
     saved = load_session(path)
-    assert saved.pushed == ("n1", "n2") and saved.injected == 90
-    assert saved.result_vector == (1.0,) and saved.last_vector == (0.5,)
+    assert saved.pushed == ("n1", "n2")
+    assert saved.injected == 90
+    assert saved.result_vector == (1.0,)
+    assert saved.last_vector == (0.5,)

@@ -1,6 +1,8 @@
 """The condition check before an action: policy floor, cache, warm worker, judged routes."""
 
+import io
 import json
+import signal
 import subprocess
 import sys
 import time
@@ -72,14 +74,16 @@ def test_the_packaged_policy_holds_the_isolation_floor():
 def test_arguments_that_weaken_the_floor_are_refused(change):
     raw = condition_policy().model_dump(mode="json")
     raw["worker_arguments"] = change(list(raw["worker_arguments"]))
+    dumps = json.dumps(raw)
     with pytest.raises(ValueError, match="condition judge arguments"):
-        ConditionPolicy.model_validate_json(json.dumps(raw))
+        ConditionPolicy.model_validate_json(dumps)
 
 
 def test_a_prompt_without_its_places_and_an_unreadable_policy_are_refused(tmp_path):
     raw = condition_policy().model_dump(mode="json") | {"prompt": "no places"}
+    policy_json = json.dumps(raw)
     with pytest.raises(ValueError, match="must name"):
-        ConditionPolicy.model_validate_json(json.dumps(raw))
+        ConditionPolicy.model_validate_json(policy_json)
     bad = tmp_path / "policy.json"
     bad.write_text("{}", encoding="utf-8")
     with pytest.raises(SetupError, match="invalid condition judge policy"):
@@ -200,39 +204,51 @@ def test_a_worker_that_cannot_start_and_one_that_will_not_end(tmp_path, monkeypa
     stubborn._reap(process)
     assert process.returncode is not None
 
-    class Unclosable:
-        killed = False
+    class Unclosable(io.BytesIO):
+        """A stdin that cannot be closed: the stop falls back to killing the worker."""
 
-        class stdin:  # noqa: N801 - stands in for a process's stdin attribute
-            @staticmethod
-            def close():
+        refuse = True
+
+        def close(self) -> None:
+            if self.refuse:
                 raise OSError("closed")
+            super().close()
 
-        def kill(self):
-            self.killed = True
-
-        def wait(self, timeout=None):
-            return 0
-
-    process = Unclosable()
-    stubborn._stop(process)  # type: ignore[arg-type]
-    assert process.killed
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import time\ntime.sleep(30)"], stdin=subprocess.PIPE
+    )
+    assert process.stdin is not None
+    process.stdin.close()
+    unclosable = process.stdin = Unclosable()
+    stubborn._stop(process)
+    assert process.wait(timeout=5) == -signal.SIGKILL
+    unclosable.refuse = False
+    unclosable.close()
 
 
 def test_a_deployment_builds_the_isolated_command_and_the_service_option(tmp_path):
     executable = tmp_path / "claude"
-    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    started = tmp_path / "argv.json"
+    executable.write_text(
+        f"#!{sys.executable}\nimport json, sys\n"
+        f"open({str(started)!r}, 'w').write(json.dumps(sys.argv))\n{STAND_IN}",
+        encoding="utf-8",
+    )
     executable.chmod(0o700)
     deployment = JudgeConfig(executable=executable, cwd=tmp_path, model="small-model")
     check = condition_check(deployment)
-    command = check._ask.__self__._command  # type: ignore[attr-defined]
+    assert not started.exists()  # the worker starts at the first need
+    check.holding("act", None, [{"id": "stash", "routes": [STASH]}])
+    command = json.loads(started.read_text(encoding="utf-8"))
     assert command[:3] == [str(executable), "--model", "small-model"]
-    assert "--json-schema" in command and "--system-prompt" in command
+    assert "--json-schema" in command
+    assert "--system-prompt" in command
     assert _condition_check(Namespace(condition_judge_config=None)) is None
     path = tmp_path / "judge.json"
     path.write_text(deployment.model_dump_json(), encoding="utf-8")
     assert isinstance(_condition_check(Namespace(condition_judge_config=path)), ConditionCheck)
     path.write_text("{}", encoding="utf-8")
+    namespace = Namespace(condition_judge_config=path)
     with pytest.raises(SetupError, match="deployment is invalid"):
-        _condition_check(Namespace(condition_judge_config=path))
+        _condition_check(namespace)
     assert condition_judge.SCHEMA.startswith('{"type":"object"')

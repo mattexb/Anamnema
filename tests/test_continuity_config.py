@@ -28,8 +28,9 @@ def test_deployment_refuses_implicit_paths_or_unsafe_identity(tmp_path, change):
         "state_root": str(tmp_path / "private"),
         "identity_files": [str(tmp_path / "identity")],
     }
+    dumps = json.dumps({**good, **change})
     with pytest.raises(ValidationError):
-        ContinuityConfig.model_validate_json(json.dumps({**good, **change}))
+        ContinuityConfig.model_validate_json(dumps)
 
 
 @pytest.mark.parametrize(

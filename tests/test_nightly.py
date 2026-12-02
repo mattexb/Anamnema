@@ -1,5 +1,6 @@
 """Actual Neo4j selection: the chain runs each due stage's command and records every outcome."""
 
+import argparse
 import json
 import sys
 import uuid
@@ -83,7 +84,8 @@ def test_due_stages_run_in_order_with_their_selected_inputs(
     cards = recorder.commands[1]
     assert cards[cards.index("--entity") + 1] == "Andie"
     lessons = recorder.commands[-1]
-    assert lessons.count("--note") == 1 and lessons[lessons.index("--note") + 1] == "note-one"
+    assert lessons.count("--note") == 1
+    assert lessons[lessons.index("--note") + 1] == "note-one"
     assert all(command[2:4] == ["--instance", owner] for command in recorder.commands)
     assert record["failed"] == []
     assert lesson_notes(graph, owner, ("failure",), 10) == ["note-one"]
@@ -135,12 +137,16 @@ def test_one_chain_at_a_time(graph: Any, owner: str, tmp_path: Path) -> None:
 
 def test_the_real_runner_bounds_time_and_output(tmp_path: Path) -> None:
     ok = run_command([sys.executable, "-c", "print('{\"done\": 1}')"], 10.0, 1000)
-    assert ok["exit"] == 0 and ok["summary"] == {"done": 1}
+    assert ok["exit"] == 0
+    assert ok["summary"] == {"done": 1}
     slow = run_command([sys.executable, "-c", "import time; time.sleep(30)"], 0.3, 1000)
-    assert slow["exit"] is None and "timed out" in slow["error"] and slow["seconds"] < 5
+    assert slow["exit"] is None
+    assert "timed out" in slow["error"]
+    assert slow["seconds"] < 5
     # The bound holds while reading: an endless writer is cut off, never buffered whole.
     loud = run_command([sys.executable, "-c", "while True: print('x' * 4096)"], 10.0, 100)
-    assert loud["exit"] is None and "output exceeds configured bound" in loud["error"]
+    assert loud["exit"] is None
+    assert "output exceeds configured bound" in loud["error"]
     noisy = run_command(
         [sys.executable, "-c", "import sys; sys.stderr.write('e' * 5000)"], 10.0, 100
     )
@@ -187,58 +193,101 @@ def test_a_changed_held_briefing_is_rebuilt_and_recorded_as_its_replacement(
     assert replacements.current("old-bundle") == "new-bundle"
 
 
+def _cli_parser(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
+    """The command surface main() builds, taken from its own parse call."""
+    built: list[argparse.ArgumentParser] = []
+
+    class Taken(Exception):
+        pass
+
+    def take(self: argparse.ArgumentParser, *_args: Any, **_more: Any) -> argparse.Namespace:
+        built.append(self)
+        raise Taken
+
+    with monkeypatch.context() as patch:
+        patch.setattr(argparse.ArgumentParser, "parse_args", take)
+        with pytest.raises(Taken):
+            cli.main([])
+    return built[0]
+
+
 def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
-    graph: Any, owner: str, tmp_path: Path
+    graph: Any, owner: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from anamnema.nightly import NightlyBriefings
+
+    stacks = tmp_path / "stacks"
+    folder = stacks / "session-digest"
+    folder.mkdir(parents=True, mode=0o700)
+    stacks.chmod(0o700)
+    held = {"k1": {"briefing": "old-bundle", "page": 1, "content_bytes": 10, "dropped": False}}
+    state = folder / "stack.json"
+    state.write_text(
+        json.dumps({"instance": owner, "session": "s1", "held": held}), encoding="utf-8"
+    )
+    state.chmod(0o600)
+    briefings = NightlyBriefings(
+        briefing_root=tmp_path / "bundles",
+        stack_root=stacks,
+        judge_config=tmp_path / "judge.json",
+        max_rebuilds=5,
+    )
     extraction, search = tmp_path / "execution.json", tmp_path / "search.json"
-    config = _config(tmp_path, owner, extraction_config=extraction, search_config=search)
+    config = _config(
+        tmp_path,
+        owner,
+        extraction_config=extraction,
+        search_config=search,
+        briefings=briefings,
+    )
     recorder = Recorder()
-    chain = Nightly(config, graph, recorder)
-    parser = cli._parser()  # pyright: ignore[reportPrivateUsage]
-    accepted = {
-        verb: set(sub._option_string_actions)  # pyright: ignore[reportPrivateUsage]
-        for action in parser._subparsers._group_actions  # pyright: ignore
-        for verb, sub in getattr(action, "choices", {}).items()
-    }
-    for verb in (
+    Nightly(config, graph, recorder).run()
+    parser = _cli_parser(monkeypatch)
+    verbs = {command[1] for command in recorder.commands}
+    assert verbs == {
         "link-entities",
         "build-cards",
         "name-notes",
         "link-concepts",
         "build-lessons",
         "brief",
-    ):
-        argv = chain._base(verb)  # pyright: ignore[reportPrivateUsage]
-        assert ("--extraction-config" in argv) == (verb != "brief"), verb
-        assert ("--search-config" in argv) == (verb != "link-entities"), verb
-        # Every option the chain passes is one the real subcommand parser declares.
-        assert {a for a in argv[2:] if a.startswith("--")} <= accepted[verb], verb
-    chain.run()
+    }
     for command in recorder.commands:
-        parsed = parser.parse_args(command[1:])  # a full stage command parses strictly
-        assert parsed.extraction_config == extraction, command[1]
+        verb = command[1]
+        assert ("--extraction-config" in command) == (verb != "brief"), verb
+        assert ("--search-config" in command) == (verb != "link-entities"), verb
+        # Every option the chain passes is one the real subcommand parser declares.
+        parsed = parser.parse_args(command[1:])
+        if verb != "brief":
+            assert parsed.extraction_config == extraction, verb
 
 
 def test_without_the_profiles_no_option_is_added(graph: Any, owner: str, tmp_path: Path) -> None:
-    chain = Nightly(_config(tmp_path, owner), graph, Recorder())
-    argv = chain._base("build-cards")  # pyright: ignore[reportPrivateUsage]
-    assert "--extraction-config" not in argv and "--search-config" not in argv
+    recorder = Recorder()
+    Nightly(_config(tmp_path, owner), graph, recorder).run()
+    assert "build-cards" in {command[1] for command in recorder.commands}
+    for command in recorder.commands:
+        assert "--extraction-config" not in command
+        assert "--search-config" not in command
 
 
 def test_relative_profile_paths_are_refused(owner: str, tmp_path: Path) -> None:
+    relative_profile = Path("execution.json")
     with pytest.raises(ValueError, match="absolute"):
-        _config(tmp_path, owner, extraction_config=Path("execution.json"))
+        _config(tmp_path, owner, extraction_config=relative_profile)
 
 
 def test_the_real_runner_hands_stderr_only_for_a_failed_stage() -> None:
     failed = run_command(
         [sys.executable, "-c", "import sys; sys.stderr.write('why'); sys.exit(2)"], 10.0, 1000
     )
-    assert failed["exit"] == 2 and failed[STDERR_KEY] == b"why"
+    assert failed["exit"] == 2
+    assert failed[STDERR_KEY] == b"why"
     quiet = run_command(
         [sys.executable, "-c", "import sys; sys.stderr.write('note'); print('{}')"], 10.0, 1000
     )
-    assert quiet["exit"] == 0 and STDERR_KEY not in quiet
+    assert quiet["exit"] == 0
+    assert STDERR_KEY not in quiet
 
 
 def test_a_structured_error_is_kept_cut_to_the_tail() -> None:
@@ -267,7 +316,8 @@ def test_a_failed_stage_reason_stays_in_the_private_run_file(
     record = Nightly(config, graph, Failing()).run()
     lessons = record["stages"][-1]
     assert record["failed"] == ["lessons"]
-    assert lessons["diagnostic_kept"] is True and "diagnostic" not in lessons
+    assert lessons["diagnostic_kept"] is True
+    assert "diagnostic" not in lessons
     assert "unknown lesson label" not in json.dumps(record)
     (run,) = (config.state_directory / "runs").glob("*.json")
     assert run.stat().st_mode & 0o777 == 0o600
@@ -289,13 +339,16 @@ def test_an_advice_note_past_the_placement_deadline_fails_the_run(
 ) -> None:
     """the source project capture.deadline_hours: an unplaced advice note is a fault, never silent."""
     default = Nightly(_config(tmp_path, owner), graph, Recorder()).run()
-    assert default["placement"]["deadline_hours"] == 24.0 and default["failed"] == []
+    assert default["placement"]["deadline_hours"] == 24.0
+    assert default["failed"] == []
     off = _config(tmp_path, owner, placement_deadline_hours=None)
     unchecked = Nightly(off, graph, Recorder()).run()
-    assert unchecked["placement"] == {"checked": False} and unchecked["failed"] == []
+    assert unchecked["placement"] == {"checked": False}
+    assert unchecked["failed"] == []
     config = _config(tmp_path, owner, placement_deadline_hours=0.0001)
     record = Nightly(config, graph, Recorder()).run()
-    assert record["placement"]["notes"] == ["note-one"] and record["failed"] == ["placement"]
+    assert record["placement"]["notes"] == ["note-one"]
+    assert record["failed"] == ["placement"]
     patient = _config(tmp_path, owner, placement_deadline_hours=24.0)
     assert Nightly(patient, graph, Recorder()).run()["placement"]["overdue"] == 0
 
@@ -316,6 +369,8 @@ def test_a_placement_check_that_cannot_run_keeps_the_record_and_fails_the_run(
         "checked": False,
         "error": "graph read failed (ServiceUnavailable)",
     }
-    assert record["failed"] == ["placement"] and len(record["stages"]) == 6
+    assert record["failed"] == ["placement"]
+    assert len(record["stages"]) == 6
     kept = sorted((config.state_directory / "runs").glob("*.json"))
-    assert kept and "ServiceUnavailable" in kept[-1].read_text(encoding="utf-8")
+    assert kept
+    assert "ServiceUnavailable" in kept[-1].read_text(encoding="utf-8")

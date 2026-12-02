@@ -79,13 +79,10 @@ def test_preflight_uses_generation_template_options_and_exact_request(
 
 @pytest.mark.parametrize("token", ["unsafe\r\nInjected: value", "unsafe\tvalue", "nonascii-\u0100"])
 def test_invalid_model_tokens_fail_before_transport_without_echo(model_service, token):
+    local_endpoint = Endpoint(host="127.0.0.1", port=model_service.port)
+    extraction_settings = extraction_config()
     with pytest.raises(SetupError, match="invalid bearer-header") as caught:
-        LlamaProvider(
-            Endpoint(host="127.0.0.1", port=model_service.port),
-            extraction_config(),
-            model_service.model_file,
-            token,
-        )
+        LlamaProvider(local_endpoint, extraction_settings, model_service.model_file, token)
     assert token not in str(caught.value)
     assert model_service.requests == []
 
@@ -188,8 +185,9 @@ def test_model_hash_bounds_and_symlink_are_refused(tmp_path):
     path.write_bytes(b"fixture model")
     config = extraction_config()
     assert len(hash_model(path, config)) == 64
+    tiny_model_config = config.model_copy(update={"max_model_bytes": 1})
     with pytest.raises(SetupError, match="size bounds"):
-        hash_model(path, config.model_copy(update={"max_model_bytes": 1}))
+        hash_model(path, tiny_model_config)
     link = tmp_path / "link"
     link.symlink_to(path)
     with pytest.raises(SetupError, match="nonsymlink"):

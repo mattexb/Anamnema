@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import os
-import subprocess
 import sys
 
 import pytest
@@ -13,6 +12,7 @@ from test_continuity import continuity as continuity
 from test_continuity import settled, snapshot_text
 from test_ingestion import make_archive
 
+from anamnema import process_start
 from anamnema.cli import main
 from anamnema.continuity import Continuity
 from anamnema.continuity_state import StateFiles
@@ -52,16 +52,20 @@ def test_exact_archive_readback_frees_quota_and_is_idempotent(continuity, snapsh
     target = queued(core)
     data = target.read_bytes()
     sync = sync_for(core)
-    assert sync.preview()["spooled"] == 1 and target.read_bytes() == data
+    assert sync.preview()["spooled"] == 1
+    assert target.read_bytes() == data
     report = sync.apply(snapshots)
     assert report["verified"] == report["inserted"] == report["removed"] == 1
     assert not target.exists()
     collection = snapshots.archive.database[snapshots.policy.collection]
     document = collection.find_one({})
-    assert document["text"].encode("utf-8") == data and document["instance"] == core.config.instance
-    assert document["session"] == "session-one" and document["pair_status"] == "pending"
+    assert document["text"].encode("utf-8") == data
+    assert document["instance"] == core.config.instance
+    assert document["session"] == "session-one"
+    assert document["pair_status"] == "pending"
     assert document["written_at"].startswith("2023-11-14T22:13:20")
-    assert sync.apply(snapshots)["removed"] == 0 and collection.count_documents({}) == 1
+    assert sync.apply(snapshots)["removed"] == 0
+    assert collection.count_documents({}) == 1
     assert core.stage("session-one", snapshot_text(core, body="Second state"))
 
 
@@ -93,9 +97,11 @@ def test_corrupt_archive_with_cached_hash_never_deletes_or_overwrites_spool(
     snapshots.keep(document)
     collection = snapshots.archive.database[snapshots.policy.collection]
     collection.update_one({"_id": document["_id"]}, {"$set": {field: value}})
+    target_5 = sync_for(continuity)
     with pytest.raises(SetupError, match="differs"):
-        sync_for(continuity).apply(snapshots)
-    assert target.read_bytes() == data and collection.find_one({})[field] == value
+        target_5.apply(snapshots)
+    assert target.read_bytes() == data
+    assert collection.find_one({})[field] == value
 
 
 def test_interruption_after_verification_retains_copy_and_retry_deduplicates(
@@ -108,15 +114,15 @@ def test_interruption_after_verification_retains_copy_and_retry_deduplicates(
         raise RuntimeError("fixture stopped after verified archive read")
 
     monkeypatch.setattr(StateFiles, "remove_spooled", stopped)
+    target_4 = sync_for(continuity)
     with pytest.raises(RuntimeError, match="after verified"):
-        sync_for(continuity).apply(snapshots)
-    assert (
-        target.is_file()
-        and snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1
-    )
+        target_4.apply(snapshots)
+    assert target.is_file()
+    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1
     monkeypatch.setattr(StateFiles, "remove_spooled", original)
     report = sync_for(continuity).apply(snapshots)
-    assert report["inserted"] == 0 and report["verified"] == report["removed"] == 1
+    assert report["inserted"] == 0
+    assert report["verified"] == report["removed"] == 1
     assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1
 
 
@@ -132,8 +138,9 @@ def test_concurrently_changed_spool_is_retained_after_archive_verify(
         target.write_bytes(b"changed after verification")
 
     monkeypatch.setattr(snapshots, "verify", changed)
+    target_3 = sync_for(continuity)
     with pytest.raises(SetupError, match="changed"):
-        sync_for(continuity).apply(snapshots)
+        target_3.apply(snapshots)
     assert target.read_bytes() == b"changed after verification"
     assert (
         snapshots.archive.database[snapshots.policy.collection].find_one({})["text"].encode()
@@ -169,9 +176,11 @@ def test_driver_outage_redacts_details_and_preserves_spool(continuity, snapshots
             return FailedCollection(name)
 
     snapshots.archive.database = FailedDatabase()
+    target_2 = sync_for(continuity)
     with pytest.raises(SetupError) as error:
-        sync_for(continuity).apply(snapshots)
-    assert "OperationFailure" in str(error.value) and "synthetic-secret" not in str(error.value)
+        target_2.apply(snapshots)
+    assert "OperationFailure" in str(error.value)
+    assert "synthetic-secret" not in str(error.value)
     assert target.read_bytes() == data
 
 
@@ -193,10 +202,8 @@ def test_foreign_header_and_corrupt_local_body_are_not_uploaded(continuity, snap
     target.write_bytes(b"corrupt local body")
     report = sync_for(continuity).apply(snapshots)
     assert report["refused"] == [{"file": target.name, "reason": "invalid_spool"}]
-    assert (
-        target.exists()
-        and snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
-    )
+    assert target.exists()
+    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
 
 
 def test_hash_valid_foreign_header_is_not_uploaded_under_the_selected_owner(continuity, snapshots):
@@ -208,10 +215,8 @@ def test_hash_valid_foreign_header_is_not_uploaded_under_the_selected_owner(cont
     foreign.chmod(0o600)
     report = sync_for(continuity).apply(snapshots)
     assert report["refused"] == [{"file": foreign.name, "reason": "invalid_spool"}]
-    assert (
-        foreign.is_file()
-        and snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
-    )
+    assert foreign.is_file()
+    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
 
 
 def test_poison_first_file_does_not_starve_a_one_item_upload_batch(continuity, snapshots):
@@ -226,9 +231,11 @@ def test_poison_first_file_does_not_starve_a_one_item_upload_batch(continuity, s
     report = sync.apply(archive)
     assert report["removed"] == report["verified"] == 1
     assert report["refused"] == [{"file": poison.name, "reason": "invalid_spool"}]
-    assert poison.read_bytes() == b"corrupt" and not target.exists()
+    assert poison.read_bytes() == b"corrupt"
+    assert not target.exists()
     retry = sync.apply(archive)
-    assert retry["removed"] == 0 and retry["refused"] == report["refused"]
+    assert retry["removed"] == 0
+    assert retry["refused"] == report["refused"]
 
 
 def test_hash_valid_invalid_utf8_is_refused_without_upload(continuity, snapshots):
@@ -240,7 +247,8 @@ def test_hash_valid_invalid_utf8_is_refused_without_upload(continuity, snapshots
     poison.chmod(0o600)
     report = sync_for(continuity).apply(snapshots)
     assert report["refused"] == [{"file": poison.name, "reason": "invalid_spool"}]
-    assert poison.read_bytes() == data and report["inserted"] == 0
+    assert poison.read_bytes() == data
+    assert report["inserted"] == 0
 
 
 def test_read_only_preview_does_not_clean_orphans_or_migrate_journals(continuity):
@@ -251,7 +259,9 @@ def test_read_only_preview_does_not_clean_orphans_or_migrate_journals(continuity
         journal = files.folder / continuity.policy.state_file
         before = journal.read_bytes()
     assert sync_for(continuity).preview()["spooled"] == 1
-    assert (files.folder / orphan).exists() and journal.read_bytes() == before and target.is_file()
+    assert (files.folder / orphan).exists()
+    assert journal.read_bytes() == before
+    assert target.is_file()
 
 
 def test_document_bound_fails_before_mongo_write_and_leaves_spool(continuity, snapshots):
@@ -259,12 +269,11 @@ def test_document_bound_fails_before_mongo_write_and_leaves_spool(continuity, sn
     snapshots.archive.settings = snapshots.archive.settings.model_copy(
         update={"max_document_bytes": 1}
     )
+    target_1 = sync_for(continuity)
     with pytest.raises(SetupError, match="document bound"):
-        sync_for(continuity).apply(snapshots)
-    assert (
-        target.exists()
-        and snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
-    )
+        target_1.apply(snapshots)
+    assert target.exists()
+    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 0
 
 
 def test_dry_run_unknown_session_has_no_files_secrets_or_network(tmp_path, capsys, monkeypatch):
@@ -297,7 +306,8 @@ def test_dry_run_unknown_session_has_no_files_secrets_or_network(tmp_path, capsy
         == 0
     )
     result = json.loads(capsys.readouterr().out)
-    assert result["mode"] == "dry-run" and result["spooled"] == 0
+    assert result["mode"] == "dry-run"
+    assert result["spooled"] == 0
     assert set(tmp_path.rglob("*")) == before
 
 
@@ -348,7 +358,7 @@ def test_actual_cli_apply_uses_only_fixture_keyring_and_local_mongo(
         str(setup_file),
         "--apply",
     ]
-    result = subprocess.run(  # noqa: S603 - own Python entry point and synthetic fixture config
+    result = process_start.run(
         command,
         cwd=tmp_path,
         check=False,
@@ -358,5 +368,6 @@ def test_actual_cli_apply_uses_only_fixture_keyring_and_local_mongo(
         timeout=15,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["removed"] == 1 and not target.exists()
+    assert json.loads(result.stdout)["removed"] == 1
+    assert not target.exists()
     assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1

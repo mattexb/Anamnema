@@ -55,7 +55,8 @@ def test_repeat_own_source_no_root_mutation_and_exactly_once(graph, repeats, ver
     repeated = note(owner, "alias", window="new-window", source_ids=("repeated-source",))
     answer(service, verdict)
     result = merger.plan([repeated])
-    assert result.kept == [] and result.judged == 1
+    assert result.kept == []
+    assert result.judged == 1
     assert merger.graph.append(owner, result.occurrences) == 1
     assert merger.graph.append(owner, result.occurrences) == 0
     after = graph.note(owner, "root")
@@ -66,7 +67,8 @@ def test_repeat_own_source_no_root_mutation_and_exactly_once(graph, repeats, ver
     } == {key: value for key, value in before.items() if key not in ("said_again", "retold_count")}
     occurrence = merger.graph.occurrences(owner, "root")[0]
     assert occurrence["source_ids"] == ["repeated-source"]
-    assert occurrence["window"] == "new-window" and occurrence["verdict"] == verdict
+    assert occurrence["window"] == "new-window"
+    assert occurrence["verdict"] == verdict
     assert graph.known(owner, "alias")
     calls = len(service.calls)
     assert merger.plan([repeated]).replayed == 1
@@ -80,7 +82,8 @@ def test_changed_and_different_remain_new_notes(graph, repeats, verdict):
     graph.put(owner, (note(owner, "root"),))
     answer(service, verdict)
     result = merger.plan([note(owner, "new")])
-    assert len(result.kept) == 1 and result.occurrences == []
+    assert len(result.kept) == 1
+    assert result.occurrences == []
     assert result.kept[0].changes_note == ("root" if verdict == "changed" else None)
     assert result.changed == int(verdict == "changed")
 
@@ -100,7 +103,8 @@ def test_invalid_or_missing_judgment_is_visible_deferred_note(graph, repeats, ra
     graph.put(owner, (note(owner, "root"),))
     service.chat_replies.append(completion(raw))
     result = merger.plan([note(owner, "new")])
-    assert result.deferred == 1 and result.occurrences == []
+    assert result.deferred == 1
+    assert result.occurrences == []
     assert result.kept[0].merge_deferred
     audit = graph.read(
         f"MATCH (d:{graph.settings.decision_label} {{instance:$owner}}) "
@@ -116,7 +120,8 @@ def test_inactive_or_wrong_target_is_not_judged(graph, repeats, outcome):
     graph.put(owner, (note(owner, "root"),))
     correct(graph, owner, check(note="root", outcome=outcome))
     result = merger.plan([note(owner, "new")])
-    assert result.judged == 0 and len(result.kept) == 1
+    assert result.judged == 0
+    assert len(result.kept) == 1
     assert service.calls == []
 
 
@@ -183,5 +188,6 @@ def test_occurrence_conflict_and_different_run_are_refused(graph, repeats):
     merger.graph.refuse_other_run(owner, "window-one", "run-one")
     with pytest.raises(MemoryConflict):
         merger.graph.refuse_other_run(owner, "window-one", "another-run")
+    run_policy = merge_policy()
     with pytest.raises(SetupError):
-        RepeatMerger(graph, merge_policy(), merger.judge)
+        RepeatMerger(graph, run_policy, merger.judge)

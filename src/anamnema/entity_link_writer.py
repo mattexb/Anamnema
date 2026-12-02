@@ -125,7 +125,7 @@ class EntityLinkWriter:
                 {
                     "roster": roster_rows,
                     "notes": evidence,
-                    "proposal_types": [kind for kind in self.policy.proposal_types],
+                    "proposal_types": list(self.policy.proposal_types),
                 }
             ).decode("utf-8")
         )

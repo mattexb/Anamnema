@@ -59,12 +59,14 @@ def test_insert_replay_conflict_and_scope(graph, instance):
         graph.note("other-instance", proposed.id)
     with pytest.raises(MemoryDenied):
         graph.put("other-instance", (proposed,))
+    conflicting_note = note(instance, "new-before-conflict")
+    model_copy = proposed.model_copy(update={"text": "Different."})
     with pytest.raises(MemoryConflict):
         graph.put(
             instance,
             (
-                note(instance, "new-before-conflict"),
-                proposed.model_copy(update={"text": "Different."}),
+                conflicting_note,
+                model_copy,
             ),
         )
     with pytest.raises(MemoryDenied):
@@ -100,8 +102,9 @@ def test_correction_evidence_once_and_clear(graph, instance):
     assert current["trust_negative"] == 5.0
     assert current["not_useful"] == 1
     assert current["wrong_open"] is True
+    different_reason_check = wrong.model_copy(update={"reason": "different"})
     with pytest.raises(MemoryConflict):
-        correct(graph, instance, wrong.model_copy(update={"reason": "different"}))
+        correct(graph, instance, different_reason_check)
     assert len(history(graph, instance, "note-one")) == 1
     assert correct(graph, instance, check("clear", outcome=Outcome.CLEARED))
     assert graph.note(instance, "note-one")["wrong_open"] is False
@@ -180,8 +183,9 @@ def test_query_preparation():
 def test_schema_names_are_not_cypher_input():
     values = load_memory().model_dump(mode="json")
     values["note_label"] = "Unsafe) DETACH DELETE n //"
+    memory_type = type(load_memory())
     with pytest.raises(ValidationError):
-        type(load_memory()).model_validate(values)
+        memory_type.model_validate(values)
 
 
 def test_concurrent_duplicate_checks_count_once(graph, instance):

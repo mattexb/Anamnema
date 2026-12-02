@@ -63,7 +63,8 @@ def test_the_lesson_writer_proposes_nothing_and_a_made_up_name_is_left_off(write
     body["proposed"] = {NAME: PROPOSAL}
     model.chat_replies.append(completion(json.dumps(body)))
     judged = generator.judged("owner", notes(), [], [])
-    assert judged.proposals == [] and judged.rejected[0]["id"] == NAME
+    assert judged.proposals == []
+    assert judged.rejected[0]["id"] == NAME
     assert "does not propose" in judged.rejected[0]["problems"][0]
     assert judged.lessons[0].content.concepts == ()
     sent = model.calls[-1]["messages"][0]["content"]
@@ -78,7 +79,8 @@ def test_the_guard_keeps_a_good_proposal_and_refuses_a_short_alias() -> None:
     assert [p.concept.id for p in good] == [NAME]
     short = ProposedConcept.model_validate_json(json.dumps({**PROPOSAL, "aliases": ["mig"]}))
     kept, refused = checked_proposals({NAME: short}, load_vocabulary(), {}, 5)
-    assert kept == [] and any("shorter than" in p for p in refused[0]["problems"])
+    assert kept == []
+    assert any("shorter than" in p for p in refused[0]["problems"])
 
 
 def test_a_live_proposal_is_offered_and_may_be_named(writer: Any) -> None:
@@ -97,13 +99,17 @@ def test_a_proposal_brings_nothing_but_records_its_firing_until_confirmed(lesson
     save(owner, graph, "lesson-migrate", (NAME,))
     finder = ActionLessons(graph.store, Encoder(), lesson_policy())
     found = finder.fitting(owner, "Bash\ncommand: alembic upgrade head", None, "Bash", MIGRATE)
-    assert found["lessons"] == [] and found["fired"] == [NAME] and found["advised"] == []
+    assert found["lessons"] == []
+    assert found["fired"] == [NAME]
+    assert found["advised"] == []
     fired = store.proposed(owner)[0]
-    assert fired["fired"] == 1 and fired["fired_action"] == "Bash: alembic upgrade head"
+    assert fired["fired"] == 1
+    assert fired["fired_action"] == "Bash: alembic upgrade head"
     store.review(owner, NAME, "confirm", {}, "it fired on a real migration", {NAME})
     found = finder.fitting(owner, "Bash\ncommand: alembic upgrade head", None, "Bash", MIGRATE)
     assert [(i["id"], i["via"]) for i in found["lessons"]] == [("lesson-migrate", [NAME])]
-    assert found["fired"] == [] and found["advised"] == [NAME]
+    assert found["fired"] == []
+    assert found["advised"] == [NAME]
 
 
 def test_a_spent_concept_a_met_target_and_the_review_itself_bring_nothing(lessons: Any) -> None:
@@ -116,7 +122,8 @@ def test_a_spent_concept_a_met_target_and_the_review_itself_bring_nothing(lesson
     action = "Bash\ncommand: alembic upgrade head"
     spent = finder.fitting(owner, action, None, "Bash", MIGRATE, (True, frozenset({NAME})))
     met = finder.fitting(owner, action, None, "Bash", MIGRATE, (False, frozenset()))
-    assert spent["lessons"] == [] and met["lessons"] == []
+    assert spent["lessons"] == []
+    assert met["lessons"] == []
     review = {"command": "anamnema concept --instance x --fix y --aliases alembic upgrade"}
     assert finder.fitting(owner, "Bash\nreview", None, "Bash", review)["lessons"] == []
 
@@ -143,8 +150,9 @@ def test_confirm_needs_a_firing_and_merge_and_drop_move_the_lessons(lessons: Any
         owner=owner,
     )
     assert [r["concepts"] for r in rows] == [["test-database"]]
+    empty_selection = set()
     with pytest.raises(SetupError, match="no proposed concept"):
-        store.review(owner, NAME, "drop", {}, "gone", set())
+        store.review(owner, NAME, "drop", {}, "gone", empty_selection)
 
 
 def test_drop_takes_the_proposal_off_its_lessons(lessons: Any) -> None:
@@ -152,9 +160,11 @@ def test_drop_takes_the_proposal_off_its_lessons(lessons: Any) -> None:
     store = _propose(graph, owner)
     save(owner, graph, "lesson-migrate", (NAME,))
     store.review(owner, NAME, "drop", {}, "too broad", set())
-    assert store.lessons(owner, NAME) == [] and store.proposed(owner) == []
+    assert store.lessons(owner, NAME) == []
+    assert store.proposed(owner) == []
     status = store.reviews(owner)[0]
-    assert status["status"] == "dropped" and json.loads(status["reviews"][0])["decision"] == "drop"
+    assert status["status"] == "dropped"
+    assert json.loads(status["reviews"][0])["decision"] == "drop"
 
 
 def test_the_review_command_reports_and_decides(lessons: Any) -> None:
@@ -169,13 +179,16 @@ def test_the_review_command_reports_and_decides(lessons: Any) -> None:
         return argparse.Namespace(instance=owner, **{"status": False, **fields, **given})
 
     shown = run_concept(args(show=NAME), graph.store)
-    assert shown["name"] == NAME and shown["lessons"] == []
+    assert shown["name"] == NAME
+    assert shown["lessons"] == []
+    reasonless_args = args(drop=NAME)
     with pytest.raises(SetupError, match="--reason"):
-        run_concept(args(drop=NAME), graph.store)
+        run_concept(reasonless_args, graph.store)
     fixed = run_concept(args(fix=NAME, alias=["--re-add"], reason="a dash alias"), graph.store)
     assert fixed == {"concept": NAME, "decision": "fix"}
     status = run_concept(args(status=True), graph.store)
-    assert status["concepts"] == {"unconfirmed": 1} and status["reviews"] == {"fix": 1}
+    assert status["concepts"] == {"unconfirmed": 1}
+    assert status["reviews"] == {"fix": 1}
 
 
 @pytest.fixture
@@ -214,7 +227,8 @@ def test_the_hook_keeps_the_window_state_and_spends_a_concept_budget(
     assert [b["new_target"] for b in sent] == [True, False, False]
     assert [b["spent"] for b in sent] == [[], [], ["write-code"]]
     state = load_session(tmp_path / "s" / "s1.recall.json")
-    assert state.fired == (NAME,) and state.advised == {"write-code": 3}
+    assert state.fired == (NAME,)
+    assert state.advised == {"write-code": 3}
     assert len(state.components) == 1
 
 
@@ -228,8 +242,11 @@ def test_a_compaction_starts_a_new_window_and_keeps_what_is_owed(tmp_path: Path)
     assert load_session(path).pushed == ("n1",)
     run_window(_event(tmp_path, source="compact"), _deployment(tmp_path), policy)
     state = load_session(path)
-    assert state.pushed == () and state.components == () and state.advised == {}
-    assert state.fired == (NAME,) and state.review_owed == {NAME: "{}"}
+    assert state.pushed == ()
+    assert state.components == ()
+    assert state.advised == {}
+    assert state.fired == (NAME,)
+    assert state.review_owed == {NAME: "{}"}
 
 
 def test_a_fired_proposal_holds_every_turn_end_until_it_is_decided(
@@ -250,11 +267,14 @@ def test_a_fired_proposal_holds_every_turn_end_until_it_is_decided(
     stop = turn_review.run_review(_event(tmp_path), _deployment(tmp_path), None, policy, ask)
     assert "1 unconfirmed activity concept(s) fired; review 1 of 1" in stop["reason"]
     page = (tmp_path / "s" / "s1.concept-review.md").read_text(encoding="utf-8")
-    assert f"## {NAME} (FIRED)" in page and "anamnema concept" in page
-    assert load_session(path).fired == () and NAME in load_session(path).review_owed
+    assert f"## {NAME} (FIRED)" in page
+    assert "anamnema concept" in page
+    assert load_session(path).fired == ()
+    assert NAME in load_session(path).review_owed
     held = _event(tmp_path, stop_hook_active=True)
     again = turn_review.run_review(held, _deployment(tmp_path), None, policy, ask)
-    assert again["decision"] == "block" and "still have no decision" in again["reason"]
+    assert again["decision"] == "block"
+    assert "still have no decision" in again["reason"]
     live.clear()  # decided: confirmed, merged or dropped
     held = _event(tmp_path, stop_hook_active=True)
     assert turn_review.run_review(held, _deployment(tmp_path), None, policy, ask) == {}
@@ -266,7 +286,8 @@ def test_a_reviewed_name_stays_decided_when_proposed_again(writer: Any) -> None:
     merged one becomes its target."""
     proposal = {NAME: ProposedConcept.model_validate_json(json.dumps(PROPOSAL))}
     kept, refused = checked_proposals(proposal, load_vocabulary(), {NAME: ""}, 5)
-    assert kept == [] and "was reviewed: dropped" in refused[0]["problems"][0]
+    assert kept == []
+    assert "was reviewed: dropped" in refused[0]["problems"][0]
     generator, model = writer
     body = output()
     body["lessons"]["L1"]["concepts"] = [NAME]
@@ -285,7 +306,8 @@ def test_the_store_lists_the_reviewed_names(lessons: Any) -> None:
     assert store.closed(owner) == {NAME: ""}
     examples = ({"tool": "Bash", "command": "alembic upgrade head"}, {"tool": "Bash"})
     store.write_proposed(owner, CONCEPT, examples, "again", "fixture")
-    assert store.proposed(owner) == [] and store.closed(owner) == {NAME: ""}
+    assert store.proposed(owner) == []
+    assert store.closed(owner) == {NAME: ""}
 
 
 def test_a_met_target_brings_only_its_rule_lessons(lessons: Any) -> None:
@@ -299,7 +321,8 @@ def test_a_met_target_brings_only_its_rule_lessons(lessons: Any) -> None:
     target = {"file_path": "/home/u/p/retention.py"}
     first = finder.fitting(owner, action, None, "Edit", target)
     again = finder.fitting(owner, action, None, "Edit", target, (False, frozenset()))
-    assert [i["id"] for i in first["lessons"]] == ["lesson-near"] and again["lessons"] == []
+    assert [i["id"] for i in first["lessons"]] == ["lesson-near"]
+    assert again["lessons"] == []
 
 
 def test_the_page_step_empties_fired_even_with_no_page(tmp_path: Path, bearer: None) -> None:

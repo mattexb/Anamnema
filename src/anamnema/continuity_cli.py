@@ -124,7 +124,7 @@ def run_continuity(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
             result = continuity_output(args.continuity_action, context, policy)
         print("continuity SUCCESS", file=sys.stderr)
         return result
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         reason = f"continuity ERROR: {exc}"
         print(reason, file=sys.stderr)
         if args.continuity_action == "stop":

@@ -24,7 +24,8 @@ def naming(model_service):
 
 def test_empty_batch_has_no_generation_and_unknown_is_not_searchable(naming):
     writer, server = naming
-    assert writer.judge([], {}).subjects == () and not server.calls
+    assert writer.judge([], {}).subjects == ()
+    assert not server.calls
     server.chat_replies.append(
         completion(
             json.dumps(
@@ -33,7 +34,8 @@ def test_empty_batch_has_no_generation_and_unknown_is_not_searchable(naming):
         )
     )
     result = writer.judge([{"id": "note", "text": "A vague observation."}], {})
-    assert not result.subjects[0].known and result.subjects[0].subject == ""
+    assert not result.subjects[0].known
+    assert result.subjects[0].subject == ""
     assert result.model == writer.identity
 
 
@@ -57,7 +59,8 @@ def test_missing_or_empty_labels_remain_pending_and_unknown_labels_fail(naming):
         completion(json.dumps({"subjects": {"n1": {"known": True, "subject": ""}}}))
     )
     result = writer.judge(notes, {})
-    assert not result.subjects and len(result.problems) == 2
+    assert not result.subjects
+    assert len(result.problems) == 2
     server.chat_replies.append(
         completion(json.dumps({"subjects": {"n9": {"known": True, "subject": "other"}}}))
     )
@@ -80,7 +83,8 @@ def test_subject_word_cap_and_credential_masking_do_not_change_the_note(naming):
         )
     )
     result = writer.judge([note], {"note": ["Owner: use the router."]})
-    assert result.subjects[0].subject == "router" and result.problems
+    assert result.subjects[0].subject == "router"
+    assert result.problems
     assert note == original
     assert cut_at_word("oneunbrokenword", 5) == "oneun"
     server.chat_replies.append(
@@ -92,5 +96,6 @@ def test_subject_word_cap_and_credential_masking_do_not_change_the_note(naming):
 def test_naming_policy_rejects_credentials_and_controlled_options():
     defaults = naming_policy().model_dump(mode="json")
     for options in ({"max_tokens": 1}, {"headers": {"Authorization": "synthetic"}}):
+        dumps = json.dumps({**defaults, "model_options": options})
         with pytest.raises(ValueError):
-            NamingPolicy.model_validate_json(json.dumps({**defaults, "model_options": options}))
+            NamingPolicy.model_validate_json(dumps)

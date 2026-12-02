@@ -121,7 +121,7 @@ def groups_of(pairs: list[tuple[str, str, float]], limit: int) -> list[list[str]
         size[ra] += size[rb]
         best[ra] = max(best.get(ra, 0.0), best.pop(rb, 0.0), score)
     members: dict[str, list[str]] = {}
-    for item in list(parent):
+    for item in parent:
         members.setdefault(root(item), []).append(item)
     joined = [(best.get(head, 0.0), sorted(m)) for head, m in members.items() if len(m) > 1]
     return [m for _, m in sorted(joined, key=lambda g: (-g[0], g[1]))]

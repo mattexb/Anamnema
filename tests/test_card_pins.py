@@ -30,12 +30,14 @@ def test_unpin_keeps_the_settled_link_and_invalidates_the_card(cards):
     graph.pin(owner, "example", "note-one", "No longer needs priority", False)
     assert graph.entity(owner, "example")["revision"] == revision + 1
     inputs = graph.inputs(owner, "example")
-    assert len(inputs.notes) == 1 and inputs.notes[0]["pinned"] is False
+    assert len(inputs.notes) == 1
+    assert inputs.notes[0]["pinned"] is False
     assert graph.store.note(owner, "note-one") == before
     with pytest.raises(CardPending):
         graph.card(owner, "example")
+    stale_lines = lines()
     with pytest.raises(MemoryConflict):
-        graph.commit(owner, "example", revision, lines(), "stale")
+        graph.commit(owner, "example", revision, stale_lines, "stale")
     graph.commit(owner, "example", revision + 1, lines(), "fresh")
     assert graph.card(owner, "example")["statements"]
 
@@ -131,7 +133,8 @@ def test_http_pin_unpin_and_rebuild_keep_the_authenticated_owner(linked_card):
     )
     assert engine.card_graph.entity(owner, "example") == before
     pinned = client.post(settings.entity_path, json=command, headers=headers)
-    assert pinned.status_code == 200 and pinned.json()["pinned"] is True
+    assert pinned.status_code == 200
+    assert pinned.json()["pinned"] is True
     assert len(model.calls) == 1
     assert (
         client.post(settings.card_path, json={"name": "example"}, headers=headers).status_code
@@ -146,7 +149,8 @@ def test_http_pin_unpin_and_rebuild_keep_the_authenticated_owner(linked_card):
     unpinned = client.post(
         settings.entity_path, json={**command, "operation": "unpin"}, headers=headers
     )
-    assert unpinned.status_code == 200 and unpinned.json()["pinned"] is False
+    assert unpinned.status_code == 200
+    assert unpinned.json()["pinned"] is False
     assert len(engine.card_graph.inputs(owner, "example").notes) == 1
     assert engine.card_graph.inputs(owner, "example").notes[0]["pinned"] is False
 
@@ -178,7 +182,8 @@ def test_cli_pin_unpin_do_not_need_a_card_model(memory_workflow, model_service, 
             main(["entities", flag, root, "--entity", "example", "--reason", "Test", *options]) == 0
         )
         result = json.loads(capsys.readouterr().out)
-        assert result["pinned"] is pinned and result["note"] == root
+        assert result["pinned"] is pinned
+        assert result["note"] == root
         assert graph.inputs(owner, "example").notes[0]["pinned"] is pinned
     assert (
         main(

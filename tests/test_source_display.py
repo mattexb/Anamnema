@@ -128,7 +128,8 @@ def test_citation_wins_small_budget_and_original_is_not_truncated(context_archiv
     result = bounded.read(window.boundary.instance, note, (window.records[8],), lookup.records)
     assert len(result["rows"]) == 1
     row = result["rows"][0]
-    assert row["cited"] and row["clipped"]
+    assert row["cited"]
+    assert row["clipped"]
     assert row["text"] == "Agent ci"
     assert result["context"]["budget_reached"]
     assert result["context"]["status"] == "partial"
@@ -163,22 +164,25 @@ def test_corrupt_manifest_order_is_rejected_not_repaired(context_archive):
 
 def test_window_requires_originals_and_single_scope(context_archive):
     archive, window, _, display, _ = context_archive
+    foreign_instance_window = replace(
+        window, records=(replace(window.records[0], instance="other"),)
+    )
     with pytest.raises(SetupError, match="ownership"):
-        display.windows.save(
-            replace(window, records=(replace(window.records[0], instance="other"),))
-        )
+        display.windows.save(foreign_instance_window)
     absent = replace(window.records[0], source={"type": "user", "message": "Not archived."})
+    unarchived_window = Window(window.boundary, (absent,))
     with pytest.raises(SetupError, match="closing marker"):
-        display.windows.save(Window(window.boundary, (absent,)))
+        display.windows.save(unarchived_window)
     bounded = WindowStore(archive, display.policy.model_copy(update={"max_window_records": 1}))
     with pytest.raises(SetupError, match="record bound"):
         bounded.save(window)
+    colliding_policy = display.policy.model_copy(
+        update={"windows_collection": archive.settings.collections["conversation"]}
+    )
     with pytest.raises(SetupError, match="differ"):
         WindowStore(
             archive,
-            display.policy.model_copy(
-                update={"windows_collection": archive.settings.collections["conversation"]}
-            ),
+            colliding_policy,
         )
 
 
@@ -199,7 +203,9 @@ def test_scan_bound_and_disjoint_spans_are_explicit(context_archive):
     assert result["context"]["scan_limited"]
     assert result["context"]["status"] == "partial"
     selected = nearby(1000, [2, 900], 6)
-    assert len(selected) == 6 and 2 in selected and 900 in selected
+    assert len(selected) == 6
+    assert 2 in selected
+    assert 900 in selected
     assert not any(10 < index < 890 for index in selected)
 
 

@@ -80,7 +80,7 @@ class WebFacts(StrictModel):
 class Judge(Protocol):
     """What extraction needs of a model: a strict answer to one prompt."""
 
-    def judge[Answer: StrictModel](self, prompt: str, schema: type[Answer]) -> Judgement[Answer]:
+    def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
         """One structured answer.
 
         Raises:
@@ -113,7 +113,7 @@ def web_extract_policy(path: Path | None = None) -> tuple[WebExtractPolicy, str]
         policy = WebExtractPolicy.model_validate_json(json.dumps(json.loads(text)["extract"]))
         folder = path.parent if path else files("anamnema").joinpath("config")
         prompt = folder.joinpath(policy.prompt_file).read_text(encoding="utf-8")
-    except (OSError, UnicodeError, ValueError, KeyError, ValidationError) as exc:
+    except (OSError, ValueError, KeyError) as exc:
         raise SetupError(f"invalid web extract policy ({type(exc).__name__})") from exc
     return policy, prompt
 

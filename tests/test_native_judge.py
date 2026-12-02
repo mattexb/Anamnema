@@ -66,7 +66,8 @@ def reply(judge, value):
 def test_real_worker_stdin_privacy_security_floor_and_reported_model(judge):
     reply(judge, success())
     result = judge.judge("synthetic evidence", Answer)
-    assert result.answer.agreed is True and result.models == ("fixture-model",)
+    assert result.answer.agreed is True
+    assert result.models == ("fixture-model",)
     assert result.identity != judge.identity
     args = json.loads((judge.config.cwd / "args.json").read_text(encoding="utf-8"))
     assert "synthetic evidence" not in json.dumps(args)
@@ -97,7 +98,8 @@ def test_registered_judge_does_not_register_or_remove_its_working_directory(judg
     judge.policy = judge.policy.model_copy(update={"timeout_seconds": 5.0})
     reply(judge, success())
     assert judge.judge("synthetic evidence", Answer).answer.agreed
-    assert judge.config.cwd.is_dir() and (judge.config.cwd / "reply.json").is_file()
+    assert judge.config.cwd.is_dir()
+    assert (judge.config.cwd / "reply.json").is_file()
     assert not list(registry.records_dir.glob("*.json"))
 
 
@@ -152,5 +154,6 @@ def test_worker_deadline_and_output_bound_are_visible(judge, behavior, message):
 def test_policy_overrides_cannot_weaken_worker_floor(old, new):
     data = judge_policy().model_dump(mode="json")
     data["worker_arguments"] = [new if flag == old else flag for flag in data["worker_arguments"]]
+    dumps = json.dumps(data)
     with pytest.raises(ValidationError):
-        JudgePolicy.model_validate_json(json.dumps(data))
+        JudgePolicy.model_validate_json(dumps)

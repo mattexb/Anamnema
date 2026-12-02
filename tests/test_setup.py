@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from anamnema import cli, setup_plan
+from anamnema import cli, process_start, setup_plan
 from anamnema.setup_config import SetupConfig, SetupError, load_config
 from anamnema.setup_plan import Host, inspect_host, plan, required_commands
 
@@ -32,7 +32,8 @@ def test_packaged_defaults_are_local_nonsecret_and_target_debian_native() -> Non
         "13",
         "native",
     )
-    assert config.backend == "vulkan" and config.substrate == "claude"
+    assert config.backend == "vulkan"
+    assert config.substrate == "claude"
     assert config.keyring.namespace == "anamnema"
     assert all(
         endpoint["host"] == "127.0.0.1" for endpoint in config.services.model_dump().values()
@@ -43,27 +44,31 @@ def test_packaged_defaults_are_local_nonsecret_and_target_debian_native() -> Non
 def test_invalid_or_coerced_ports_are_refused(tmp_path: Path, port: object) -> None:
     raw = load_config().model_dump(mode="json")
     raw["services"]["archive"]["port"] = port
+    port_config = write_config(tmp_path, raw)
     with pytest.raises(SetupError, match="invalid setup configuration"):
-        load_config(write_config(tmp_path, raw))
+        load_config(port_config)
 
 
 @pytest.mark.parametrize("value", ["relative/place", "~/../other", "/data/../other", ""])
 def test_ambiguous_paths_are_refused(tmp_path: Path, value: str) -> None:
     raw = load_config().model_dump(mode="json")
     raw["paths"]["data"] = value
+    ambiguous_config = write_config(tmp_path, raw)
     with pytest.raises(SetupError):
-        load_config(write_config(tmp_path, raw))
+        load_config(ambiguous_config)
 
 
 def test_remote_hosts_and_duplicate_local_ports_are_refused(tmp_path: Path) -> None:
     raw = load_config().model_dump(mode="json")
     raw["services"]["archive"]["host"] = "example.invalid"
+    remote_host_config = write_config(tmp_path, raw)
     with pytest.raises(SetupError):
-        load_config(write_config(tmp_path, raw))
+        load_config(remote_host_config)
     raw = load_config().model_dump(mode="json")
     raw["services"]["archive"]["port"] = raw["services"]["graph"]["port"]
+    duplicate_port_config = write_config(tmp_path, raw)
     with pytest.raises(SetupError, match="value_error"):
-        load_config(write_config(tmp_path, raw))
+        load_config(duplicate_port_config)
 
 
 @pytest.mark.parametrize("kind", ["unknown-key", "wrong-type", "broken-json"])
@@ -85,8 +90,9 @@ def test_config_errors_do_not_echo_secret_shaped_input(tmp_path: Path, kind: str
 def test_unreadable_and_incomplete_configuration_fail(tmp_path: Path) -> None:
     with pytest.raises(SetupError, match="FileNotFoundError"):
         load_config(tmp_path / "missing.json")
+    incomplete_config = write_config(tmp_path, {"backend": "api"})
     with pytest.raises(SetupError, match="missing"):
-        load_config(write_config(tmp_path, {"backend": "api"}))
+        load_config(incomplete_config)
     path = tmp_path / "binary.json"
     path.write_bytes(bytes([255]))
     with pytest.raises(SetupError, match="UnicodeDecodeError"):
@@ -110,7 +116,8 @@ def test_plan_order_is_explicit_and_cannot_claim_installation() -> None:
         "verification",
     ]
     assert all(step["status"] == "run-by-install" for step in report["steps"])
-    assert report["not_checked"] and report["blockers"]
+    assert report["not_checked"]
+    assert report["blockers"]
 
 
 @pytest.mark.parametrize(
@@ -164,7 +171,8 @@ def test_host_inspection_only_discovers_not_executes(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(setup_plan.shutil, "which", lambda name: f"/fixture/{name}")
     config = load_config()
     host = inspect_host(config)
-    assert host.distribution == "debian" and host.version == "13"
+    assert host.distribution == "debian"
+    assert host.version == "13"
     assert host.commands == frozenset(required_commands(config))
 
 
@@ -189,7 +197,8 @@ def test_apply_fails_before_any_inspection_or_config_read(
     monkeypatch.setattr(cli, "load_config", forbidden)
     assert cli.main(["setup", "--apply"]) == 2
     output = capsys.readouterr()
-    assert output.out == "" and "anamnema install" in json.loads(output.err)["error"]
+    assert output.out == ""
+    assert "anamnema install" in json.loads(output.err)["error"]
 
 
 @pytest.mark.parametrize("backend,expected", [("vulkan", 0), ("cpu", 0), ("api", 0), ("cuda", 2)])
@@ -199,7 +208,8 @@ def test_cli_uses_selected_backend(
     monkeypatch.setattr(cli, "inspect_host", good_host)
     assert cli.main(["setup", "--dry-run", "--backend", backend]) == expected
     report = json.loads(capsys.readouterr().out)
-    assert report["backend"] == backend and report["ready_to_install"] is False
+    assert report["backend"] == backend
+    assert report["ready_to_install"] is False
 
 
 @pytest.mark.parametrize("args", [["--backend", "cuda"], ["--apply"], ["--backend", "api"]])
@@ -216,7 +226,7 @@ def test_installed_command_leaves_user_home_and_settings_unchanged(
     }
     env = os.environ | {"HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"}
     command = str(Path(sys.executable).with_name("anamnema"))
-    done = subprocess.run(  # noqa: S603 - installed local entry point and fixed test-case arguments
+    done = process_start.run(
         [command, "setup", *args],
         cwd=tmp_path,
         env=env,
@@ -232,7 +242,9 @@ def test_installed_command_leaves_user_home_and_settings_unchanged(
         for path in home.rglob("*")
     } == before
     if "--apply" in args:
-        assert done.returncode == 2 and "anamnema install" in json.loads(done.stderr)["error"]
+        assert done.returncode == 2
+        assert "anamnema install" in json.loads(done.stderr)["error"]
     else:
         report = json.loads(done.stdout)
-        assert report["mode"] == "dry-run" and report["ready_to_install"] is False
+        assert report["mode"] == "dry-run"
+        assert report["ready_to_install"] is False

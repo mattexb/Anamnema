@@ -48,13 +48,16 @@ def test_preview_then_apply_names_owned_verified_note(naming_workflow):
     before = engine.store.note(owner, identity)
     answer(model)
     preview = builder.build(owner, (identity,))
-    assert preview["stored"] == 0 and preview["calls"][0]["proposed"][0]["known"]
+    assert preview["stored"] == 0
+    assert preview["calls"][0]["proposed"][0]["known"]
     assert engine.store.note(owner, identity) == before
     answer(model)
     result = builder.build(owner, (identity,), apply=True)
-    assert result["stored"] == 1 and result["calls"][0]["stale_or_absent"] == 0
+    assert result["stored"] == 1
+    assert result["calls"][0]["stale_or_absent"] == 0
     current = engine.store.note(owner, identity)
-    assert current["text"] == before["text"] and current["subject_state"] == "named"
+    assert current["text"] == before["text"]
+    assert current["subject_state"] == "named"
     assert GraphSearch(engine.store).words(owner, "uniquesubjectfixture", 10, "subject") == [
         identity
     ]
@@ -86,7 +89,8 @@ def test_rewrite_during_judgement_skips_stale_result(naming_workflow):
 
     model.after_chat = rewrite
     result = builder.build(owner, (identity,), apply=True)
-    assert result["stored"] == 0 and result["calls"][0]["stale_or_absent"] == 1
+    assert result["stored"] == 0
+    assert result["calls"][0]["stale_or_absent"] == 1
     assert engine.store.note(owner, identity)["subject_state"] == "pending"
 
 
@@ -115,7 +119,8 @@ def test_naming_cli_preview_needs_no_config_or_services(tmp_path, capsys):
         == 0
     )
     result = json.loads(capsys.readouterr().out)
-    assert result["subjects_judged"] is False and result["graph_written"] is False
+    assert result["subjects_judged"] is False
+    assert result["graph_written"] is False
 
 
 def test_actual_naming_cli_names_and_then_resumes_without_generation(
@@ -146,10 +151,12 @@ def test_missing_source_note_does_not_block_healthy_batch_or_starve_fresh_notes(
     engine.store.put(owner, (bad,))
     builder.writer.policy = builder.writer.policy.model_copy(update={"batch": 2})
     chosen = tuple(item["id"] for item in builder.graph.pending(owner, 2))
-    assert chosen[0] == bad.id and identity in chosen
+    assert chosen[0] == bad.id
+    assert identity in chosen
     answer(model)
     result = builder.build(owner, chosen, apply=True)
-    assert result["stored"] == 1 and result["calls"][0]["left_pending"] == 1
+    assert result["stored"] == 1
+    assert result["calls"][0]["left_pending"] == 1
     assert bad.id in result["calls"][0]["problems"][0]
     engine.store.put(owner, (note(owner, "fresh-after-failure"),))
     assert builder.graph.pending(owner, 1)[0]["id"] == "fresh-after-failure"

@@ -46,7 +46,9 @@ def _nightly(tmp_path: Path, owner: str) -> Any:
 def test_a_compaction_records_the_held_set_once_and_replaces_an_older_one(tmp_path: Path) -> None:
     config = _nightly(tmp_path, "aura")
     first = begin(config, "s1", "100")
-    assert first is not None and first["members"] == ["b1", "b2"] and first["status"] == RUNNING
+    assert first is not None
+    assert first["members"] == ["b1", "b2"]
+    assert first["status"] == RUNNING
     assert begin(config, "s1", "100") is None  # the same compaction starts nothing
     assert begin(config, "s1", "200") is not None
     older = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
@@ -60,7 +62,8 @@ def test_the_session_is_told_each_state_once(tmp_path: Path) -> None:
     path = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
     compaction_rebuild.update(path, pid=os.getpid())
     told = lines(config.state_directory, "aura", "s1")
-    assert len(told) == 1 and "b1, b2 are from before the compaction" in told[0]
+    assert len(told) == 1
+    assert "b1, b2 are from before the compaction" in told[0]
     assert lines(config.state_directory, "aura", "s1") == []
     compaction_rebuild.update(path, status=DONE, unchanged=["b2"])
     assert lines(config.state_directory, "aura", "s1") == [
@@ -111,7 +114,8 @@ def test_the_window_hook_starts_the_rebuild_detached(
     }
     stream = io.StringIO(json.dumps(payload))
     assert run_window(stream, deployment, window_hook_policy()) == {}
-    assert started and started[0][1:6] == [
+    assert started
+    assert started[0][1:6] == [
         "rebuild-session",
         "--nightly-config",
         str(config_path),
@@ -148,9 +152,12 @@ def test_the_job_records_what_became_of_each_member(
     record = read_record(
         compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
     )
-    assert record["status"] == DONE and record["groups"] == [["b1", "b2"]]
-    assert record["behind"] == {"b1": "2 added"} and record["unchanged"] == ["b2"]
-    assert record["resolved"] is False and record["published"] is True
+    assert record["status"] == DONE
+    assert record["groups"] == [["b1", "b2"]]
+    assert record["behind"] == {"b1": "2 added"}
+    assert record["unchanged"] == ["b2"]
+    assert record["resolved"] is False
+    assert record["published"] is True
 
 
 def _job(
@@ -209,7 +216,8 @@ def test_a_moved_group_is_merged_and_published_for_its_session_only(
         memory_config=None,
     )
     compaction_rebuild_cli.run_rebuild_session(args)
-    assert len(built) == 1 and "1. subject b1\n2. subject b2" in built[0]["subject"]
+    assert len(built) == 1
+    assert "1. subject b1\n2. subject b2" in built[0]["subject"]
     assert built[0]["selectors"] == [
         {"kind": "note", "value": "b1"},
         {"kind": "note", "value": "b2"},
@@ -217,8 +225,10 @@ def test_a_moved_group_is_merged_and_published_for_its_session_only(
     record = read_record(
         compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
     )
-    assert record["merged"] == {"b1": "merged", "b2": "merged"} and record["published"] is True
+    assert record["merged"] == {"b1": "merged", "b2": "merged"}
+    assert record["published"] is True
     found = load_replacements(config.state_directory, "aura", 4096)
     assert found.current("b1", digest(["aura", "s1"])) == "merged"
-    assert found.current("b1", digest(["aura", "s2"])) == "b1" and found.replaced == {}
+    assert found.current("b1", digest(["aura", "s2"])) == "b1"
+    assert found.replaced == {}
     assert not list((compaction_rebuild.records(config.state_directory)).glob("*/*.request.json"))

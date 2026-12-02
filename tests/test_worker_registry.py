@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from anamnema import process_start
 from anamnema.continuity_config import continuity_policy
 from anamnema.setup_config import SetupError
 from anamnema.substrates.claude_hooks import continuity_event
@@ -25,7 +26,7 @@ from anamnema.worker_registry import (
     release,
     start_time,
 )
-from anamnema.worker_sweep import sweep
+from anamnema.worker_sweep import SweepCounts, sweep
 
 SLEEP = "/bin/sleep"
 
@@ -88,8 +89,9 @@ def fake_record(config, folders, **fields):
 
 def test_config_paths_are_explicit_and_records_stay_out_of_the_roots(tmp_path):
     root = tmp_path / "inputs"
+    relative_records_dir = Path("records")
     with pytest.raises(ValidationError, match="absolute"):
-        RegistryConfig(records_dir=Path("records"), folder_roots=(root,))
+        RegistryConfig(records_dir=relative_records_dir, folder_roots=(root,))
     with pytest.raises(ValidationError, match="inside a swept"):
         RegistryConfig(records_dir=root / "records", folder_roots=(root,))
     with pytest.raises(ValidationError):
@@ -103,11 +105,14 @@ def test_config_paths_are_explicit_and_records_stay_out_of_the_roots(tmp_path):
 def test_register_writes_a_private_unique_intent_before_any_worker(config):
     folder = config.folder_roots[0] / "excerpt"
     first, second = register(config, [folder]), register(config, [folder])
-    assert first != second and first.name.startswith(f"{os.getpid()}-{start_time(os.getpid())}-")
+    assert first != second
+    assert first.name.startswith(f"{os.getpid()}-{start_time(os.getpid())}-")
     assert oct(first.stat().st_mode & 0o777) == "0o600"
     assert oct(config.records_dir.stat().st_mode & 0o777) == "0o700"
     data = json.loads(first.read_text())
-    assert data["folders"] == [str(folder)] and data["pid"] is None and data["start"] is None
+    assert data["folders"] == [str(folder)]
+    assert data["pid"] is None
+    assert data["start"] is None
     release(config, first)
     assert records(config) == [second.name]
 
@@ -122,13 +127,14 @@ def test_register_refuses_folders_outside_the_roots(config, tmp_path):
 
 def test_the_launcher_names_itself_and_becomes_the_worker(config):
     record = register(config, [])
-    process = subprocess.Popen([*launcher_argv(record), SLEEP, "30"], start_new_session=True)  # noqa: S603 - fixed test argv
+    process = process_start.start([*launcher_argv(record), SLEEP, "30"], start_new_session=True)
     try:
         deadline = time.monotonic() + 10
         while json.loads(record.read_text())["pid"] is None and time.monotonic() < deadline:
             time.sleep(0.02)
         data = json.loads(record.read_text())
-        assert data["pid"] == process.pid and data["start"] == start_time(process.pid)
+        assert data["pid"] == process.pid
+        assert data["start"] == start_time(process.pid)
         assert Path(f"/proc/{process.pid}/exe").resolve() == Path(SLEEP).resolve()
     finally:
         os.killpg(process.pid, signal.SIGKILL)
@@ -143,8 +149,9 @@ def test_the_launcher_refuses_a_parent_it_was_not_started_by(config):
         ["--record", str(record), "--parent-pid", "1", "--parent-start", "1", "--", SLEEP]
     ) == (PARENT_REFUSED)
     assert json.loads(record.read_text())["pid"] is None
+    record_path = str(record)
     with pytest.raises(SystemExit):
-        parse(["--record", str(record), "--parent-pid", "1", "--parent-start", "1", "--"])
+        parse(["--record", record_path, "--parent-pid", "1", "--parent-start", "1", "--"])
 
 
 PARENT = """
@@ -168,7 +175,7 @@ os.kill(os.getpid(), signal.SIGKILL)
 def test_a_killed_parent_leaves_no_worker_and_the_sweep_clears_its_folder(config, moment):
     marker = f"{300 + os.getpid() % 97}.{time.time_ns() % 10**6}"
     folder = config.folder_roots[0] / f"excerpt-{moment}"
-    parent = subprocess.run(  # noqa: S603 - fixed test argv
+    parent = process_start.run(
         [sys.executable, "-c", PARENT, config.model_dump_json(), str(folder), marker, moment],
         capture_output=True,
         timeout=30,
@@ -179,8 +186,11 @@ def test_a_killed_parent_leaves_no_worker_and_the_sweep_clears_its_folder(config
     assert gone(launcher)
     assert marked(marker) == []
     counts = sweep(config)
-    assert counts.cleared == 1 and counts.folders == 1 and counts.killed == 0
-    assert not folder.exists() and records(config) == []
+    assert counts.cleared == 1
+    assert counts.folders == 1
+    assert counts.killed == 0
+    assert not folder.exists()
+    assert records(config) == []
 
 
 def test_two_threads_launch_and_release_their_own_records(config):
@@ -190,7 +200,9 @@ def test_two_threads_launch_and_release_their_own_records(config):
         folder = config.folder_roots[0] / name
         folder.mkdir()
         record = register(config, [folder])
-        process = subprocess.Popen([*launcher_argv(record), SLEEP, "0.3"], start_new_session=True)  # noqa: S603 - fixed test argv
+        process = process_start.start(
+            [*launcher_argv(record), SLEEP, "0.3"], start_new_session=True
+        )
         process.wait()
         seen[name] = (record, json.loads(record.read_text())["pid"], process.pid)
         folder.rmdir()
@@ -208,18 +220,21 @@ def test_two_threads_launch_and_release_their_own_records(config):
 
 def test_a_live_parent_is_left_alone(config):
     path = register(config, [config.folder_roots[0] / "busy"])
-    assert sweep(config).live == 1 and path.exists()
+    assert sweep(config).live == 1
+    assert path.exists()
 
 
 def test_an_orphan_worker_is_killed_but_a_reused_pid_or_another_boot_never(config):
-    worker = subprocess.Popen([SLEEP, "30"], start_new_session=True)  # noqa: S603 - fixed test argv
+    worker = process_start.start([SLEEP, "30"], start_new_session=True)
     try:
         fake_record(config, [], pid=worker.pid, start=start_time(worker.pid) + 1)
         fake_record(config, [], pid=worker.pid, start=start_time(worker.pid), boot_id="old")
-        assert sweep(config).killed == 0 and worker.poll() is None
+        assert sweep(config).killed == 0
+        assert worker.poll() is None
         fake_record(config, [], pid=worker.pid, start=start_time(worker.pid))
         counts = sweep(config)
-        assert counts.killed == 1 and counts.cleared == 1
+        assert counts.killed == 1
+        assert counts.cleared == 1
         assert worker.wait(timeout=5) == -signal.SIGKILL
     finally:
         if worker.poll() is None:
@@ -235,8 +250,11 @@ def test_only_real_folders_strictly_inside_a_root_are_removed(config, tmp_path):
     (root / "real").mkdir()
     fake_record(config, [root / "real", root / "link", outside, root, root / "missing"])
     counts = sweep(config)
-    assert counts.folders == 1 and counts.kept_outside == 3
-    assert not (root / "real").exists() and outside.exists() and root.exists()
+    assert counts.folders == 1
+    assert counts.kept_outside == 3
+    assert not (root / "real").exists()
+    assert outside.exists()
+    assert root.exists()
 
 
 def test_foreign_oversized_or_malformed_records_stay_and_are_counted(config):
@@ -245,17 +263,22 @@ def test_foreign_oversized_or_malformed_records_stay_and_are_counted(config):
     big = fake_record(config, [], padding="x" * config.max_record_bytes)
     wrong = fake_record(config, [], parent_pid="not-a-pid")
     counts = sweep(config)
-    assert counts.unsafe == 3 and counts.cleared == 0
-    assert public.exists() and big.exists() and wrong.exists()
+    assert counts.unsafe == 3
+    assert counts.cleared == 0
+    assert public.exists()
+    assert big.exists()
+    assert wrong.exists()
 
 
 def test_a_scan_is_bounded_and_a_missing_directory_is_nothing_to_do(config, tmp_path):
-    assert sweep(config) == sweep(config)
+    assert not config.records_dir.exists()
+    assert sweep(config) == SweepCounts()
     bounded = config.model_copy(update={"max_records_scanned": 1})
     fake_record(bounded, [])
     fake_record(bounded, [])
     counts = sweep(bounded)
-    assert counts.cleared == 1 and counts.unscanned == 1
+    assert counts.cleared == 1
+    assert counts.unscanned == 1
 
 
 def test_session_start_sweeps_only_with_a_registry(config):
@@ -268,7 +291,8 @@ def test_session_start_sweeps_only_with_a_registry(config):
     continuity_event(start, "start", policy)
     assert folder.exists()
     continuity_event(start, "start", policy, registry=config)
-    assert not folder.exists() and records(config) == []
+    assert not folder.exists()
+    assert records(config) == []
 
 
 def launch_args(record, *command):
@@ -312,7 +336,7 @@ def test_launcher_exits_without_a_worker_at_each_refusal(config, monkeypatch):
 
 def test_the_death_signal_is_set_on_the_launcher_itself():
     probe = "from anamnema.worker_launcher import die_with_parent; print(die_with_parent())"
-    done = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True)  # noqa: S603 - fixed test argv
+    done = process_start.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True)
     assert done.stdout.strip() == "True"
 
 
@@ -335,7 +359,8 @@ def test_a_record_of_another_user_is_never_acted_on(config):
     folder = config.folder_roots[0] / "theirs"
     folder.mkdir()
     fake_record(config, [folder], uid=os.getuid() + 1)
-    assert sweep(config).unsafe == 1 and folder.exists()
+    assert sweep(config).unsafe == 1
+    assert folder.exists()
 
 
 def test_a_parent_step_never_reaches_a_sibling_of_the_root(config, tmp_path):
@@ -348,7 +373,9 @@ def test_a_parent_step_never_reaches_a_sibling_of_the_root(config, tmp_path):
         register(config, [escape])
     fake_record(config, [escape])
     counts = sweep(config)
-    assert counts.kept_outside == 1 and counts.cleared == 1 and sibling.exists()
+    assert counts.kept_outside == 1
+    assert counts.cleared == 1
+    assert sibling.exists()
 
 
 def test_a_root_replaced_by_a_link_is_never_followed(tmp_path):
@@ -359,7 +386,8 @@ def test_a_root_replaced_by_a_link_is_never_followed(tmp_path):
     config = RegistryConfig(records_dir=tmp_path / "records", folder_roots=(linked,))
     fake_record(config, [linked / "victim"])
     counts = sweep(config)
-    assert counts.kept_outside == 1 and counts.folders == 0
+    assert counts.kept_outside == 1
+    assert counts.folders == 0
     assert (victim / "victim").exists()
 
 
@@ -371,11 +399,16 @@ def test_a_folder_that_cannot_be_removed_keeps_its_record(config, monkeypatch):
     path = fake_record(config, [folder])
     monkeypatch.setattr(worker_sweep.shutil, "rmtree", lambda *a, **k: None)
     counts = sweep(config)
-    assert counts.failed == 1 and counts.cleared == 0 and counts.folders == 0
-    assert folder.exists() and path.exists()
+    assert counts.failed == 1
+    assert counts.cleared == 0
+    assert counts.folders == 0
+    assert folder.exists()
+    assert path.exists()
     monkeypatch.undo()
     counts = sweep(config)
-    assert counts.cleared == 1 and counts.folders == 1 and not folder.exists()
+    assert counts.cleared == 1
+    assert counts.folders == 1
+    assert not folder.exists()
 
 
 ORPHANING_PARENT = """
@@ -394,7 +427,7 @@ os.kill(os.getpid(), signal.SIGKILL)
 
 def test_what_a_dead_worker_left_running_is_killed_at_the_next_start(config):
     marker = f"{400 + os.getpid() % 97}.{time.time_ns() % 10**6}"
-    parent = subprocess.run(  # noqa: S603 - fixed test argv
+    parent = process_start.run(
         [sys.executable, "-c", ORPHANING_PARENT, config.model_dump_json(), marker],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -405,24 +438,27 @@ def test_what_a_dead_worker_left_running_is_killed_at_the_next_start(config):
     leftovers = marked(marker)
     assert len(leftovers) == 1
     counts = sweep(config)
-    assert counts.killed == 1 and counts.cleared == 1
-    assert gone(leftovers[0]) and marked(marker) == []
+    assert counts.killed == 1
+    assert counts.cleared == 1
+    assert gone(leftovers[0])
+    assert marked(marker) == []
 
 
 def test_a_dead_worker_with_nothing_left_signals_nothing(config, monkeypatch):
     import anamnema.worker_sweep as worker_sweep
 
-    finished = subprocess.Popen([SLEEP, "0"], start_new_session=True)  # noqa: S603 - fixed test argv
+    finished = process_start.start([SLEEP, "0"], start_new_session=True)
     start = start_time(finished.pid)
     finished.wait()
     sent = []
     monkeypatch.setattr(worker_sweep, "pidfd_kill", sent.append)
     fake_record(config, [], pid=finished.pid, start=start)
-    assert sweep(config).killed == 0 and sent == []
+    assert sweep(config).killed == 0
+    assert sent == []
 
 
 def sleeper(seconds="30"):
-    return subprocess.Popen([SLEEP, seconds], start_new_session=True)  # noqa: S603 - fixed test argv
+    return process_start.start([SLEEP, seconds], start_new_session=True)
 
 
 def test_a_member_replaced_or_gone_after_the_scan_is_never_signalled(config, monkeypatch):
@@ -445,7 +481,8 @@ def test_a_member_replaced_or_gone_after_the_scan_is_never_signalled(config, mon
         counts = worker_sweep.SweepCounts()
         assert worker_sweep.signal_member(bystander.pid, start + 1, session) == "gone"
         assert worker_sweep.signal_member(exited.pid, exited_start, session) == "gone"
-        assert not worker_sweep.end_session(session, counts) and counts.killed == 0
+        assert not worker_sweep.end_session(session, counts)
+        assert counts.killed == 0
         assert bystander.poll() is None
     finally:
         bystander.kill()
@@ -461,7 +498,7 @@ time.sleep(60)
 
 def test_a_live_leader_and_its_child_in_another_group_both_end(config):
     marker = f"{600 + os.getpid() % 97}.{time.time_ns() % 10**6}"
-    leader = subprocess.Popen(  # noqa: S603 - fixed test argv
+    leader = process_start.start(
         [sys.executable, "-c", OTHER_GROUP_LEADER, marker],
         start_new_session=True,
         stdout=subprocess.DEVNULL,
@@ -476,13 +513,17 @@ def test_a_live_leader_and_its_child_in_another_group_both_end(config):
         while not children() and time.monotonic() < deadline:
             time.sleep(0.02)
         child = children()
-        assert len(child) == 1 and os.getpgid(child[0]) != leader.pid
+        assert len(child) == 1
+        assert os.getpgid(child[0]) != leader.pid
         assert os.getsid(child[0]) == leader.pid
         path = fake_record(config, [], pid=leader.pid, start=start_time(leader.pid))
         counts = sweep(config)
-        assert counts.cleared == 1 and counts.killed == 2 and not path.exists()
+        assert counts.cleared == 1
+        assert counts.killed == 2
+        assert not path.exists()
         assert leader.wait(timeout=5) == -signal.SIGKILL
-        assert gone(child[0]) and marked(marker) == []
+        assert gone(child[0])
+        assert marked(marker) == []
     finally:
         if leader.poll() is None:
             leader.kill()
@@ -502,10 +543,13 @@ def test_a_session_that_cannot_be_ended_keeps_its_record(config, monkeypatch):
         monkeypatch.setattr(worker_sweep, "END_WAIT_SECONDS", 0.05)
         path = fake_record(config, [], pid=worker.pid, start=start_time(worker.pid))
         counts = sweep(config)
-        assert counts.failed == 1 and counts.cleared == 0 and path.exists()
+        assert counts.failed == 1
+        assert counts.cleared == 0
+        assert path.exists()
         assert worker.poll() is None
         monkeypatch.undo()
-        assert sweep(config).cleared == 1 and worker.wait(timeout=5) == -signal.SIGKILL
+        assert sweep(config).cleared == 1
+        assert worker.wait(timeout=5) == -signal.SIGKILL
     finally:
         if worker.poll() is None:
             worker.kill()

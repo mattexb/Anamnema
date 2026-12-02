@@ -8,12 +8,14 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
+from anamnema import process_start
 from anamnema.archive_models import canonical, digest
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import SetupError, StrictModel
 from anamnema.worker_unit import WorkerUnit, WorkerUnitPolicy, render_worker_unit
 
 UnitName = Annotated[str, Field(pattern=r"^anamnema-[a-z0-9][a-z0-9-]*\.service$")]
+LOCK_NAME = ".lock"
 
 
 class UserServices(StrictModel):
@@ -72,7 +74,7 @@ class UserServiceInstaller:
             raise SetupError("user service manager executable is unavailable")
         self.files.directory(self.config.state_directory)
         self._unit_directory()
-        with self.files.locked(self.config.state_directory / ".lock"):
+        with self.files.locked(self.config.state_directory / LOCK_NAME):
             receipt = self._load()
             if receipt is not None and receipt.phase in {"rolling_back", "removing"}:
                 raise SetupError("finish explicit user service rollback or removal first")
@@ -107,7 +109,7 @@ class UserServiceInstaller:
         """Abort a partial install or restore the last active bodies after a failed upgrade."""
         self.files.existing_directory(self.config.state_directory)
         self._unit_directory()
-        with self.files.locked(self.config.state_directory / ".lock"):
+        with self.files.locked(self.config.state_directory / LOCK_NAME):
             receipt = self._load()
             if receipt is None or receipt.phase == "active":
                 raise SetupError("no interrupted user service plan to roll back")
@@ -133,7 +135,7 @@ class UserServiceInstaller:
         """Stop and remove exact owned units only; keep foreign files and runtime data."""
         self.files.existing_directory(self.config.state_directory)
         self._unit_directory()
-        with self.files.locked(self.config.state_directory / ".lock"):
+        with self.files.locked(self.config.state_directory / LOCK_NAME):
             receipt = self._load()
             if receipt is None:
                 return {"removed": False, "units": 0}
@@ -178,7 +180,7 @@ class UserServiceInstaller:
                 phase=phase,
                 previous=previous,
                 desired=desired,
-                identity=digest({name: body for name, body in desired.items()}),
+                identity=digest(dict(desired.items())),
             )
         except ValidationError as exc:
             raise SetupError("invalid owned user service names") from exc
@@ -199,7 +201,7 @@ class UserServiceInstaller:
             not receipt.desired
             or len(receipt.desired) > self.config.max_units
             or receipt.scope != self._scope()
-            or receipt.identity != digest({name: body for name, body in receipt.desired.items()})
+            or receipt.identity != digest(dict(receipt.desired.items()))
             or (receipt.previous and set(receipt.previous) != set(receipt.desired))
             or (receipt.phase == "active" and receipt.previous != receipt.desired)
         ):
@@ -248,7 +250,7 @@ class UserServiceInstaller:
 
     def _command(self, *arguments: str, inactive: bool = False) -> None:
         try:
-            result = subprocess.run(  # noqa: S603 - explicit systemctl argv, no shell or secret values
+            result = process_start.run(
                 [str(self.config.systemctl), "--user", *arguments],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

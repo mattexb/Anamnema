@@ -78,7 +78,8 @@ def test_watcher_command_has_same_config_and_real_dry_run_does_not_create_state(
     command = list(plan.watcher.command[1:])
     assert command[command.index("--deployment") + 1] == str(deployment_path)
     assert command[command.index("--queue-policy") + 1] == str(policy_path)
-    assert "--watch" in command and "KillMode=control-group" in plan.unit
+    assert "--watch" in command
+    assert "KillMode=control-group" in plan.unit
     command[command.index("--apply")] = "--dry-run"
     assert main(command) == 0
     assert json.loads(capsys.readouterr().out)["mode"] == "dry-run"
@@ -87,14 +88,16 @@ def test_watcher_command_has_same_config_and_real_dry_run_does_not_create_state(
 
 def test_relative_install_coordinate_refuses(installed_plan):
     _, deployment, policy, deployment_path, policy_path = installed_plan
+    relative_root = Path("relative")
+    worker_policy = worker_unit_policy()
     with pytest.raises(SetupError, match="absolute"):
         capture_installation(
-            Path("relative"),
+            relative_root,
             deployment_path,
             policy_path,
             deployment,
             policy,
-            worker_unit_policy(),
+            worker_policy,
             scope="user",
             account=None,
         )

@@ -19,5 +19,7 @@ def test_known_temporals_nested_in_note_data_are_iso_strings():
 def test_unknown_objects_remain_invalid_instead_of_becoming_strings():
     unsupported = object()
     assert json_temporals(unsupported) is unsupported
+    typeadapter = TypeAdapter(JsonValue)
+    temporals = json_temporals({"unknown": unsupported})
     with pytest.raises(ValidationError):
-        TypeAdapter(JsonValue).validate_python(json_temporals({"unknown": unsupported}))
+        typeadapter.validate_python(temporals)

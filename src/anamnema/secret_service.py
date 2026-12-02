@@ -9,6 +9,7 @@ from typing import Protocol
 
 from pydantic import Field, ValidationError
 
+from anamnema import process_start
 from anamnema.setup_config import Keyring, Nonempty, SetupError, StrictModel
 
 
@@ -71,7 +72,7 @@ class SecretService:
         if not environment.get(self.runtime.bus_env):
             environment[self.runtime.bus_env] = self.runtime.bus_fallback.format(uid=os.getuid())
         try:
-            return subprocess.run(  # noqa: S603 - explicit configured tool, fixed operation, no shell
+            return process_start.run(
                 [self.config.executable, *arguments],
                 input=value,
                 capture_output=True,
@@ -81,7 +82,7 @@ class SecretService:
                 timeout=self.runtime.keyring_timeout_seconds,
                 check=False,
             )
-        except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise SetupError(f"project keyring command failed ({type(exc).__name__})") from exc
 
     def lookup(self, entry: str, field: str) -> str:

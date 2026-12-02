@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 
 import pytest
@@ -10,6 +9,7 @@ from pydantic import ValidationError
 from test_continuity import continuity as continuity
 from test_continuity import snapshot_text, state
 
+from anamnema import process_start
 from anamnema.continuity_state import StateFiles
 from anamnema.setup_config import SetupError
 from anamnema.snapshot_excerpt import chunk_entries, cut_mark, fit_entry
@@ -120,7 +120,8 @@ def test_guard_record_outlives_worker_until_temporary_inputs_are_removed(
         try:
             return actual(*args, **kwargs)
         finally:
-            assert record.is_file() and folder.is_dir()
+            assert record.is_file()
+            assert folder.is_dir()
             observed.append(record)
 
     monkeypatch.setattr("anamnema.snapshot_producer.run_worker", inspect)
@@ -130,7 +131,8 @@ def test_guard_record_outlives_worker_until_temporary_inputs_are_removed(
             producer.produce("session-one", source, "manual")
     else:
         producer.produce("session-one", source, "manual")
-    assert len(observed) == 1 and not observed[0].exists()
+    assert len(observed) == 1
+    assert not observed[0].exists()
     assert not list(producer.worker.input_root.iterdir())
 
 
@@ -148,19 +150,23 @@ def test_actual_worker_stages_then_existing_start_stop_flow_applies_and_spools(p
     original = path.read_bytes()
     result = producer.produce("session-one", path, "manual")
     files, held = state(core)
-    assert result["applied"] is False and held.snapshot and not held.snapshot.applied
+    assert result["applied"] is False
+    assert held.snapshot
+    assert not held.snapshot.applied
     assert "Fixture evidence preserved" in files.content(held.snapshot.blob)
     assert core.stop("session-one", "not applied yet") == ""
     context = core.start("session-one", "compact")
     _, applied = state(core)
-    assert applied.snapshot and core.snapshot_ack("session-one", applied.snapshot) in context
+    assert applied.snapshot
+    assert core.snapshot_ack("session-one", applied.snapshot) in context
     proof = "\n".join(f"{core.policy.read_marker} {r.token}" for r in applied.reads)
     proof += "\n" + core.snapshot_ack("session-one", applied.snapshot)
     assert core.stop("session-one", proof) == ""
     assert state(core)[1].snapshot is None
     assert (files.folder / core.policy.spool_directory / held.snapshot.blob).is_file()
     seen = report(producer)
-    assert seen["directory_mode"] == 0o700 and seen["inputs"][0]["mode"] == 0o600
+    assert seen["directory_mode"] == 0o700
+    assert seen["inputs"][0]["mode"] == 0o600
     arguments = seen["arguments"]
     offset = arguments.index("--print")
     assert arguments[offset : offset + len(producer.policy.worker_arguments)] == list(
@@ -220,7 +226,8 @@ def test_no_recorded_or_explicit_model_leaves_native_default_without_settings_lo
         '{"model":"project-model-not-to-load"}', encoding="utf-8"
     )
     result = producer.produce("session-one", transcript(tmp_path), "manual")
-    assert result["model"] is None and "--model" not in report(producer)["arguments"]
+    assert result["model"] is None
+    assert "--model" not in report(producer)["arguments"]
     cleaned(producer)
 
 
@@ -244,20 +251,23 @@ def test_worker_failure_preserves_prior_snapshot_and_cleans_process_inputs(
     before = state(producer.core)[1]
     behavior(producer, action, **({"body": body} if body is not None else {}))
     producer.policy = producer.policy.model_copy(update={"max_output_bytes": 4096})
+    failing_transcript = transcript(tmp_path)
     with pytest.raises(SetupError, match=error) as failure:
-        producer.produce("session-one", transcript(tmp_path), "manual")
+        producer.produce("session-one", failing_transcript, "manual")
     assert "fixture-sensitive-output" not in str(failure.value)
     assert state(producer.core)[1] == before
+    worker_report = report(producer)
     with pytest.raises(ProcessLookupError):
-        os.kill(report(producer)["pid"], 0)
+        os.kill(worker_report["pid"], 0)
     cleaned(producer)
 
 
 def test_applied_unread_snapshot_refuses_before_starting_worker(producer, tmp_path):
     producer.core.stage("session-one", snapshot_text(producer.core))
     producer.core.start("session-one", "compact")
+    unworkable_transcript = transcript(tmp_path)
     with pytest.raises(SetupError, match="no worker"):
-        producer.produce("session-one", transcript(tmp_path), "manual")
+        producer.produce("session-one", unworkable_transcript, "manual")
     assert not (tmp_path / "report.json").exists()
 
 
@@ -297,7 +307,8 @@ def test_shared_filter_boundary_model_and_marked_correction(producer, tmp_path):
     ]
     result = producer.produce("session-one", transcript(tmp_path, rows), "auto")
     text = "\n".join(item["text"] for item in report(producer)["inputs"])
-    assert "Fresh question" in text and "mistake:" in text
+    assert "Fresh question" in text
+    assert "mistake:" in text
     assert all(
         excluded not in text
         for excluded in (
@@ -309,7 +320,8 @@ def test_shared_filter_boundary_model_and_marked_correction(producer, tmp_path):
             "Sidechain",
         )
     )
-    assert result["model"] == "latest-model" and result["dialogue_entries"] == 2
+    assert result["model"] == "latest-model"
+    assert result["dialogue_entries"] == 2
 
 
 @pytest.mark.parametrize("kind", ["foreign", "invalid", "empty", "oversize", "symlink"])
@@ -329,7 +341,8 @@ def test_bad_transcript_never_starts_worker_or_creates_debt(producer, tmp_path, 
         path = linked
     with pytest.raises((SetupError, OSError)):
         producer.produce("session-one", path, "manual")
-    assert not (tmp_path / "report.json").exists() and not producer.core.config.state_root.exists()
+    assert not (tmp_path / "report.json").exists()
+    assert not producer.core.config.state_root.exists()
 
 
 def test_actual_excerpt_writer_obeys_byte_bound_for_scientific_marker(producer, tmp_path):
@@ -351,9 +364,11 @@ def test_utf8_format_grid(mark):
     for character in ("x", "\u00e9", "\U0001f600"):
         for size in (999, 1000, 1001, 1_000_000):
             body = fit_entry(character * size, 1000, mark)
-            assert len(body.encode("utf-8")) <= 1000 and "\ufffd" not in body
+            assert len(body.encode("utf-8")) <= 1000
+            assert "\ufffd" not in body
     chunks = chunk_entries(["old" + "a" * 600, "new" + "b" * 600], 1000, 1, mark)
-    assert len(chunks) == 1 and chunks[0].startswith("new")
+    assert len(chunks) == 1
+    assert chunks[0].startswith("new")
 
 
 @pytest.mark.parametrize(
@@ -384,7 +399,7 @@ def test_cli_precompute_is_actual_child_command_without_native_hooks(producer, t
         "--worker-config",
         str(config),
     ]
-    result = subprocess.run(  # noqa: S603 - own Python entry point and synthetic fixture paths
+    result = process_start.run(
         command,
         check=False,
         capture_output=True,
@@ -416,8 +431,10 @@ def test_policy_refuses_unsafe_duplicate_or_incomplete_worker_arguments(extra):
         index = raw["worker_arguments"].index("--effort")
         del raw["worker_arguments"][index : index + 2]
     raw["worker_arguments"] += extra
+    policy_type = type(policy)
+    dumps = json.dumps(raw)
     with pytest.raises(ValidationError):
-        type(policy).model_validate_json(json.dumps(raw))
+        policy_type.model_validate_json(dumps)
 
 
 def test_production_json_policy_roundtrip_is_a_positive_validation_control():
@@ -438,16 +455,19 @@ def test_security_values_are_checked_through_actual_json_policy_loader(flag, val
     policy = producer_policy()
     raw = policy.model_dump(mode="json")
     raw["worker_arguments"][raw["worker_arguments"].index(flag) + 1] = value
+    policy_type = type(policy)
+    policy_json = json.dumps(raw)
     with pytest.raises(ValidationError):
-        type(policy).model_validate_json(json.dumps(raw))
+        policy_type.model_validate_json(policy_json)
 
 
 def test_worker_input_root_cannot_overlap_managed_state(producer, tmp_path):
     producer.worker = producer.worker.model_copy(
         update={"input_root": producer.core.config.state_root}
     )
+    overlapping_transcript = transcript(tmp_path)
     with pytest.raises(SetupError, match="outside managed state"):
-        producer.produce("session-one", transcript(tmp_path), "manual")
+        producer.produce("session-one", overlapping_transcript, "manual")
     assert not (tmp_path / "report.json").exists()
 
 
@@ -499,7 +519,7 @@ def test_actual_precompact_cli_translates_only_valid_stdin(producer, tmp_path, c
         "--worker-config",
         str(config),
     ]
-    result = subprocess.run(  # noqa: S603 - own Python entry point and synthetic fixture paths
+    result = process_start.run(
         command,
         input=json.dumps(payload),
         check=False,
@@ -510,10 +530,12 @@ def test_actual_precompact_cli_translates_only_valid_stdin(producer, tmp_path, c
         cwd=tmp_path,
     )
     if change is None:
-        assert result.returncode == 0 and json.loads(result.stdout) == {}, result.stderr
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {}, result.stderr
         assert state(producer.core)[1].snapshot is not None
     else:
-        assert result.returncode == 2 and "continuity ERROR" in result.stderr
+        assert result.returncode == 2
+        assert "continuity ERROR" in result.stderr
         assert not (tmp_path / "report.json").exists()
         assert not producer.core.config.state_root.exists()
     cleaned(producer)
