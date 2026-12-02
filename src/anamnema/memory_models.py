@@ -173,6 +173,10 @@ class Correction(StrictModel):
     superseded_by: Nonempty | None = None
     rewrite: Nonempty | None = None
     session: Nonempty | None = None
+    # KinTools task #172: a check is weighed like a decision. What in the source supports the
+    # note, and each thing in it that speaks against; a partly or wrong check names at least one.
+    case_for: Nonempty | None = None
+    risks: tuple[Nonempty, ...] | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
@@ -189,6 +193,10 @@ class Correction(StrictModel):
             raise ValueError("only a partly check requires a rewrite")
         if self.superseded_by and self.outcome not in (Outcome.RIGHT, Outcome.OUTDATED):
             raise ValueError("only right/outdated may name a replacement")
+        if self.outcome in (Outcome.PARTLY, Outcome.WRONG) and not self.risks:
+            raise ValueError("a partly or wrong check names what in the source speaks against it")
+        if self.risks and any(not risk.strip() for risk in self.risks):
+            raise ValueError("a risk cannot be blank")
         return self
 
 

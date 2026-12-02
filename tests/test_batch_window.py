@@ -73,6 +73,7 @@ def test_lost_store_result_replays_known_notes_without_overwriting_intervening_c
                 id="batch-correction",
                 note=found,
                 outcome=Outcome.PARTLY,
+                risks=("the source says otherwise",),
                 reason="Original conversation checked",
                 against=(original.identity,),
                 rewrite="Retention is fourteen days.",

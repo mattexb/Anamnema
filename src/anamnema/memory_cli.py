@@ -41,6 +41,7 @@ from anamnema.concept_link_cli import (
 )
 from anamnema.condition_judge import ConditionCheck, condition_check, condition_policy
 from anamnema.continuity_state import source_text
+from anamnema.decide_cli import add_decide_arguments, decision_args
 from anamnema.extraction_config import extraction_config
 from anamnema.extraction_store import ExtractionStore
 from anamnema.fit_cli import add_fit_arguments, add_rating_arguments, run_fit, run_rating
@@ -120,6 +121,7 @@ COMMANDS = (
     "serve",
     "serve-reranker",
     "remember",
+    "decide",
     "concept",
     "fit",
     "rating",
@@ -170,6 +172,7 @@ def add_memory_commands(commands: CommandParsers) -> None:
         "lesson-rules": "set the match rules that bring an owned lesson before an action",
         "concept": "review the memory's proposed activity concepts, one decision per call",
         "remember": "write a fact, failure or principle by hand, kept as its own original",
+        "decide": "keep a challenged decision as one note: case for, risks, verdict, holds",
         "identity": "add or drop a critical identity entry; write the identity boot file",
         "image": "keep, read, link, replace or discard a picture; decide pasted ones",
         "clean": "plan or run the cleanup pass that marks repeated stored notes; undo, list",
@@ -274,6 +277,7 @@ _REVIEW_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "link-concepts": add_link_concepts_arguments,
     "loop-check": add_loop_arguments,
     "subject-report": _add_subject_report_arguments,
+    "decide": add_decide_arguments,
 }
 
 
@@ -301,7 +305,7 @@ def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> No
     """``remember`` and the card model file, then the extraction config its group shares."""
     if name == "remember":
         _add_remember_arguments(command)
-    if name in ("check", "serve", "build-cards", "remember"):
+    if name in ("check", "serve", "build-cards", "remember", "decide"):
         command.add_argument("--card-model-file", type=Path, required=name == "build-cards")
     if name in (
         "check",
@@ -310,6 +314,7 @@ def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> No
         "build-lessons",
         "name-notes",
         "remember",
+        "decide",
         "link-concepts",
     ):
         command.add_argument("--extraction-config", type=Path)
@@ -614,6 +619,9 @@ def _encoder_command(
         return run_naming(args, setup, archive, graph, encoder, sources)
     if args.command == "remember":
         return _run_remember(args, setup, archive, graph, original, sources, encoder)
+    if args.command == "decide":
+        stored = decision_args(args)
+        return _run_remember(stored, setup, archive, graph, original, sources, encoder)
     if args.command == "brief-ask":
         graph.ensure_schema()
         return run_brief_ask(args, graph, encoder, sources)

@@ -262,6 +262,7 @@ def test_correction_rebuild_keeps_old_bundle_and_uses_current_notes(briefing):
             id="briefing-correction",
             note=identity,
             outcome=Outcome.PARTLY,
+            risks=("the source says otherwise",),
             reason="Checked source",
             against=tuple(note["source_ids"]),
             rewrite="Retention is fourteen days.",
