@@ -238,6 +238,19 @@ def _advice_context(
     return context
 
 
+def _read_payload(stream: TextIO, policy: ActionHookPolicy) -> Any:
+    """The hook's JSON input, refused past its configured size bound.
+
+    Raises:
+        SetupError: When the input is longer than ``max_input_bytes``.
+        json.JSONDecodeError: When it is not JSON.
+    """
+    raw = stream.read(policy.max_input_bytes + 1)
+    if len(raw.encode("utf-8")) > policy.max_input_bytes:
+        raise SetupError("Claude hook input exceeds configured bound")
+    return json.loads(raw)
+
+
 def run_action(
     stream: TextIO,
     deployment: RecallDeployment,
@@ -245,11 +258,8 @@ def run_action(
     ask: Fetch = recall_hook.fetch,
 ) -> dict[str, Any]:
     """Native output: context, nothing, or a visible non-blocking notice on failure."""
-    raw = stream.read(policy.max_input_bytes + 1)
     try:
-        if len(raw.encode("utf-8")) > policy.max_input_bytes:
-            raise SetupError("Claude hook input exceeds configured bound")
-        payload = json.loads(raw)
+        payload = _read_payload(stream, policy)
         action = action_of(payload, deployment, policy)
         if action is None:
             return {}
@@ -265,12 +275,9 @@ def run_action(
         bearer = recall_hook.service_bearer(deployment, service)
         # A name the action uses brings its card, a read's too (the source project pre_tool).
         said = " ".join(str(given.get(k) or "") for k in policy.mention_fields).strip()
+        mentions = (f"{base}{service.mentions_path}", bearer, ask, policy)
         cards = (
-            first_mentions(
-                said, rest, (f"{base}{service.mentions_path}", bearer, ask, policy), policy
-            )
-            if rest is not None and not still and said
-            else None
+            first_mentions(said, rest, mentions, policy) if rest and not still and said else None
         )
         if only_reads(tool, command, (), policy.read_commands, policy.write_words):
             return _context(cards or "", policy)
@@ -284,21 +291,33 @@ def run_action(
             context = _advice_context(ask, (url, body, bearer), (rest, session, key), policy)
             context = "\n\n".join(part for part in (warning, context, cards) if part)
         except SetupError as exc:
-            if rest is not None:
-                rest_after_failure(rest, policy.retry_seconds)
-            print(f"action ERROR: {exc}", file=sys.stderr)
-            # The cards already count as brought: they come with the notice, never lost
-            # (the source project builds the whole answer before any of it counts).
-            shown = "\n\n".join(part for part in (warning, cards) if part)
-            return {
-                **_context(shown, policy),
-                "systemMessage": f"Lessons before this action skipped: {exc}",
-            }
+            return _advice_failed(exc, rest, (warning, cards), policy)
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"action ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Lessons before this action skipped: {exc}"}
     print("action SUCCESS", file=sys.stderr)
     return _context(context, policy)
+
+
+def _advice_failed(
+    exc: SetupError,
+    rest: Path | None,
+    shown_parts: tuple[str | None, str | None],
+    policy: ActionHookPolicy,
+) -> dict[str, Any]:
+    """The answer when the lessons could not be fetched: the warning and the cards, with a notice.
+
+    The cards already count as brought: they come with the notice, never lost (the source project builds
+    the whole answer before any of it counts).
+    """
+    if rest is not None:
+        rest_after_failure(rest, policy.retry_seconds)
+    print(f"action ERROR: {exc}", file=sys.stderr)
+    shown = "\n\n".join(part for part in shown_parts if part)
+    return {
+        **_context(shown, policy),
+        "systemMessage": f"Lessons before this action skipped: {exc}",
+    }
 
 
 def _names(value: object) -> list[str]:

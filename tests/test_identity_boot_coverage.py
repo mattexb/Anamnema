@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from test_identity import _reader, _row
 
+from anamnema import identity_boot
 from anamnema.identity_boot import BootFileError, export_boot, is_boot_file, read_boot
 
 
@@ -36,3 +37,23 @@ def test_an_export_replaces_a_damaged_file_without_keeping_it_as_the_last_good_o
     assert result == {"written": True, "revision": "r1", "count": 1}
     assert read_boot(path)[0]["revision"] == "r1"
     assert not path.with_name("critical.jsonl.prev").exists()
+
+
+def test_a_written_file_that_reads_back_short_is_refused_and_the_last_good_one_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "critical.jsonl"
+    export_boot(_reader("r1", [_row(1)]), path, "a")
+    good = path.read_text(encoding="utf-8")
+    real_read = identity_boot.read_boot
+
+    def short_read(target: Path) -> tuple[dict[str, object], list[dict[str, object]]]:
+        header, rows = real_read(target)
+        if target.name.endswith(".tmp"):
+            return {**header, "count": 0}, rows
+        return header, rows
+
+    monkeypatch.setattr(identity_boot, "read_boot", short_read)
+    with pytest.raises(BootFileError, match="count differs from the read"):
+        export_boot(_reader("r2", [_row(1), _row(2)]), path, "a")
+    assert path.read_text(encoding="utf-8") == good

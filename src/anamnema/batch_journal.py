@@ -235,16 +235,17 @@ class BatchExecution:
             raise SetupError("batch result does not match this worker's running stage")
 
         def update(state: BatchState) -> BatchState:
+            # The stage is this worker's running one, and the journal holds exactly the plan's
+            # stages, so it is always found.
             stages = list(state.stages)
-            for index, current in enumerate(stages):
-                if current.name == stage:
-                    if not current.attempts or current.attempts[-1].status != "running":
-                        raise SetupError("batch stage is no longer running")
-                    stages[index] = current.model_copy(
-                        update={"attempts": (*current.attempts[:-1], attempt)}
-                    )
-                    return state.model_copy(update={"stages": tuple(stages)})
-            raise SetupError("batch result names an unknown stage")
+            index = [current.name for current in stages].index(stage)
+            current = stages[index]
+            if not current.attempts or current.attempts[-1].status != "running":
+                raise SetupError("batch stage is no longer running")
+            stages[index] = current.model_copy(
+                update={"attempts": (*current.attempts[:-1], attempt)}
+            )
+            return state.model_copy(update={"stages": tuple(stages)})
 
         self.journal.transition(self._token, update)
         self._stage = None

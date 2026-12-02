@@ -172,12 +172,11 @@ class EntityQuestions:
         self.store.write(work)
 
     def _why_not_linked(self, instance: str, note: str, entity: str) -> str:
-        """What a refused unlink lacked: the note, or an entity of that exact name."""
+        """What a refused unlink lacked: the note, or an entity of that exact name (the refusal
+        matches every existing note and entity, so one of the two is missing)."""
         if self.open_ambiguities(instance, note) is None:
             return f"nothing changed: no note with the id {note!r}; give the full id"
-        if self.status(instance, entity) is None:
-            return f"nothing changed: no entity named exactly {entity!r}"
-        return f"nothing changed: the entity {entity!r} is {self.status(instance, entity)}"
+        return f"nothing changed: no entity named exactly {entity!r}"
 
     def _why_not_settled(self, instance: str, note: str, name: str, entity: str) -> str:
         """What a refused settle lacked: the note, its open line for the name, or the entity."""

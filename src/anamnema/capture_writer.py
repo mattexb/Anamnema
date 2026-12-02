@@ -130,6 +130,23 @@ class CaptureWriter:
             result["not_materialized"] += 1
         return note, not bool(inserted)
 
+    def _origin(self, mark: CaptureMark, kind: str, failures: dict[str, str]) -> CaptureOrigin:
+        """Where the mark came from; a principle names the failure its source line marked first.
+
+        ``failures`` maps a source line to the failure mark seen on it, and grows as marks pass.
+        """
+        lesson_of = failures.get(mark.source_id) if kind in self.policy.principle_kinds else None
+        if kind in self.policy.failure_kinds:
+            failures[mark.source_id] = mark.id
+        return CaptureOrigin(
+            source_id=mark.source_id,
+            index=mark.index,
+            marker=mark.marker,
+            text_digest=digest(mark.text),
+            entity=mark.entity,
+            lesson_of=lesson_of,
+        )
+
     def apply(self, instance: str, marks: tuple[CaptureMark, ...]) -> dict[str, Any]:
         """Verify every input first; committed prefixes are discoverable and safe to retry."""
         verified = self._verified(instance, marks)
@@ -147,19 +164,7 @@ class CaptureWriter:
         failures: dict[str, str] = {}
         for mark in verified:
             kind = self.policy.kinds[mark.marker]
-            lesson_of = (
-                failures.get(mark.source_id) if kind in self.policy.principle_kinds else None
-            )
-            if kind in self.policy.failure_kinds:
-                failures[mark.source_id] = mark.id
-            origin = CaptureOrigin(
-                source_id=mark.source_id,
-                index=mark.index,
-                marker=mark.marker,
-                text_digest=digest(mark.text),
-                entity=mark.entity,
-                lesson_of=lesson_of,
-            )
+            origin = self._origin(mark, kind, failures)
             note = self._note(instance, mark.id)
             existing = note is not None
             if note is None:

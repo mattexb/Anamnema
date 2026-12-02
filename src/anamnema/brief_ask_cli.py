@@ -101,31 +101,23 @@ def stack_of(args: argparse.Namespace) -> tuple[BriefStack, BriefFiles]:
     return stack, files
 
 
-def _state_file(args: argparse.Namespace) -> Path:
-    """The session's hook state file, beside which its subject and delivery logs live."""
-    deployment = recall_deployment(args.deployment)
-    path = state_path(deployment.state_dir, args.session) if deployment.state_dir else None
-    if path is None:
-        raise SetupError("brief-ask needs the recall deployment's state_dir and a plain session")
-    return path
-
-
-def _log_place(args: argparse.Namespace) -> tuple[Path, int]:
-    """The session's subject log and the owner's message the request comes at."""
+def _log_place(args: argparse.Namespace) -> tuple[Path, int, Path]:
+    """The session's subject log, the owner's message the request comes at, and the session's
+    hook state file, beside which its subject and delivery logs live."""
     deployment = recall_deployment(args.deployment)
     if deployment.instance != args.instance or deployment.state_dir is None:
         raise SetupError("brief-ask needs the instance's recall deployment with its state_dir")
     path = state_path(deployment.state_dir, args.session)
     if path is None:
         raise SetupError("session id is not a plain token")
-    return log_path(deployment.state_dir, args.session), load_session(path).messages
+    return log_path(deployment.state_dir, args.session), load_session(path).messages, path
 
 
 def run_brief_ask(
     args: argparse.Namespace, store: GraphStore, encoder: CPUEncoder, sources: SourceLookup
 ) -> dict[str, Any]:
     """Turn the subject into selectors, check what the session already holds, and build."""
-    record, message = _log_place(args)
+    record, message, state = _log_place(args)
     policy = subject_policy(args.subject_config)
     vector = encoder.encode([args.subject], passage=False)[0]
     found = resolve(store, vector, args.instance, policy)
@@ -169,7 +161,6 @@ def run_brief_ask(
         stack.deliver(args.session, str(built["briefing"])) if built["status"] == "ready" else None
     )
     if delivered:
-        state = _state_file(args)
         turn = (load_session(state).messages, load_session(state).windows)
         cited = [str(n) for n in cast(list[object], built["metadata"].get("cited") or [])]
         record_delivery(state, BRIEFING_CHANNEL, turn, cited, briefing=built["briefing"])
@@ -278,5 +269,5 @@ def _already_held(
 
 def run_subject_report(args: argparse.Namespace) -> dict[str, Any]:
     """The session's reminder and request counts."""
-    record, _ = _log_place(args)
+    record, _, _ = _log_place(args)
     return {"session": args.session, **counts(record)}

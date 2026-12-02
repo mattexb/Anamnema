@@ -9,7 +9,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Protocol, cast
 
 from anamnema import process_start
 from anamnema.setup_config import SetupError
@@ -112,6 +112,18 @@ def _read_chunk(
     return total
 
 
+def _send_input(
+    incoming: IO[bytes],
+    selector: selectors.BaseSelector,
+    input_data: bytes,
+    sent: int,
+    bounds: tuple[WorkerBounds, str],
+) -> int:
+    """Feed the next chunk of the worker's input; the pipe is registered only when input exists."""
+    policy, _ = bounds
+    return _feed(incoming, selector, input_data, sent, policy.read_chunk_bytes)
+
+
 def _collect(
     process: subprocess.Popen[bytes],
     policy: WorkerBounds,
@@ -120,31 +132,27 @@ def _collect(
     input_data: bytes | None,
 ) -> CommandResult:
     """Drain both pipes with a combined byte bound and one whole-invocation deadline."""
-    if process.stdout is None or process.stderr is None:
-        raise SetupError(f"{context} output pipes are unavailable")
-    output: dict[int, bytearray] = {
-        process.stdout.fileno(): bytearray(),
-        process.stderr.fileno(): bytearray(),
-    }
-    stdout = process.stdout.fileno()
+    out_pipe, err_pipe = process_start.output_pipes(process)
+    output: dict[int, bytearray] = {out_pipe.fileno(): bytearray(), err_pipe.fileno(): bytearray()}
+    stdout, stderr = out_pipe.fileno(), err_pipe.fileno()
     total, sent = 0, 0
     with selectors.DefaultSelector() as selector:
-        for stream in (process.stdout, process.stderr):
+        for stream in (out_pipe, err_pipe):
             selector.register(stream, selectors.EVENT_READ)
-        incoming = _open_input(process, selector, input_data)
+        _open_input(process, selector, input_data)
         while selector.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise SetupError(f"{context} timed out; previous state retained")
             for key, _ in selector.select(remaining):
                 if key.data == "input":
-                    if incoming is None or input_data is None:
-                        raise SetupError(f"{context} input pipe is unavailable")
-                    sent = _feed(incoming, selector, input_data, sent, policy.read_chunk_bytes)
+                    # Registered by _open_input only with the stdin pipe and non-empty input.
+                    incoming, data = cast(IO[bytes], key.fileobj), cast(bytes, input_data)
+                    sent = _send_input(incoming, selector, data, sent, (policy, context))
                 else:
                     total = _read_chunk(key, selector, policy, output[key.fd], total, context)
         code = process.wait(timeout=max(0, deadline - time.monotonic()))
-    return CommandResult(code, bytes(output[stdout]), bytes(output[process.stderr.fileno()]))
+    return CommandResult(code, bytes(output[stdout]), bytes(output[stderr]))
 
 
 def run_worker(

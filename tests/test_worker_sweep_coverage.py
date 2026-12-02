@@ -1,6 +1,7 @@
 """Real processes for the pidfd helpers, and a folder whose parent is already gone."""
 
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -85,3 +86,29 @@ def test_a_process_that_is_gone_has_no_identity(sleeper: subprocess.Popen[bytes]
     sleeper.wait()
     assert identity(gone) is None
     assert identity(0) is None
+
+
+def test_the_standard_library_pidfd_calls_are_used_where_python_has_them(
+    sleeper: subprocess.Popen[bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # This Python build lacks them; supply them, backed by the same kernel calls, and prove
+    # the helpers take that path on a build that has them.
+    used: list[str] = []
+
+    def stdlib_open(pid: int) -> int:
+        used.append("pidfd_open")
+        return worker_sweep._syscall(worker_sweep.PIDFD_OPEN, pid, 0)
+
+    def stdlib_send(descriptor: int, signum: int) -> None:
+        used.append("pidfd_send_signal")
+        worker_sweep._syscall(worker_sweep.PIDFD_SEND_SIGNAL, descriptor, signum, 0, 0)
+
+    monkeypatch.setattr(os, "pidfd_open", stdlib_open, raising=False)
+    monkeypatch.setattr(signal, "pidfd_send_signal", stdlib_send, raising=False)
+    descriptor = pidfd_open(sleeper.pid)
+    try:
+        pidfd_kill(descriptor)
+    finally:
+        os.close(descriptor)
+    assert sleeper.wait(timeout=5) == -signal.SIGKILL
+    assert used == ["pidfd_open", "pidfd_send_signal"]

@@ -251,14 +251,25 @@ def _came_back(
                 "channel": row.get("channel"),
                 "session": row.get("session"),
             }
-            if found.get("status") != "active" or found.get("wrong_open"):
-                state = {"status": found.get("status"), "wrong_open": bool(found.get("wrong_open"))}
-                misleading.append({**where, **state})
-                continue
-            trace = _trace_of(found, at, where)
-            if trace is not None:
-                traces.append(trace)
+            _file_delivery(found, at, where, (traces, misleading))
     return traces, misleading
+
+
+def _file_delivery(
+    found: dict[str, Any],
+    at: datetime,
+    where: dict[str, Any],
+    into: tuple[list[dict[str, Any]], list[dict[str, Any]]],
+) -> None:
+    """One delivered note: misleading when outdated or wrong, else its trace if it came back."""
+    traces, misleading = into
+    if found.get("status") != "active" or found.get("wrong_open"):
+        state = {"status": found.get("status"), "wrong_open": bool(found.get("wrong_open"))}
+        misleading.append({**where, **state})
+        return
+    trace = _trace_of(found, at, where)
+    if trace is not None:
+        traces.append(trace)
 
 
 def plain_line(result: dict[str, Any]) -> str:

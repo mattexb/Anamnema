@@ -12,8 +12,9 @@ added to the session's budget, the prompt searches still waiting for an answer, 
 compaction rebuilds that started or ended. Store-free, for the hooks.
 """
 
+import copy
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -155,7 +156,7 @@ def owner_line(
     turn, marks = take(state, path, budget)
     told, keys = background(state, rebuild_marks(state_directory, instance, session))
     record_session(path, (), 0, line_background=tuple(keys), **marks)
-    return line(replace(turn, background=told))
+    return line(copy.replace(turn, background=told))
 
 
 def _count(number: int, word: str) -> str:

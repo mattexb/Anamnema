@@ -1,6 +1,6 @@
 """Event-time source anchors prevent delayed capture from drifting to a newer turn."""
 
-from dataclasses import replace
+import copy
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -106,7 +106,7 @@ def select_capture(
         raise SetupError("capture selection names another transcript")
     _scope(snapshot, selection.instance, selection.session, policy)
     if selection.empty:
-        return replace(snapshot, records=())
+        return copy.replace(snapshot, records=())
     start = _position(snapshot.records, selection.start) if selection.start else -1
     if selection.mode == "stretch":
         if selection.end is None:
@@ -124,4 +124,4 @@ def select_capture(
             ),
             len(snapshot.records),
         )
-    return replace(snapshot, records=snapshot.records[start + 1 : end])
+    return copy.replace(snapshot, records=snapshot.records[start + 1 : end])

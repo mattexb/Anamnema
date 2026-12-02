@@ -131,3 +131,17 @@ def test_a_driver_outage_is_a_retryable_error_without_its_details(
     with pytest.raises(SetupError, match=r"snapshot pairing failed \(OperationFailure\)") as seen:
         pairing.run(SESSION)
     assert "synthetic-secret" not in str(seen.value)
+
+
+def test_a_snapshot_time_that_slips_past_verification_is_still_not_paired(
+    continuity: Any, snapshots: MongoSnapshots, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pairing = _pending(continuity, snapshots)
+    summary(snapshots, continuity, "2023-11-14T22:20:00Z")
+    collection = snapshots.archive.database[snapshots.policy.collection]
+    collection.update_one({}, {"$set": {"written_at": "2023-11-14T22:10:00"}})
+    # Verification normally refuses a time without a zone first; the pairing step keeps its own
+    # guard for the day that check changes.
+    monkeypatch.setattr(snapshots, "verify", lambda *_args: None)
+    with pytest.raises(SetupError, match="written time is invalid; pair unchanged"):
+        pairing.run(SESSION)

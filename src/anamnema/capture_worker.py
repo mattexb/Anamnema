@@ -2,6 +2,7 @@
 
 import sys
 import time
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -53,13 +54,11 @@ class LessonChainReport(BaseModel):
 
 
 def _lesson_command(
-    notes: tuple[str, ...], deployment: CaptureDeployment, verb: str = "build-lessons"
+    notes: tuple[str, ...], deployment: CaptureDeployment, model: Path, verb: str = "build-lessons"
 ) -> list[str]:
     """``build-lessons`` (or ``link-concepts``) for the capture's own advice notes, with the
-    capture's own files; both run on the deployment's lesson model."""
-    model = deployment.lesson_model_file
-    if model is None:
-        raise SetupError("the lesson step needs the deployment's lesson model")
+    capture's own files; both run on the deployment's lesson ``model``, which the caller has
+    already found deployed."""
     flag = "--lesson-model-file" if verb == "build-lessons" else "--model-file"
     command = [
         sys.executable,
@@ -108,7 +107,8 @@ def chain_lessons(
     """
     if not notes:
         return {"notes": 0, "placed": False, "reason": "no advice note owed a lesson"}
-    if deployment.lesson_model_file is None:
+    model = deployment.lesson_model_file
+    if model is None:
         return {"notes": len(notes), "placed": False, "reason": "no lesson model deployed"}
     remaining = min(policy.lesson_chain_seconds, deadline - time.monotonic())
     if remaining <= 0:
@@ -119,7 +119,7 @@ def chain_lessons(
     # aggregate); a link step that cannot run leaves them owed a link, and placing still runs.
     linked: JsonValue
     try:
-        command = _lesson_command(notes, deployment, "link-concepts")
+        command = _lesson_command(notes, deployment, model, "link-concepts")
         run_worker(command, deployment, bounds, "link step")
         linked = True
     except (OSError, ValueError) as exc:
@@ -129,7 +129,9 @@ def chain_lessons(
         return {"notes": len(notes), "linked": linked, "placed": False, "reason": "no time left"}
     bounds = policy.model_copy(update={"job_timeout_seconds": left})
     try:
-        output = run_worker(_lesson_command(notes, deployment), deployment, bounds, "lesson step")
+        output = run_worker(
+            _lesson_command(notes, deployment, model), deployment, bounds, "lesson step"
+        )
         report = LessonChainReport.model_validate_json(output)
     except (OSError, ValueError) as exc:
         return {

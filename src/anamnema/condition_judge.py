@@ -188,10 +188,9 @@ class Worker:
             reader = _Reader(process)
             message = {"type": "user", "message": {"role": "user", "content": prompt}}
             try:
-                if process.stdin is None:
-                    raise OSError("worker has no input")
-                process.stdin.write((json.dumps(message) + "\n").encode())
-                process.stdin.flush()
+                incoming, _ = process_start.pipes(process)
+                incoming.write((json.dumps(message) + "\n").encode())
+                incoming.flush()
                 answer = reader.result(time.monotonic() + seconds)
             except OSError, ValueError:
                 answer, reader.ended = None, True
@@ -263,8 +262,8 @@ class Worker:
         try:
             if now:
                 process.kill()
-            elif process.stdin is not None:
-                process.stdin.close()
+            else:
+                process_start.pipes(process)[0].close()
         except OSError:
             process.kill()
         threading.Thread(target=self._reap, args=(process,), daemon=True).start()
@@ -281,9 +280,7 @@ class _Reader:
     """The worker's output read up to its result line; a partial line is kept between reads."""
 
     def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        if process.stdout is None:
-            raise SetupError("condition judge worker has no output")
-        self._fd = process.stdout.fileno()
+        self._fd = process_start.pipes(process)[1].fileno()
         self._buffered = b""
         self.ended = False
 
