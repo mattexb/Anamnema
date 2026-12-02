@@ -127,6 +127,21 @@ def spoken_of(message: str, settings: HookSettings) -> str:
     return " ".join(parts[i] for i in sorted(kept) if i < len(parts))
 
 
+def _pointing(tokens: list[str], index: int, settings: HookSettings) -> str | None:
+    """Whether the words just before a memory word make it talk in general or of particular ones."""
+    kind = None
+    for before in reversed(tokens[max(0, index - settings.stale_lookback_words) : index]):
+        if before in settings.stale_general_words:
+            kind = "general"
+        elif before in settings.stale_specific_words or before[:1].isdigit():
+            kind = "specific"
+        elif before.endswith("'s"):
+            kind = "specific"
+        if kind:
+            break
+    return kind
+
+
 def names_a_line(lowered: str, settings: HookSettings) -> bool:
     """Whether a memory word in the sentence points at particular notes or lines.
 
@@ -143,16 +158,7 @@ def names_a_line(lowered: str, settings: HookSettings) -> bool:
             continue
         if not settings.stale_general_words:
             return True
-        kind = None
-        for before in reversed(tokens[max(0, index - settings.stale_lookback_words) : index]):
-            if before in settings.stale_general_words:
-                kind = "general"
-            elif before in settings.stale_specific_words or before[:1].isdigit():
-                kind = "specific"
-            elif before.endswith("'s"):
-                kind = "specific"
-            if kind:
-                break
+        kind = _pointing(tokens, index, settings)
         if kind == "specific" or (kind is None and not token.endswith("s")):
             return True
     return False

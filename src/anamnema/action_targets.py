@@ -309,22 +309,34 @@ def _peel(tokens: list[str], folder: str) -> tuple[list[str], str, str]:
             user = _sudo_user(tokens)
             tokens, _ = _skip_options(tokens, folder, frozenset(), SUDO_VALUE_OPTIONS)
         elif name in PLAIN_WRAPPERS:
-            tokens, _ = _skip_options(tokens, folder, frozenset(), WRAPPER_VALUE_OPTIONS)
-            if name == "timeout" and tokens:
-                tokens = tokens[1:]
+            tokens = _after_plain_wrapper(tokens, folder, name)
         elif name in SEPARATOR_WRAPPERS and "--" in tokens:
             tokens = tokens[tokens.index("--") + 1 :]
         elif name == "uv" and "run" in tokens:
-            before = tokens[: tokens.index("run")]
-            _, folder = _skip_options(before, folder, FOLDER_OPTIONS["uv"], UV_RUN_VALUE_OPTIONS)
-            tokens, _ = _skip_options(
-                tokens[tokens.index("run") :], folder, frozenset(), UV_RUN_VALUE_OPTIONS
-            )
+            tokens, folder = _after_uv_run(tokens, folder)
         else:
             break
     if tokens and Path(tokens[0]).name in FOLDER_OPTIONS:
         folder = _option_folder(tokens, folder, FOLDER_OPTIONS[Path(tokens[0]).name])
     return tokens, folder, user
+
+
+def _after_plain_wrapper(tokens: list[str], folder: str, name: str) -> list[str]:
+    """The command after a wrapper that only takes options; timeout also takes a duration."""
+    tokens, _ = _skip_options(tokens, folder, frozenset(), WRAPPER_VALUE_OPTIONS)
+    if name == "timeout" and tokens:
+        tokens = tokens[1:]
+    return tokens
+
+
+def _after_uv_run(tokens: list[str], folder: str) -> tuple[list[str], str]:
+    """The command after `uv ... run ...`, and the folder uv's own option moved it to."""
+    before = tokens[: tokens.index("run")]
+    _, folder = _skip_options(before, folder, FOLDER_OPTIONS["uv"], UV_RUN_VALUE_OPTIONS)
+    tokens, _ = _skip_options(
+        tokens[tokens.index("run") :], folder, frozenset(), UV_RUN_VALUE_OPTIONS
+    )
+    return tokens, folder
 
 
 def _skip_options(

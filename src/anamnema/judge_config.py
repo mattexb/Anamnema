@@ -12,6 +12,16 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
 
 
+def _is_required_value(flag: str, value: str | None, required: str) -> bool:
+    """Whether a worker option carries exactly the value the security floor demands."""
+    if flag not in {"--settings", "--mcp-config"}:
+        return value == required
+    try:
+        return json.loads(value or "null") == json.loads(required)
+    except ValueError:
+        return False
+
+
 class JudgePolicy(StrictModel):
     """A fresh print worker receives evidence through stdin, never filesystem tools."""
 
@@ -42,15 +52,7 @@ class JudgePolicy(StrictModel):
                 raise ValueError("judge arguments repeat or add an unsafe option")
             seen.add(flag)
             if flag in pairs:
-                value = next(arguments, None)
-                if flag in {"--settings", "--mcp-config"}:
-                    try:
-                        valid = json.loads(value or "null") == json.loads(pairs[flag])
-                    except ValueError:
-                        valid = False
-                else:
-                    valid = value == pairs[flag]
-                if not valid:
+                if not _is_required_value(flag, next(arguments, None), pairs[flag]):
                     raise ValueError("judge arguments weaken the tool-free security floor")
         if seen != pairs.keys() | switches:
             raise ValueError("judge arguments lack required isolation options")

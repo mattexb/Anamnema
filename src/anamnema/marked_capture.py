@@ -158,18 +158,15 @@ def record_marks(
     return tuple(marks)
 
 
-def captured_marks(
+def _open_stretch(
     snapshot: Snapshot,
     policy: CapturePolicy,
     speech: SpeechPolicy,
     *,
-    whole: bool = False,
-    last_turn: bool = False,
-) -> tuple[CaptureMark, ...]:
-    """Use the current open stretch by default; whole-file backstops retain stable IDs."""
-    policy.check(speech)
-    if whole and last_turn:
-        raise SetupError("whole and last-turn capture are mutually exclusive")
+    whole: bool,
+    last_turn: bool,
+) -> list[Record]:
+    """The conversation records after the last boundary, all of one instance and session."""
     records: list[Record] = []
     ownership: tuple[str, str, str] | None = None
     for record in snapshot.records:
@@ -185,6 +182,22 @@ def captured_marks(
             if last_turn and _owner_prompt(record, policy, speech):
                 records.clear()
             records.append(record)
+    return records
+
+
+def captured_marks(
+    snapshot: Snapshot,
+    policy: CapturePolicy,
+    speech: SpeechPolicy,
+    *,
+    whole: bool = False,
+    last_turn: bool = False,
+) -> tuple[CaptureMark, ...]:
+    """Use the current open stretch by default; whole-file backstops retain stable IDs."""
+    policy.check(speech)
+    if whole and last_turn:
+        raise SetupError("whole and last-turn capture are mutually exclusive")
+    records = _open_stretch(snapshot, policy, speech, whole=whole, last_turn=last_turn)
     marks: list[CaptureMark] = []
     seen: set[str] = set()
     for record in records:

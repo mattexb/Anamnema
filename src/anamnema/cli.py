@@ -7,6 +7,7 @@ import json
 import sys
 from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 from anamnema.action_hook import add_action_hook, run_action_hook
 from anamnema.batch_cli import add_window_batch, run_window_batch
@@ -165,112 +166,148 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+type _Outcome = tuple[Any, int | None, int]
+"""What a command prints, the JSON indent it prints with, and its exit status."""
+
+_HOOK_EVENTS = {
+    "recall-hook": "prompt",
+    "action-hook": "pre-tool",
+    "result-hook": "post-tool",
+    "window-hook": "session-start",
+    "review-hook": "stop",
+}
+
+
+def _exit_two_if(result: dict[str, Any], key: str) -> int:
+    return 2 if result.get(key) else 0
+
+
+def _run_capture_events(args: argparse.Namespace) -> _Outcome:
+    result = run_capture_events(args, sys.stdin)
+    return result, None, _exit_two_if(result, "failed")
+
+
+def _run_web_extract(args: argparse.Namespace) -> _Outcome:
+    result = run_web_extract(args)
+    return result, 2, 2 if result["failed"] else 0
+
+
+def _run_nightly(args: argparse.Namespace) -> _Outcome:
+    record = run_nightly(args)
+    return record, 2, 2 if record["failed"] else 0
+
+
+def _run_memory_command(args: argparse.Namespace) -> _Outcome:
+    result = run_memory(args)
+    unfinished = result.get("status") in {"failed", "partial"}
+    return result, 2, 2 if args.command in {"brief", "name-notes"} and unfinished else 0
+
+
+def _run_hook(args: argparse.Namespace) -> _Outcome:
+    runners = {
+        "recall-hook": run_recall_hook,
+        "action-hook": run_action_hook,
+        "result-hook": run_result_hook,
+        "window-hook": run_window_hook,
+        "review-hook": run_review_hook,
+    }
+    bound = hook_bound(args)
+    return (
+        timed_hook(args, _HOOK_EVENTS[args.command], runners[args.command], sys.stdin, bound),
+        None,
+        0,
+    )
+
+
+def _route_workflows(args: argparse.Namespace) -> _Outcome | None:
+    """The batch, capture, link and nightly commands; None when the command is not one."""
+    if args.command == "batch-window":
+        return run_window_batch(args), 2, 0
+    if args.command == "briefing":
+        return run_briefing_delivery(args), 2, 0
+    if args.command == "keyring":
+        return run_keyring(args, sys.stdin), None, 0
+    if args.command == "capture-events":
+        return _run_capture_events(args)
+    if args.command == "continuity":
+        return run_continuity(args, sys.stdin), None, 0
+    if args.command == "web-capture":
+        return run_web_capture(args, sys.stdin, chain_starter(args)), None, 0
+    if args.command == "web-run":
+        return run_web_run(args), 2, 0
+    if args.command == "web-extract":
+        return _run_web_extract(args)
+    if args.command == "link-entities":
+        return run_link_entities(args), 2, 0
+    if args.command == "rebuild-session":
+        return run_rebuild_session(args), 2, 0
+    if args.command == "nightly":
+        return _run_nightly(args)
+    return None
+
+
+def _route_session_commands(args: argparse.Namespace) -> _Outcome | None:
+    """The hooks, reports, installer and memory commands; None when the command is not one."""
+    if args.command in _HOOK_EVENTS:
+        return _run_hook(args)
+    if args.command == "usage":
+        return run_usage(args), 2, 0
+    if args.command == "windows":
+        return run_windows(args), 2, 0
+    if args.command == "flag":
+        return run_flag(args), None, 0
+    if args.command == "install":
+        return run_install(args), None, 0
+    if args.command == "briefing-refresh":
+        return run_briefing_refresh(args, sys.stdin), None, 0
+    if args.command in COMMANDS:
+        return _run_memory_command(args)
+    if args.command == "process":
+        return run_process(args), 2, 0
+    if args.command == "import":
+        return run_import(args), 2, 0
+    return None
+
+
+def _run_setup(args: argparse.Namespace) -> int:
+    if args.apply:
+        raise SetupError("setup only plans; install with `anamnema install --profile FILE --apply`")
+    if args.save and not args.wizard:
+        raise SetupError("--save requires --wizard; dry-run never writes an answer file")
+    if args.keyring_guide:
+        print(files("anamnema").joinpath("guides/keyring.md").read_text(encoding="utf-8"))
+        return 0
+    config = load_config(args.config)
+    if args.backend:
+        config = config.model_copy(update={"backend": args.backend})
+    saved = False
+    if args.wizard:
+        questions = Questions(sys.stdin, sys.stderr)
+        config = collect(config, questions)
+        if review(config, questions, args.save):
+            save_answers(args.save, config)
+            saved = True
+    report = plan(config, inspect_host(config))
+    if args.wizard:
+        report.update(mode="wizard", answers_saved=saved)
+    print(json.dumps(report, indent=2))
+    return 0 if report["prerequisites_found"] else 2
+
+
+def _run_command(args: argparse.Namespace) -> int:
+    outcome = _route_workflows(args) or _route_session_commands(args)
+    if outcome is None:
+        return _run_setup(args)
+    payload, indent, code = outcome
+    print(json.dumps(payload, indent=indent))
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     """Dispatch the selected workflow; unsupported execution fails visibly."""
     args = _parser().parse_args(argv)
     try:
-        if args.command == "batch-window":
-            print(json.dumps(run_window_batch(args), indent=2))
-            return 0
-        if args.command == "briefing":
-            print(json.dumps(run_briefing_delivery(args), indent=2))
-            return 0
-        if args.command == "keyring":
-            print(json.dumps(run_keyring(args, sys.stdin)))
-            return 0
-        if args.command == "capture-events":
-            result = run_capture_events(args, sys.stdin)
-            print(json.dumps(result))
-            return 2 if result.get("failed") else 0
-        if args.command == "continuity":
-            print(json.dumps(run_continuity(args, sys.stdin)))
-            return 0
-        if args.command == "web-capture":
-            print(json.dumps(run_web_capture(args, sys.stdin, chain_starter(args))))
-            return 0
-        if args.command == "web-run":
-            print(json.dumps(run_web_run(args), indent=2))
-            return 0
-        if args.command == "web-extract":
-            result = run_web_extract(args)
-            print(json.dumps(result, indent=2))
-            return 2 if result["failed"] else 0
-        if args.command == "link-entities":
-            print(json.dumps(run_link_entities(args), indent=2))
-            return 0
-        if args.command == "rebuild-session":
-            print(json.dumps(run_rebuild_session(args), indent=2))
-            return 0
-        if args.command == "nightly":
-            record = run_nightly(args)
-            print(json.dumps(record, indent=2))
-            return 2 if record["failed"] else 0
-        hooks = {
-            "recall-hook": ("prompt", run_recall_hook),
-            "action-hook": ("pre-tool", run_action_hook),
-            "result-hook": ("post-tool", run_result_hook),
-            "window-hook": ("session-start", run_window_hook),
-            "review-hook": ("stop", run_review_hook),
-        }
-        if args.command in hooks:
-            event, runner = hooks[args.command]
-            bound = hook_bound(args)
-            print(json.dumps(timed_hook(args, event, runner, sys.stdin, bound)))
-            return 0
-        if args.command == "usage":
-            print(json.dumps(run_usage(args), indent=2))
-            return 0
-        if args.command == "windows":
-            print(json.dumps(run_windows(args), indent=2))
-            return 0
-        if args.command == "flag":
-            print(json.dumps(run_flag(args)))
-            return 0
-        if args.command == "install":
-            print(json.dumps(run_install(args)))
-            return 0
-        if args.command == "briefing-refresh":
-            print(json.dumps(run_briefing_refresh(args, sys.stdin)))
-            return 0
-        if args.command in COMMANDS:
-            result = run_memory(args)
-            print(json.dumps(result, indent=2))
-            return (
-                2
-                if args.command in {"brief", "name-notes"}
-                and result.get("status") in {"failed", "partial"}
-                else 0
-            )
-        if args.command == "process":
-            print(json.dumps(run_process(args), indent=2))
-            return 0
-        if args.command == "import":
-            print(json.dumps(run_import(args), indent=2))
-            return 0
-        if args.apply:
-            raise SetupError(
-                "setup only plans; install with `anamnema install --profile FILE --apply`"
-            )
-        if args.save and not args.wizard:
-            raise SetupError("--save requires --wizard; dry-run never writes an answer file")
-        if args.keyring_guide:
-            print(files("anamnema").joinpath("guides/keyring.md").read_text(encoding="utf-8"))
-            return 0
-        config = load_config(args.config)
-        if args.backend:
-            config = config.model_copy(update={"backend": args.backend})
-        saved = False
-        if args.wizard:
-            questions = Questions(sys.stdin, sys.stderr)
-            config = collect(config, questions)
-            if review(config, questions, args.save):
-                save_answers(args.save, config)
-                saved = True
-        report = plan(config, inspect_host(config))
-        if args.wizard:
-            report.update(mode="wizard", answers_saved=saved)
-        print(json.dumps(report, indent=2))
-        return 0 if report["prerequisites_found"] else 2
+        return _run_command(args)
     except WizardCancelled, KeyboardInterrupt:
         print(
             json.dumps({"error": f"{args.command} cancelled; verified work, if any, is retained"}),

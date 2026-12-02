@@ -172,25 +172,7 @@ class CPUEncoder:
                 self.policy.embeddings_path,
                 {"model": self.policy.encoder_model, "input": list(prepared)},
             )
-            rows = answer.get("data")
-            found: dict[int, tuple[float, ...]] = {}
-            if not isinstance(rows, list):
-                raise SetupError("encoder returned no indexed vectors")
-            for row in rows:
-                if not isinstance(row, dict):
-                    raise SetupError("encoder returned an invalid vector row")
-                index, embedding = row.get("index"), row.get("embedding")
-                if type(index) is not int or index in found or not isinstance(embedding, list):
-                    raise SetupError("encoder returned duplicate or invalid vector indexes")
-                normalized = tuple(number(x) for x in embedding)
-                if len(normalized) != self.policy.dimensions or not any(normalized):
-                    raise SetupError(
-                        "encoder returned invalid dimensions or nonfinite/zero vectors"
-                    )
-                found[index] = normalized
-            if sorted(found) != list(range(len(batch))):
-                raise SetupError("encoder vector indexes differ from requested inputs")
-            vectors.extend(found[i] for i in range(len(batch)))
+            vectors.extend(_indexed_vectors(answer.get("data"), self.policy.dimensions, len(batch)))
         return tuple(vectors)
 
     def embed_note(self, text: str) -> Rewrite:
@@ -241,6 +223,27 @@ class CPUReranker:
         if sorted(found) != list(range(len(documents))):
             raise SetupError("reranker score indexes differ from requested documents")
         return [found[index] for index in range(len(documents))]
+
+
+def _indexed_vectors(rows: JsonValue, dimensions: int, count: int) -> list[tuple[float, ...]]:
+    """The encoder's rows as ``count`` vectors in request order, each of ``dimensions`` finite
+    numbers and not all zero; every index from 0 up appears exactly once."""
+    if not isinstance(rows, list):
+        raise SetupError("encoder returned no indexed vectors")
+    found: dict[int, tuple[float, ...]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise SetupError("encoder returned an invalid vector row")
+        index, embedding = row.get("index"), row.get("embedding")
+        if type(index) is not int or index in found or not isinstance(embedding, list):
+            raise SetupError("encoder returned duplicate or invalid vector indexes")
+        normalized = tuple(number(x) for x in embedding)
+        if len(normalized) != dimensions or not any(normalized):
+            raise SetupError("encoder returned invalid dimensions or nonfinite/zero vectors")
+        found[index] = normalized
+    if sorted(found) != list(range(count)):
+        raise SetupError("encoder vector indexes differ from requested inputs")
+    return [found[i] for i in range(count)]
 
 
 def number(value: JsonValue) -> float:

@@ -65,25 +65,31 @@ class MongoArchive:
                 if len(found) != len(wanted):
                     raise SetupError("archive read-back is incomplete; no completed receipt")
                 for document in found:
-                    identity = document.get("_id")
-                    expected = wanted.get(identity) if isinstance(identity, str) else None
-                    if expected is None or digest(decode_source(document, self.settings)) != digest(
-                        expected.source
-                    ):
-                        raise SetupError("archive source differs; no completed receipt")
-                    if canonical({key: document.get(key) for key in expected.core()}) != canonical(
-                        expected.core()
-                    ):
-                        raise SetupError("archive ownership/identity differs; no completed receipt")
-                    line = document.get("source_line")
-                    if type(line) is not int or line < 1:
-                        raise SetupError("archive source line is invalid; no completed receipt")
-                    if inserted and identity in inserted and line != expected.source_line:
-                        raise SetupError("new archive source line differs; no completed receipt")
+                    self._verify_document(document, wanted, inserted)
         except PyMongoError as exc:
             raise SetupError(
                 f"archive read-back failed ({type(exc).__name__}); safe to rerun"
             ) from exc
+
+    def _verify_document(
+        self, document: dict[str, Any], wanted: dict[str, Record], inserted: set[str] | None
+    ) -> None:
+        """One stored document must match the record it was written from."""
+        identity = document.get("_id")
+        expected = wanted.get(identity) if isinstance(identity, str) else None
+        if expected is None or digest(decode_source(document, self.settings)) != digest(
+            expected.source
+        ):
+            raise SetupError("archive source differs; no completed receipt")
+        if canonical({key: document.get(key) for key in expected.core()}) != canonical(
+            expected.core()
+        ):
+            raise SetupError("archive ownership/identity differs; no completed receipt")
+        line = document.get("source_line")
+        if type(line) is not int or line < 1:
+            raise SetupError("archive source line is invalid; no completed receipt")
+        if inserted and identity in inserted and line != expected.source_line:
+            raise SetupError("new archive source line differs; no completed receipt")
 
     def restore(self, instance: str, kind: Kind, identities: tuple[str, ...]) -> tuple[Record, ...]:
         """Recover only an explicit owned bounded identity set, retaining requested order."""

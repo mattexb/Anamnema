@@ -94,6 +94,42 @@ class CaptureWriter:
         records = self.sources.records(instance, (source,))
         return record_project([r.source for r in records])
 
+    def _insert_mark(
+        self,
+        instance: str,
+        mark: CaptureMark,
+        kind: str,
+        origin: CaptureOrigin,
+        result: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Store a mark not yet in the graph; the note and whether it was already there."""
+        if self.store.known(instance, mark.id):
+            result["not_materialized"] += 1
+            return None, False
+        vectors = self.encoder.embed_note(mark.text)
+        proposal = MemoryNote(
+            id=mark.id,
+            instance=instance,
+            text=mark.text,
+            kind=kind,
+            source_ids=(mark.source_id,),
+            session=mark.session,
+            substrate=mark.substrate,
+            window=None,
+            run=self.run,
+            said_at=mark.timestamp,
+            event_time=mark.timestamp if kind in self.policy.event_time_kinds else None,
+            capture_origin=origin,
+            facets=facets_of(mark.text, self._project(instance, mark.source_id), self.facets),
+            **vectors.model_dump(),
+        )
+        inserted = self.store.put(instance, (proposal,))
+        result["inserted"] += inserted
+        note = self._note(instance, mark.id)
+        if note is None:
+            result["not_materialized"] += 1
+        return note, not bool(inserted)
+
     def apply(self, instance: str, marks: tuple[CaptureMark, ...]) -> dict[str, Any]:
         """Verify every input first; committed prefixes are discoverable and safe to retry."""
         verified = self._verified(instance, marks)
@@ -127,34 +163,8 @@ class CaptureWriter:
             note = self._note(instance, mark.id)
             existing = note is not None
             if note is None:
-                if self.store.known(instance, mark.id):
-                    result["not_materialized"] += 1
-                    continue
-                vectors = self.encoder.embed_note(mark.text)
-                proposal = MemoryNote(
-                    id=mark.id,
-                    instance=instance,
-                    text=mark.text,
-                    kind=kind,
-                    source_ids=(mark.source_id,),
-                    session=mark.session,
-                    substrate=mark.substrate,
-                    window=None,
-                    run=self.run,
-                    said_at=mark.timestamp,
-                    event_time=mark.timestamp if kind in self.policy.event_time_kinds else None,
-                    capture_origin=origin,
-                    facets=facets_of(
-                        mark.text, self._project(instance, mark.source_id), self.facets
-                    ),
-                    **vectors.model_dump(),
-                )
-                inserted = self.store.put(instance, (proposal,))
-                result["inserted"] += inserted
-                existing = not bool(inserted)
-                note = self._note(instance, mark.id)
+                note, existing = self._insert_mark(instance, mark, kind, origin, result)
                 if note is None:
-                    result["not_materialized"] += 1
                     continue
             if note.get("run") != self.run:
                 raise MemoryConflict("capture policy changed; explicit migration is required")

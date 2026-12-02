@@ -133,6 +133,25 @@ def _archive_failure(args: argparse.Namespace, queue: CaptureQueue) -> dict[str,
         client.close()
 
 
+def _retry(args: argparse.Namespace, queue: CaptureQueue) -> dict[str, Any]:
+    """Retry one failed job; without --apply, only say what would be retried."""
+    if not args.apply:
+        return {"mode": "dry-run", "job": args.job, "retried": False}
+    rebound = (
+        configuration_digest(queue.deployment, queue.policy) if args.accept_config_change else None
+    )
+    return {"retried": True, "job": queue.retry(args.job, args.reason, rebound)}
+
+
+def _error_detail(exc: OSError | ValueError) -> str:
+    """The visible part of a capture error: a fixed phrase, or the setup text."""
+    if isinstance(exc, OSError):
+        return exc.strerror or "local IO failed"
+    if isinstance(exc, json.JSONDecodeError):
+        return f"invalid native JSON at line {exc.lineno}, column {exc.colno}"
+    return str(exc) if isinstance(exc, SetupError) else "input validation failed"
+
+
 def run_capture_events(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
     """Native capture errors are visible context, never a required-read Stop gate."""
     try:
@@ -144,23 +163,12 @@ def run_capture_events(args: argparse.Namespace, stream: TextIO) -> dict[str, An
         if args.capture_action == "archive-failure":
             return _archive_failure(args, queue)
         if args.capture_action == "retry":
-            if not args.apply:
-                return {"mode": "dry-run", "job": args.job, "retried": False}
-            rebound = (
-                configuration_digest(queue.deployment, queue.policy)
-                if args.accept_config_change
-                else None
-            )
-            return {"retried": True, "job": queue.retry(args.job, args.reason, rebound)}
+            return _retry(args, queue)
         if args.capture_action == "hook":
             return _hook(args, queue, stream)
         return _drain(args, queue)
     except (OSError, ValueError) as exc:
-        detail = str(exc) if isinstance(exc, SetupError) else "input validation failed"
-        if isinstance(exc, OSError):
-            detail = exc.strerror or "local IO failed"
-        elif isinstance(exc, json.JSONDecodeError):
-            detail = f"invalid native JSON at line {exc.lineno}, column {exc.colno}"
+        detail = _error_detail(exc)
         reason = f"capture {args.capture_action} ERROR ({type(exc).__name__}): {detail}"
         if args.capture_action != "hook" or not args.apply:
             raise SetupError(reason) from exc

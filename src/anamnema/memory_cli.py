@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
@@ -85,8 +86,14 @@ from anamnema.processing import prepare
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.reranker_service import create_reranker_app
 from anamnema.retrieval import Retriever
-from anamnema.retrieval_config import load_retrieval
-from anamnema.search_services import CPUEncoder, CPUReranker, LocalJSON, load_search_services
+from anamnema.retrieval_config import RetrievalSettings, load_retrieval
+from anamnema.search_services import (
+    CPUEncoder,
+    CPUReranker,
+    LocalJSON,
+    SearchServices,
+    load_search_services,
+)
 from anamnema.service_config import ServiceSettings, load_service
 from anamnema.setup_config import SetupConfig, SetupError, load_config
 from anamnema.source_display import SourceDisplay
@@ -178,189 +185,455 @@ def add_memory_commands(commands: CommandParsers) -> None:
     }
     for name, description in descriptions.items():
         command = commands.add_parser(name, help=description, description=description)
-        for option in (
-            "config",
-            "archive-config",
-            "memory-config",
-            "search-config",
-            "retrieval-config",
-            "service-config",
-            "source-config",
-            "speech-config",
-            "cards-config",
-            "lessons-config",
-            "naming-config",
-            "images-config",
-        ):
-            command.add_argument(
-                f"--{option}", type=Path, help="complete nonsecret JSON configuration"
-            )
-        if name not in ("serve", "serve-reranker"):
-            command.add_argument(
-                "--instance", required=True, help="assistant owning this local operation"
-            )
-        if name in CARD_COMMANDS:
-            add_card_arguments(name, command)
-        if name == "name-notes":
-            add_naming_arguments(command)
-        if name == "brief":
-            add_brief_arguments(command)
-        if name == "concept":
-            add_concept_arguments(command)
-        if name in LESSON_COMMANDS:
-            add_lesson_arguments(name, command)
-        if name == "capture":
-            add_capture_arguments(command)
-        if name == "serve":
-            command.add_argument(
-                "--condition-judge-config",
-                type=Path,
-                help="judge deployment (executable, cwd, model) that checks lesson conditions",
-            )
-        if name in ("check", "serve", "build-lessons", "remember"):
-            command.add_argument("--lesson-model-file", type=Path, required=name == "build-lessons")
-        if name == "identity":
-            add_identity_arguments(command)
-        if name == "image":
-            add_image_arguments(command)
-        if name == "clean":
-            add_clean_arguments(command)
-        if name == "merge-lessons":
-            add_merge_lessons_arguments(command)
-        if name == "brief-ask":
-            add_brief_ask_arguments(command)
-        if name == "fit":
-            add_fit_arguments(command)
-        if name == "rating":
-            add_rating_arguments(command)
-        if name == "turn":
-            add_turn_arguments(command)
-        if name == "link-concepts":
-            add_link_concepts_arguments(command)
-        if name == "loop-check":
-            add_loop_arguments(command)
-        if name == "subject-report":
-            command.add_argument("--session", required=True)
-            command.add_argument("--deployment", type=Path, required=True)
-        if name == "remember":
-            command.add_argument("--kind", required=True, choices=MANUAL_KINDS)
-            command.add_argument("--text", required=True)
-            command.add_argument("--author", help="who wrote it (default: the instance)")
-            command.add_argument("--session", help="the session it belongs to")
-            command.add_argument("--record", help="the transcript record it is about")
-            command.add_argument(
-                "--entity", action="append", default=[], help="add it to this card (repeatable)"
-            )
-            command.add_argument("--event-time", help="when the event happened (ISO), when known")
-            command.add_argument("--project", help="the project it belongs to, without --record")
-        if name in ("check", "serve", "build-cards", "remember"):
-            command.add_argument("--card-model-file", type=Path, required=name == "build-cards")
-        if name in (
-            "check",
-            "serve",
-            "build-cards",
-            "build-lessons",
-            "name-notes",
-            "remember",
-            "link-concepts",
-        ):
-            command.add_argument("--extraction-config", type=Path)
-        if name in ("source", "history", "unmerge"):
-            command.add_argument("--note", required=True)
-        if name == "unmerge":
-            command.add_argument("--reason", required=True)
-        if name == "source":
-            command.add_argument(
-                "--raw", action="store_true", help="include exact raw original records"
-            )
-        if name == "search":
-            command.add_argument("question")
-            command.add_argument("--page", type=int, default=1)
-            command.add_argument(
-                "--facet", action="append", default=[], help="exact kind=value identifier"
-            )
-            command.add_argument(
-                "--at", help="ask about this past time (ISO with its offset); default: now"
-            )
-        if name == "check":
-            command.add_argument(
-                "--file", type=Path, required=True, help="correction JSON document"
-            )
-        if name == "serve-reranker":
-            command.add_argument("--model-dir", type=Path, required=True)
-            command.add_argument("--onnx-config", type=Path)
-        if name == "web-store":
-            command.add_argument("--merge-config", type=Path)
-            command.add_argument("--merge-model-file", type=Path)
-            command.add_argument("--extraction-config", type=Path)
-            command.add_argument("--facts-dir", type=Path, required=True)
-            command.add_argument("--limit", type=int, default=1, help="facts files to store")
-        if name == "store":
-            command.add_argument("--merge-config", type=Path)
-            command.add_argument("--merge-model-file", type=Path)
-            command.add_argument("--file", type=Path, required=True)
-            command.add_argument("--session", required=True)
-            command.add_argument(
-                "--run", required=True, help="exact successful extraction run fingerprint"
-            )
-            command.add_argument("--closed", action="store_true")
-            for option in ("notes-config", "extraction-config"):
-                command.add_argument(f"--{option}", type=Path)
-            mode = command.add_mutually_exclusive_group()
-            mode.add_argument(
-                "--dry-run",
-                action="store_true",
-                help="report inputs without infrastructure (default)",
-            )
-            mode.add_argument(
-                "--apply", action="store_true", help="verify saved chunks/sources and insert memory"
-            )
+        _add_common_arguments(name, command)
+        _add_topic_arguments(name, command)
+        _add_model_arguments(name, command)
+        _add_review_arguments(name, command)
+        _add_self_notes_arguments(name, command)
+        _add_note_arguments(name, command)
+        _add_operation_arguments(name, command)
+
+
+_CONFIG_OPTIONS = (
+    "config",
+    "archive-config",
+    "memory-config",
+    "search-config",
+    "retrieval-config",
+    "service-config",
+    "source-config",
+    "speech-config",
+    "cards-config",
+    "lessons-config",
+    "naming-config",
+    "images-config",
+)
+
+
+def _add_common_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The configuration files every command takes, and the instance all but the services need."""
+    for option in _CONFIG_OPTIONS:
+        command.add_argument(f"--{option}", type=Path, help="complete nonsecret JSON configuration")
+    if name not in ("serve", "serve-reranker"):
+        command.add_argument(
+            "--instance", required=True, help="assistant owning this local operation"
+        )
+
+
+def _add_topic_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The arguments that belong to one family of commands (cards, lessons, briefs, capture)."""
+    if name in CARD_COMMANDS:
+        add_card_arguments(name, command)
+    if name in LESSON_COMMANDS:
+        add_lesson_arguments(name, command)
+    adder = _TOPIC_ADDERS.get(name)
+    if adder is not None:
+        adder(command)
+
+
+_TOPIC_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
+    "name-notes": add_naming_arguments,
+    "brief": add_brief_arguments,
+    "concept": add_concept_arguments,
+    "capture": add_capture_arguments,
+}
+
+
+def _add_serve_judge_argument(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--condition-judge-config",
+        type=Path,
+        help="judge deployment (executable, cwd, model) that checks lesson conditions",
+    )
+
+
+def _add_model_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The judge deployment of ``serve`` and the lesson model file of the commands that place."""
+    if name == "serve":
+        _add_serve_judge_argument(command)
+    if name in ("check", "serve", "build-lessons", "remember"):
+        command.add_argument("--lesson-model-file", type=Path, required=name == "build-lessons")
+
+
+def _add_subject_report_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--session", required=True)
+    command.add_argument("--deployment", type=Path, required=True)
+
+
+_REVIEW_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
+    "identity": add_identity_arguments,
+    "image": add_image_arguments,
+    "clean": add_clean_arguments,
+    "merge-lessons": add_merge_lessons_arguments,
+    "brief-ask": add_brief_ask_arguments,
+    "fit": add_fit_arguments,
+    "rating": add_rating_arguments,
+    "turn": add_turn_arguments,
+    "link-concepts": add_link_concepts_arguments,
+    "loop-check": add_loop_arguments,
+    "subject-report": _add_subject_report_arguments,
+}
+
+
+def _add_review_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The arguments of the commands that decide, review or report on stored memory."""
+    adder = _REVIEW_ADDERS.get(name)
+    if adder is not None:
+        adder(command)
+
+
+def _add_remember_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--kind", required=True, choices=MANUAL_KINDS)
+    command.add_argument("--text", required=True)
+    command.add_argument("--author", help="who wrote it (default: the instance)")
+    command.add_argument("--session", help="the session it belongs to")
+    command.add_argument("--record", help="the transcript record it is about")
+    command.add_argument(
+        "--entity", action="append", default=[], help="add it to this card (repeatable)"
+    )
+    command.add_argument("--event-time", help="when the event happened (ISO), when known")
+    command.add_argument("--project", help="the project it belongs to, without --record")
+
+
+def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """``remember`` and the card model file, then the extraction config its group shares."""
+    if name == "remember":
+        _add_remember_arguments(command)
+    if name in ("check", "serve", "build-cards", "remember"):
+        command.add_argument("--card-model-file", type=Path, required=name == "build-cards")
+    if name in (
+        "check",
+        "serve",
+        "build-cards",
+        "build-lessons",
+        "name-notes",
+        "remember",
+        "link-concepts",
+    ):
+        command.add_argument("--extraction-config", type=Path)
+
+
+def _add_note_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The note a command points at, and what it does with it."""
+    if name in ("source", "history", "unmerge"):
+        command.add_argument("--note", required=True)
+    if name == "unmerge":
+        command.add_argument("--reason", required=True)
+    if name == "source":
+        command.add_argument(
+            "--raw", action="store_true", help="include exact raw original records"
+        )
+
+
+def _add_search_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("question")
+    command.add_argument("--page", type=int, default=1)
+    command.add_argument("--facet", action="append", default=[], help="exact kind=value identifier")
+    command.add_argument(
+        "--at", help="ask about this past time (ISO with its offset); default: now"
+    )
+
+
+def _add_check_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--file", type=Path, required=True, help="correction JSON document")
+
+
+def _add_reranker_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--model-dir", type=Path, required=True)
+    command.add_argument("--onnx-config", type=Path)
+
+
+def _add_web_store_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--merge-config", type=Path)
+    command.add_argument("--merge-model-file", type=Path)
+    command.add_argument("--extraction-config", type=Path)
+    command.add_argument("--facts-dir", type=Path, required=True)
+    command.add_argument("--limit", type=int, default=1, help="facts files to store")
+
+
+def _add_store_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--merge-config", type=Path)
+    command.add_argument("--merge-model-file", type=Path)
+    command.add_argument("--file", type=Path, required=True)
+    command.add_argument("--session", required=True)
+    command.add_argument("--run", required=True, help="exact successful extraction run fingerprint")
+    command.add_argument("--closed", action="store_true")
+    for option in ("notes-config", "extraction-config"):
+        command.add_argument(f"--{option}", type=Path)
+    mode = command.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report inputs without infrastructure (default)",
+    )
+    mode.add_argument(
+        "--apply", action="store_true", help="verify saved chunks/sources and insert memory"
+    )
+
+
+_OPERATION_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
+    "search": _add_search_arguments,
+    "check": _add_check_arguments,
+    "serve-reranker": _add_reranker_arguments,
+    "web-store": _add_web_store_arguments,
+    "store": _add_store_arguments,
+}
+
+
+def _add_operation_arguments(name: str, command: argparse.ArgumentParser) -> None:
+    """The arguments of the operations that read, correct, serve or store."""
+    adder = _OPERATION_ADDERS.get(name)
+    if adder is not None:
+        adder(command)
+
+
+def _brief_preview(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The dry-run report of ``brief``; none when ``--apply`` goes on to the services."""
+    request = brief_request(args)
+    if args.apply and args.judge_config is None:
+        raise SetupError("brief --apply requires --judge-config")
+    if args.apply:
+        return None
+    return {
+        "mode": "dry-run",
+        "selectors": len(request.selectors),
+        "owned_selection_verified": False,
+        "model_called": False,
+        "files_written": False,
+    }
+
+
+def _name_notes_preview(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The dry-run report of ``name-notes``; none when ``--apply`` goes on."""
+    if args.sample is not None and not args.pending:
+        raise SetupError("--sample draws from the pending notes: give it with --pending")
+    if args.apply and args.model_file is None:
+        raise SetupError("naming apply requires --model-file")
+    if args.apply:
+        return None
+    return {
+        "mode": "dry-run",
+        "subjects_judged": False,
+        "graph_written": False,
+        "selection": "pending" if args.pending else "explicit",
+        "requested_notes": len(args.note or []),
+        "sample": args.sample,
+        "seed": args.seed if args.sample is not None else None,
+    }
+
+
+def _store_preview(args: argparse.Namespace) -> dict[str, Any]:
+    """The dry-run report of ``store``: the closed stretches the file holds."""
+    settings = archive_settings(args.archive_config)
+    snapshot = ClaudeAdapter(settings).read(
+        args.file, args.instance, args.session, closed=args.closed
+    )
+    return {
+        "mode": "dry-run",
+        "closed_stretches": len(prepare(snapshot).windows),
+        "run": args.run,
+        "saved_notes_verified": False,
+        "graph_written": False,
+    }
 
 
 def _local_preview(args: argparse.Namespace) -> tuple[CaptureInput | None, dict[str, Any] | None]:
     """Source preparation and no-op reports precede every credential/service operation."""
     if args.command == "brief":
-        request = brief_request(args)
-        if args.apply and args.judge_config is None:
-            raise SetupError("brief --apply requires --judge-config")
-        if not args.apply:
-            return None, {
-                "mode": "dry-run",
-                "selectors": len(request.selectors),
-                "owned_selection_verified": False,
-                "model_called": False,
-                "files_written": False,
-            }
-    if args.command == "name-notes" and args.sample is not None and not args.pending:
-        raise SetupError("--sample draws from the pending notes: give it with --pending")
-    if args.command == "name-notes" and args.apply and args.model_file is None:
-        raise SetupError("naming apply requires --model-file")
-    if args.command == "name-notes" and not args.apply:
-        return None, {
-            "mode": "dry-run",
-            "subjects_judged": False,
-            "graph_written": False,
-            "selection": "pending" if args.pending else "explicit",
-            "requested_notes": len(args.note or []),
-            "sample": args.sample,
-            "seed": args.seed if args.sample is not None else None,
-        }
+        preview = _brief_preview(args)
+        if preview is not None:
+            return None, preview
+    if args.command == "name-notes":
+        preview = _name_notes_preview(args)
+        if preview is not None:
+            return None, preview
     capture = prepare_capture(args) if args.command == "capture" else None
     if capture is not None and (not args.apply or not capture.marks):
         return capture, capture.preview(args.apply)
     if args.command == "store" and not args.apply:
-        settings = archive_settings(args.archive_config)
-        snapshot = ClaudeAdapter(settings).read(
-            args.file, args.instance, args.session, closed=args.closed
-        )
-        return None, {
-            "mode": "dry-run",
-            "closed_stretches": len(prepare(snapshot).windows),
-            "run": args.run,
-            "saved_notes_verified": False,
-            "graph_written": False,
-        }
+        return None, _store_preview(args)
     return capture, None
+
+
+def _serve_reranker(
+    args: argparse.Namespace,
+    setup: SetupConfig,
+    archive: ArchiveSettings,
+    service: ServiceSettings,
+    policy: SearchServices,
+) -> dict[str, Any]:
+    """Run the packaged reranker on its configured host and port until it stops."""
+    tokens = _tokens(setup, archive, service)
+    ranker = ONNXRanker(args.model_dir, load_onnx(args.onnx_config))
+    app = create_reranker_app(ranker, service, tokens, policy.rerank_path)
+    uvicorn.run(
+        app,
+        host=setup.services.reranker.host,
+        port=setup.services.reranker.port,
+        access_log=False,
+    )
+    return {"status": "success", "service": "reranker-stopped"}
+
+
+def _source_command(
+    args: argparse.Namespace,
+    setup: SetupConfig,
+    archive: ArchiveSettings,
+    graph: GraphStore,
+    sources: SourceLookup,
+) -> dict[str, Any] | None:
+    """The commands that need the sources but no encoder; none for any other command."""
+    if args.command == "source":
+        return sources.open_note(graph, args.instance, args.note, args.raw)
+    if args.command == "lesson-against":
+        return run_against(args, graph, sources)
+    if args.command == "brief":
+        return run_brief(args, graph, sources)
+    if args.command == "lesson-rules":
+        return run_rules(args, graph)
+    if args.command == "identity":
+        graph.ensure_schema()
+        return run_identity(args, graph)
+    if args.command == "concept":
+        graph.ensure_schema()
+        return run_concept(args, graph)
+    if args.command == "link-concepts":
+        graph.ensure_schema()
+        linker = None if args.status else concept_linker_for(args, setup, archive)
+        return run_link_concepts(args, graph, sources, linker)
+    return None
+
+
+def _run_capture(
+    args: argparse.Namespace,
+    capture: CaptureInput,
+    original: MongoArchive,
+    graph: GraphStore,
+    sources: SourceLookup,
+    encoder: CPUEncoder,
+) -> dict[str, Any]:
+    """Store the marked self-notes, then place the advice notes they made."""
+    graph.ensure_schema()
+    done = store_capture(capture, original, graph, sources, encoder)
+    ids: object = done.get("note_ids") or []
+    stored = [str(n) for n in cast(list[object], ids)] if isinstance(ids, list) else []
+    # The capture's own advice notes no lesson has judged: the capture worker places
+    # them at once (KinTools capture.chain), so a marked mistake never waits for a run.
+    p = capture.policy
+    owed = (
+        lesson_notes(
+            graph,
+            args.instance,
+            (*p.failure_kinds, *p.principle_kinds),
+            p.chain_limit,
+            stored,
+        )
+        if stored
+        else []
+    )
+    return {
+        **done,
+        "lesson_notes": owed,
+        "card_growth": grow_capture(args, capture, graph, stored),
+    }
+
+
+def _run_remember(
+    args: argparse.Namespace,
+    setup: SetupConfig,
+    archive: ArchiveSettings,
+    graph: GraphStore,
+    original: MongoArchive,
+    sources: SourceLookup,
+    encoder: CPUEncoder,
+) -> dict[str, Any]:
+    """Write one fact, failure or principle by hand; an advice note is linked and placed at once."""
+    graph.ensure_schema()
+    entry = Entry(
+        args.kind,
+        args.text,
+        args.author or args.instance,
+        args.session,
+        args.record,
+        tuple(args.entity),
+        args.event_time,
+        args.project,
+    )
+    # The lesson model is loaded before anything is written: a bad model or extraction
+    # file refuses the command with nothing stored, never after the note exists.
+    advice = args.kind in ADVICE_KINDS
+    builder = selected_lessons(args, setup, archive, graph, encoder, sources) if advice else None
+    linker = (
+        concept_linker_for(args, setup, archive, args.lesson_model_file)
+        if advice and args.lesson_model_file
+        else None
+    )
+    done = remember(
+        (graph, original, sources, encoder),
+        speech_policy(args.speech_config),
+        args.instance,
+        entry,
+        selected_builder(args, setup, archive, graph),
+    )
+    if advice and done.get("note"):
+        # A hand-written failure or principle is linked to its activities and joins a
+        # lesson at once, as a captured one is (KinTools remember); without the model
+        # it waits for the chain.
+        done["link_step"] = link_now(linker, graph, sources, args.instance, [str(done["note"])])
+        done["lesson_step"] = place_notes(builder, graph, args.instance, (str(done["note"]),))
+    return done
+
+
+def _encoder_command(
+    args: argparse.Namespace,
+    configs: tuple[SetupConfig, ArchiveSettings],
+    stores: tuple[GraphStore, MongoArchive, SourceLookup],
+    encoder: CPUEncoder,
+    capture: CaptureInput | None,
+) -> dict[str, Any] | None:
+    """The commands that need the encoder but no retrieval engine; none for any other."""
+    setup, archive = configs
+    graph, original, sources = stores
+    if args.command == "store":
+        graph.ensure_schema()
+        return _store(args, original, graph, sources, encoder)
+    if args.command == "web-store":
+        graph.ensure_schema()
+        return _web_store(args, original, graph, encoder)
+    if args.command == "image":
+        images = (image_policy(args.images_config), speech_policy(args.speech_config))
+        return run_image(args, graph, encoder, images)
+    if capture is not None:
+        return _run_capture(args, capture, original, graph, sources, encoder)
+    if args.command == "name-notes":
+        return run_naming(args, setup, archive, graph, encoder, sources)
+    if args.command == "remember":
+        return _run_remember(args, setup, archive, graph, original, sources, encoder)
+    if args.command == "brief-ask":
+        graph.ensure_schema()
+        return run_brief_ask(args, graph, encoder, sources)
+    if args.command == "merge-lessons":
+        graph.ensure_schema()
+        return run_merge_lessons(args, (setup, archive), graph, encoder, sources)
+    if args.command == "reword-lesson":
+        return run_reword(args, graph, encoder)
+    return None
+
+
+def _reranker_for(
+    args: argparse.Namespace,
+    setup: SetupConfig,
+    archive: ArchiveSettings,
+    policy: SearchServices,
+    retrieval: RetrievalSettings,
+) -> CPUReranker | None:
+    """The reranker client, when retrieval enables reranking."""
+    if not retrieval.rerank_enabled:
+        return None
+    token = keyring_secret(setup, archive, policy.reranker_keyring_entry, policy.token_field)
+    return CPUReranker(
+        LocalJSON(setup.services.reranker, policy, token, policy.rerank_timeout_seconds)
+    )
 
 
 def run_memory(args: argparse.Namespace) -> dict[str, Any]:
@@ -372,16 +645,7 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
     policy = load_search_services(args.search_config)
     service = load_service(args.service_config)
     if args.command == "serve-reranker":
-        tokens = _tokens(setup, archive, service)
-        ranker = ONNXRanker(args.model_dir, load_onnx(args.onnx_config))
-        app = create_reranker_app(ranker, service, tokens, policy.rerank_path)
-        uvicorn.run(
-            app,
-            host=setup.services.reranker.host,
-            port=setup.services.reranker.port,
-            access_log=False,
-        )
-        return {"status": "success", "service": "reranker-stopped"}
+        return _serve_reranker(args, setup, archive, service, policy)
     memory = load_memory(args.memory_config)
     with ExitStack() as resources:
         graph = connect_graph(setup, archive, memory)
@@ -395,124 +659,23 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
         windows = WindowStore(original, source_policy(args.source_config))
         display = SourceDisplay(windows, ClaudeSpeechReader(speech_policy(args.speech_config)))
         sources = SourceLookup(original, memory.max_items, memory.max_source_bytes, display)
-        if args.command == "source":
-            return sources.open_note(graph, args.instance, args.note, args.raw)
-        if args.command == "lesson-against":
-            return run_against(args, graph, sources)
-        if args.command == "brief":
-            return run_brief(args, graph, sources)
-        if args.command == "lesson-rules":
-            return run_rules(args, graph)
-        if args.command == "identity":
-            graph.ensure_schema()
-            return run_identity(args, graph)
-        if args.command == "concept":
-            graph.ensure_schema()
-            return run_concept(args, graph)
-        if args.command == "link-concepts":
-            graph.ensure_schema()
-            linker = None if args.status else concept_linker_for(args, setup, archive)
-            return run_link_concepts(args, graph, sources, linker)
+        sourced = _source_command(args, setup, archive, graph, sources)
+        if sourced is not None:
+            return sourced
         token = keyring_secret(setup, archive, policy.encoder_keyring_entry, policy.token_field)
         encoder = CPUEncoder(
             LocalJSON(setup.services.encoder, policy, token, policy.timeout_seconds)
         )
-        if args.command == "store":
-            graph.ensure_schema()
-            return _store(args, original, graph, sources, encoder)
-        if args.command == "web-store":
-            graph.ensure_schema()
-            return _web_store(args, original, graph, encoder)
-        if args.command == "image":
-            images = (image_policy(args.images_config), speech_policy(args.speech_config))
-            return run_image(args, graph, encoder, images)
-        if capture is not None:
-            graph.ensure_schema()
-            done = store_capture(capture, original, graph, sources, encoder)
-            ids: object = done.get("note_ids") or []
-            stored = [str(n) for n in cast(list[object], ids)] if isinstance(ids, list) else []
-            # The capture's own advice notes no lesson has judged: the capture worker places
-            # them at once (KinTools capture.chain), so a marked mistake never waits for a run.
-            p = capture.policy
-            owed = (
-                lesson_notes(
-                    graph,
-                    args.instance,
-                    (*p.failure_kinds, *p.principle_kinds),
-                    p.chain_limit,
-                    stored,
-                )
-                if stored
-                else []
-            )
-            return {
-                **done,
-                "lesson_notes": owed,
-                "card_growth": grow_capture(args, capture, graph, stored),
-            }
-        if args.command == "name-notes":
-            return run_naming(args, setup, archive, graph, encoder, sources)
-        if args.command == "remember":
-            graph.ensure_schema()
-            entry = Entry(
-                args.kind,
-                args.text,
-                args.author or args.instance,
-                args.session,
-                args.record,
-                tuple(args.entity),
-                args.event_time,
-                args.project,
-            )
-            # The lesson model is loaded before anything is written: a bad model or extraction
-            # file refuses the command with nothing stored, never after the note exists.
-            advice = args.kind in ADVICE_KINDS
-            builder = (
-                selected_lessons(args, setup, archive, graph, encoder, sources) if advice else None
-            )
-            linker = (
-                concept_linker_for(args, setup, archive, args.lesson_model_file)
-                if advice and args.lesson_model_file
-                else None
-            )
-            done = remember(
-                (graph, original, sources, encoder),
-                speech_policy(args.speech_config),
-                args.instance,
-                entry,
-                selected_builder(args, setup, archive, graph),
-            )
-            if advice and done.get("note"):
-                # A hand-written failure or principle is linked to its activities and joins a
-                # lesson at once, as a captured one is (KinTools remember); without the model
-                # it waits for the chain.
-                done["link_step"] = link_now(
-                    linker, graph, sources, args.instance, [str(done["note"])]
-                )
-                done["lesson_step"] = place_notes(
-                    builder, graph, args.instance, (str(done["note"]),)
-                )
-            return done
-        if args.command == "brief-ask":
-            graph.ensure_schema()
-            return run_brief_ask(args, graph, encoder, sources)
-        if args.command == "merge-lessons":
-            graph.ensure_schema()
-            return run_merge_lessons(args, (setup, archive), graph, encoder, sources)
-        if args.command == "reword-lesson":
-            return run_reword(args, graph, encoder)
+        encoded = _encoder_command(
+            args, (setup, archive), (graph, original, sources), encoder, capture
+        )
+        if encoded is not None:
+            return encoded
         lessons = selected_lessons(args, setup, archive, graph, encoder, sources)
         if args.command == "build-lessons":
             return run_lessons(args, lessons, graph)
         retrieval = load_retrieval(args.retrieval_config)
-        reranker = None
-        if retrieval.rerank_enabled:
-            token = keyring_secret(
-                setup, archive, policy.reranker_keyring_entry, policy.token_field
-            )
-            reranker = CPUReranker(
-                LocalJSON(setup.services.reranker, policy, token, policy.rerank_timeout_seconds)
-            )
+        reranker = _reranker_for(args, setup, archive, policy, retrieval)
         cards = selected_builder(args, setup, archive, graph)
         engine = MemoryEngine(
             graph,

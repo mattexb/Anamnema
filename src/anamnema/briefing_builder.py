@@ -9,7 +9,7 @@ from anamnema.archive_models import canonical, digest
 from anamnema.briefing_change import changed_since, rebuild_policy
 from anamnema.briefing_condense import CUT_FOR_SIZE, condense
 from anamnema.briefing_files import BriefFiles
-from anamnema.briefing_inputs import prepare_briefing
+from anamnema.briefing_inputs import BriefInputs, prepare_briefing
 from anamnema.briefing_models import (
     LOST_IN_COMBINING,
     UNACCOUNTED,
@@ -109,37 +109,13 @@ class BriefBuilder:
             raise SetupError("briefing selectors resolved no owned notes; nothing generated")
         ledger = BriefLedger(tuple(str(note["id"]) for note in selected.notes))
         ledger.problems.extend("unresolved selector: " + key for key in selected.unresolved)
-        sources: dict[str, list[str]] = {}
-        eligible: list[dict[str, Any]] = []
-        for note in selected.notes:
-            identity = str(note["id"])
-            try:
-                sources[identity] = self._rows(instance, note)
-            except SetupError as exc:
-                ledger.problems.append("source unavailable: " + identity + ": " + str(exc))
-                continue
-            eligible.append(note)
+        sources, eligible = self._read_sources(instance, selected.notes, ledger)
         inputs = prepare_briefing(eligible, sources, self.policy, self.speech)
         # Past the read limit the first notes are read and the rest left as a tail: the first
         # page is still served, never nothing (KinTools ``_within_reach``).
         ledger.beyond = set(inputs.unread)
-        warnings: list[str] = []
-        if inputs.broad:
-            warnings.append(self.policy.broad_warning)
-        if inputs.unread:
-            read = len(selected.notes) - len(inputs.unread)
-            found = len(selected.notes)
-            warnings.append(self.policy.partial_warning.format(read=read, found=found))
-        models: set[str] = set()
-        for batch in inputs.batches:
-            prompt = self.policy.instructions + "\n\nSubject: " + subject + "\n\n" + batch.text
-            try:
-                result = self.judge.judge(prompt, BriefAnswer)
-            except SetupError as exc:
-                ledger.problems.append("read batch failed: " + str(exc))
-                continue
-            ledger.read(result.answer, batch.labels)
-            models.update(result.models)
+        warnings = self._warnings(inputs, len(selected.notes))
+        models = self._read_batches(subject, inputs, ledger)
         if len(inputs.batches) > 1 and ledger.claims:
             self._combine(subject, ledger, models)
         rendered = render_briefing(subject, ledger, self.policy, warnings=warnings)
@@ -199,6 +175,43 @@ class BriefBuilder:
             "metadata": manifest.metadata,
             "condensed": condensed,
         }
+
+    def _read_sources(
+        self, instance: str, notes: list[dict[str, Any]], ledger: BriefLedger
+    ) -> tuple[dict[str, list[str]], list[dict[str, Any]]]:
+        sources: dict[str, list[str]] = {}
+        eligible: list[dict[str, Any]] = []
+        for note in notes:
+            identity = str(note["id"])
+            try:
+                sources[identity] = self._rows(instance, note)
+            except SetupError as exc:
+                ledger.problems.append("source unavailable: " + identity + ": " + str(exc))
+                continue
+            eligible.append(note)
+        return sources, eligible
+
+    def _warnings(self, inputs: BriefInputs, found: int) -> list[str]:
+        warnings: list[str] = []
+        if inputs.broad:
+            warnings.append(self.policy.broad_warning)
+        if inputs.unread:
+            read = found - len(inputs.unread)
+            warnings.append(self.policy.partial_warning.format(read=read, found=found))
+        return warnings
+
+    def _read_batches(self, subject: str, inputs: BriefInputs, ledger: BriefLedger) -> set[str]:
+        models: set[str] = set()
+        for batch in inputs.batches:
+            prompt = self.policy.instructions + "\n\nSubject: " + subject + "\n\n" + batch.text
+            try:
+                result = self.judge.judge(prompt, BriefAnswer)
+            except SetupError as exc:
+                ledger.problems.append("read batch failed: " + str(exc))
+                continue
+            ledger.read(result.answer, batch.labels)
+            models.update(result.models)
+        return models
 
     def _rows(self, instance: str, note: dict[str, Any]) -> list[str]:
         opened = self.sources.open_note(self.graph, instance, str(note["id"]))

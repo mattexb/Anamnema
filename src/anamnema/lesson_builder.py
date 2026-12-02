@@ -124,6 +124,49 @@ class LessonBuilder:
             "rejected_concepts": judged.rejected,
         }
 
+    def _note_source(self, instance: str, identity: str) -> dict[str, Any]:
+        """The note's token with its bounded, verified source rows around the cited ones."""
+        policy = self.writer.policy
+        token = self.graph.sources(instance, (identity,))[0]
+        opened = self.sources.open_note(self.graph.store, instance, identity)
+        context = opened.get("context")
+        if not isinstance(context, dict) or context.get("status") == "unavailable":
+            raise SetupError("lesson generation requires verified attributed source context")
+        raw_rows = opened.get("rows")
+        if not isinstance(raw_rows, list) or not raw_rows:
+            raise SetupError("lesson source context contains no attributed dialogue")
+        if any(not isinstance(row, dict) for row in raw_rows):
+            raise SetupError("lesson source context contains an invalid dialogue row")
+        rows = [row for row in raw_rows if isinstance(row, dict)]
+        positions = [i for i, row in enumerate(rows) if row.get("cited") is True]
+        if not positions:
+            raise SetupError("lesson context has no attributable cited dialogue")
+        chosen = sorted(
+            sorted(
+                range(len(rows)),
+                key=lambda i, positions=positions: (
+                    i not in positions,
+                    min(abs(i - anchor) for anchor in positions),
+                    i,
+                ),
+            )[: policy.source_rows]
+        )
+        bounded = [
+            {**rows[i], "text": str(rows[i]["text"])[: policy.row_characters]} for i in chosen
+        ]
+        return {
+            **token,
+            "source": {
+                "rows": bounded,
+                "context": context,
+                "generation_clipped": len(rows) > policy.source_rows
+                or any(
+                    len(str(row.get("text", ""))) > policy.row_characters
+                    for row in (rows[i] for i in chosen)
+                ),
+            },
+        }
+
     def _inputs(
         self, instance: str, identities: tuple[str, ...], *, retained: bool = False
     ) -> tuple[list[dict[str, Any]], list[str]]:
@@ -148,47 +191,7 @@ class LessonBuilder:
             if note["wrong_open"] or note["status"] != "active":
                 held.append(identity)
                 continue
-            token = self.graph.sources(instance, (identity,))[0]
-            opened = self.sources.open_note(self.graph.store, instance, identity)
-            context = opened.get("context")
-            if not isinstance(context, dict) or context.get("status") == "unavailable":
-                raise SetupError("lesson generation requires verified attributed source context")
-            raw_rows = opened.get("rows")
-            if not isinstance(raw_rows, list) or not raw_rows:
-                raise SetupError("lesson source context contains no attributed dialogue")
-            if any(not isinstance(row, dict) for row in raw_rows):
-                raise SetupError("lesson source context contains an invalid dialogue row")
-            rows = [row for row in raw_rows if isinstance(row, dict)]
-            positions = [i for i, row in enumerate(rows) if row.get("cited") is True]
-            if not positions:
-                raise SetupError("lesson context has no attributable cited dialogue")
-            chosen = sorted(
-                sorted(
-                    range(len(rows)),
-                    key=lambda i, positions=positions: (
-                        i not in positions,
-                        min(abs(i - anchor) for anchor in positions),
-                        i,
-                    ),
-                )[: policy.source_rows]
-            )
-            bounded = [
-                {**rows[i], "text": str(rows[i]["text"])[: policy.row_characters]} for i in chosen
-            ]
-            notes.append(
-                {
-                    **token,
-                    "source": {
-                        "rows": bounded,
-                        "context": context,
-                        "generation_clipped": len(rows) > policy.source_rows
-                        or any(
-                            len(str(row.get("text", ""))) > policy.row_characters
-                            for row in (rows[i] for i in chosen)
-                        ),
-                    },
-                }
-            )
+            notes.append(self._note_source(instance, identity))
         return notes, held
 
     def _write(

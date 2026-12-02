@@ -33,6 +33,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Self, cast
@@ -335,6 +336,25 @@ class ConditionCheck:
         Returns:
             The holding routes per lesson; routes the model gave no answer for are left out.
         """
+        known, asked = self._cached(action, cwd, lessons)
+        if asked:
+            conditions = "\n".join(
+                f"{label}: {lessons_route(lessons, item)}" for label, item in asked.items()
+            )
+            text = f"folder: {cwd or ''}\n{action}"
+            prompt = self._policy.prompt.format(action=text, conditions=conditions)
+            if len(prompt.encode("utf-8")) > self._policy.max_prompt_bytes:
+                return _sorted(known)
+            keep = partial(self._keep, asked)
+            answer = self._ask(prompt, self._policy.answer_seconds, keep)
+            for lesson_id, indexes in (keep(answer) if answer is not None else {}).items():
+                known.setdefault(lesson_id, []).extend(indexes)
+        return _sorted(known)
+
+    def _cached(
+        self, action: str, cwd: str | None, lessons: list[dict[str, Any]]
+    ) -> tuple[Holding, dict[str, tuple[str, int, str]]]:
+        """The routes the cache says hold, and the routes it has no answer for, by label."""
         known: Holding = {}
         asked: dict[str, tuple[str, int, str]] = {}
         for lesson in lessons:
@@ -345,27 +365,15 @@ class ConditionCheck:
                     asked[f"r{len(asked) + 1}"] = (lesson["id"], index, key)
                 elif kept:
                     known.setdefault(lesson["id"], []).append(index)
-        if asked:
-            conditions = "\n".join(
-                f"{label}: {lessons_route(lessons, item)}" for label, item in asked.items()
-            )
-            text = f"folder: {cwd or ''}\n{action}"
-            prompt = self._policy.prompt.format(action=text, conditions=conditions)
-            if len(prompt.encode("utf-8")) > self._policy.max_prompt_bytes:
-                return _sorted(known)
+        return known, asked
 
-            def keep(answer: list[str]) -> Holding:
-                said, holding = set(answer), cast(Holding, {})
-                self._cache.put({key: label in said for label, (_, _, key) in asked.items()})
-                for label, (lesson_id, index, _) in asked.items():
-                    if label in said:
-                        holding.setdefault(lesson_id, []).append(index)
-                return holding
-
-            answer = self._ask(prompt, self._policy.answer_seconds, keep)
-            for lesson_id, indexes in (keep(answer) if answer is not None else {}).items():
-                known.setdefault(lesson_id, []).extend(indexes)
-        return _sorted(known)
+    def _keep(self, asked: dict[str, tuple[str, int, str]], answer: list[str]) -> Holding:
+        said, holding = set(answer), cast(Holding, {})
+        self._cache.put({key: label in said for label, (_, _, key) in asked.items()})
+        for label, (lesson_id, index, _) in asked.items():
+            if label in said:
+                holding.setdefault(lesson_id, []).append(index)
+        return holding
 
     def _key(self, action: str, cwd: str | None, lesson: str, condition: str) -> str:
         raw = json.dumps([self._policy.version, cwd or "", action, lesson, condition])

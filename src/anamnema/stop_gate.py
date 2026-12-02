@@ -237,6 +237,15 @@ def _save_seen(cache: Path | None, transcript: Path, seen: _Seen) -> None:
         return
 
 
+def _note_launches(entry: Any, launched: dict[str, str]) -> None:
+    """Record, by first sight, each launch this entry's results report."""
+    for result in _results(entry):
+        for pattern in LAUNCHED:
+            match = pattern.match(result)
+            if match:
+                launched.setdefault(match[1], str(entry.get("timestamp") or ""))
+
+
 def _scan(raw: bytes, launched: dict[str, str], ended: set[str]) -> None:
     """Add the launches and ends found in these whole lines."""
     for line in raw.splitlines():
@@ -247,11 +256,7 @@ def _scan(raw: bytes, launched: dict[str, str], ended: set[str]) -> None:
         except ValueError:
             continue
         text = _text(entry)
-        for result in _results(entry):
-            for pattern in LAUNCHED:
-                match = pattern.match(result)
-                if match:
-                    launched.setdefault(match[1], str(entry.get("timestamp") or ""))
+        _note_launches(entry, launched)
         for pattern in ENDED:
             ended.update(pattern.findall(text.replace("\n", " ")))
 

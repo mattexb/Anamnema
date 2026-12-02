@@ -158,6 +158,74 @@ def _ids_in(text: str, ids: dict[str, str]) -> str:
     return LABEL.sub(lambda match: ids.get(match.group(0), match.group(0)), text)
 
 
+def _merge_refusal(
+    item: AnsweredMerge,
+    lesson_ids: dict[str, str],
+    joined: list[str],
+    group_of: dict[str, int],
+    used: set[str],
+) -> str | None:
+    """Why a merge cannot stand on its lessons, or None when they hold."""
+    unknown = [label for label in item.lessons if label not in lesson_ids]
+    if unknown:
+        return f"unknown lessons {unknown}"
+    if len(joined) < 2:
+        return "fewer than two lessons"
+    if len({group_of[i] for i in joined}) > 1:
+        return "lessons of different groups"
+    if used & set(joined):
+        return "a lesson already merged in this answer"
+    return None
+
+
+def _kept_routes(
+    item: AnsweredMerge,
+    number: int,
+    note_ids: dict[str, str],
+    allowed: set[str],
+    ids: dict[str, str],
+    problems: list[str],
+) -> list[LessonRoute]:
+    """The routes of a merge that cite only its own notes, each drop reported."""
+    routes: list[LessonRoute] = []
+    for route in item.routes:
+        cited = [note_ids.get(n, "") for n in route.notes]
+        if any(n not in allowed for n in cited):
+            problems.append(f"merge {number}: a route cites a note outside its lessons")
+        kept = tuple(n for n in cited if n in allowed)
+        if not kept or not route.condition.strip() or not route.correction.strip():
+            problems.append(f"merge {number}: a route without its notes was dropped")
+            continue
+        routes.append(
+            LessonRoute(
+                condition=_ids_in(route.condition, ids),
+                correction=_ids_in(route.correction, ids),
+                notes=kept,
+                exception=route.exception,
+            )
+        )
+    return routes
+
+
+def _found_discrepancies(
+    item: AnsweredMerge,
+    number: int,
+    note_ids: dict[str, str],
+    allowed: set[str],
+    ids: dict[str, str],
+    problems: list[str],
+) -> list[tuple[str, str]]:
+    """The discrepancies of a merge that name one of its own notes, each drop reported."""
+    found: list[tuple[str, str]] = []
+    for entry in item.discrepancies:
+        note = note_ids.get(entry.note)
+        if note not in allowed:
+            problems.append(f"merge {number}: a discrepancy names a note outside it")
+            continue
+        found.append((str(note), _ids_in(entry.reason, ids)))
+    return found
+
+
 class Merger:
     """Asks the assistant's own model which lessons of each group are one lesson."""
 
@@ -183,36 +251,48 @@ class Merger:
             for lesson in group:
                 label = f"L{len(lesson_ids) + 1}"
                 lesson_ids[label] = str(lesson["lesson_id"])
-                for episode in lesson["episodes"]:
-                    if episode["note"] not in labels:
-                        labels[episode["note"]] = f"n{len(labels) + 1}"
-                        note_ids[labels[episode["note"]]] = episode["note"]
-                routes = [
-                    {**r, "notes": [labels.get(n, n) for n in r.get("notes", [])]}
-                    for r in lesson["routes"]
-                ]
-                lines.append(
-                    f"[{label}] {lesson['statement']}\n  mechanism: {lesson.get('mechanism')}\n"
-                    f"  routes: {json.dumps(routes, ensure_ascii=False)}\n"
-                    f"  concepts: {', '.join(lesson.get('concepts') or []) or 'none'}\n"
-                    f"  severity: {lesson.get('severity')}; status: {lesson.get('status')}"
-                    + (f"; conflict: {lesson['conflict']}" if lesson.get("conflict") else "")
-                    + "\n  notes:"
-                )
-                for episode in lesson["episodes"]:
-                    note = notes.get(episode["note"], {})
-                    said = str(note.get("said_at") or "undated")[:10]
-                    hand = "; handwritten" if note.get("capture_origin") else ""
-                    text = str(note.get("text", ""))[: self.policy.note_characters]
-                    shown = "\n".join(f"        {row}" for row in rows.get(episode["note"], []))
-                    lines.append(
-                        f"    [{labels[episode['note']]}] ({episode.get('evidence')}; "
-                        f"{note.get('kind')}; {said}{hand}) {text}\n"
-                        f"      source rows:\n{shown or '        none'}"
-                    )
+                lines.extend(self._lesson_lines(label, lesson, labels, note_ids, notes, rows))
             blocks.append("\n".join(lines))
         prompt = f"{self.policy.instructions}\n\nConcepts:\n{concepts}\n\n" + "\n\n".join(blocks)
         return prompt, lesson_ids, note_ids
+
+    def _lesson_lines(
+        self,
+        label: str,
+        lesson: dict[str, Any],
+        labels: dict[str, str],
+        note_ids: dict[str, str],
+        notes: dict[str, Any],
+        rows: dict[str, Any],
+    ) -> list[str]:
+        """The prompt lines of one lesson; its unseen notes get their labels."""
+        for episode in lesson["episodes"]:
+            if episode["note"] not in labels:
+                labels[episode["note"]] = f"n{len(labels) + 1}"
+                note_ids[labels[episode["note"]]] = episode["note"]
+        routes = [
+            {**r, "notes": [labels.get(n, n) for n in r.get("notes", [])]} for r in lesson["routes"]
+        ]
+        lines = [
+            f"[{label}] {lesson['statement']}\n  mechanism: {lesson.get('mechanism')}\n"
+            f"  routes: {json.dumps(routes, ensure_ascii=False)}\n"
+            f"  concepts: {', '.join(lesson.get('concepts') or []) or 'none'}\n"
+            f"  severity: {lesson.get('severity')}; status: {lesson.get('status')}"
+            + (f"; conflict: {lesson['conflict']}" if lesson.get("conflict") else "")
+            + "\n  notes:"
+        ]
+        for episode in lesson["episodes"]:
+            note = notes.get(episode["note"], {})
+            said = str(note.get("said_at") or "undated")[:10]
+            hand = "; handwritten" if note.get("capture_origin") else ""
+            text = str(note.get("text", ""))[: self.policy.note_characters]
+            shown = "\n".join(f"        {row}" for row in rows.get(episode["note"], []))
+            lines.append(
+                f"    [{labels[episode['note']]}] ({episode.get('evidence')}; "
+                f"{note.get('kind')}; {said}{hand}) {text}\n"
+                f"      source rows:\n{shown or '        none'}"
+            )
+        return lines
 
     def judge(
         self, groups: list[list[dict[str, Any]]], notes: dict[str, Any], rows: dict[str, Any]
@@ -258,38 +338,13 @@ class Merger:
         used: set[str] = set()
         merges: list[Merge] = []
         for number, item in enumerate(answer.merges, 1):
-            unknown = [label for label in item.lessons if label not in lesson_ids]
             joined = sorted({lesson_ids[label] for label in item.lessons if label in lesson_ids})
-            if unknown:
-                problems.append(f"merge {number}: unknown lessons {unknown}")
-                continue
-            if len(joined) < 2:
-                problems.append(f"merge {number}: fewer than two lessons")
-                continue
-            if len({group_of[i] for i in joined}) > 1:
-                problems.append(f"merge {number}: lessons of different groups")
-                continue
-            if used & set(joined):
-                problems.append(f"merge {number}: a lesson already merged in this answer")
+            refusal = _merge_refusal(item, lesson_ids, joined, group_of, used)
+            if refusal:
+                problems.append(f"merge {number}: {refusal}")
                 continue
             allowed = {note for i in joined for note in notes_of[i]}
-            routes: list[LessonRoute] = []
-            for route in item.routes:
-                cited = [note_ids.get(n, "") for n in route.notes]
-                if any(n not in allowed for n in cited):
-                    problems.append(f"merge {number}: a route cites a note outside its lessons")
-                kept = tuple(n for n in cited if n in allowed)
-                if not kept or not route.condition.strip() or not route.correction.strip():
-                    problems.append(f"merge {number}: a route without its notes was dropped")
-                    continue
-                routes.append(
-                    LessonRoute(
-                        condition=_ids_in(route.condition, ids),
-                        correction=_ids_in(route.correction, ids),
-                        notes=kept,
-                        exception=route.exception,
-                    )
-                )
+            routes = _kept_routes(item, number, note_ids, allowed, ids, problems)
             if not item.statement.strip():
                 problems.append(f"merge {number}: no statement")
                 continue
@@ -303,13 +358,7 @@ class Merger:
             known = {c for c in item.concepts if c in self.vocabulary.concepts or c in owned}
             if len(known) < len(set(item.concepts)):
                 problems.append(f"merge {number}: unknown concepts dropped")
-            found: list[tuple[str, str]] = []
-            for entry in item.discrepancies:
-                note = note_ids.get(entry.note)
-                if note not in allowed:
-                    problems.append(f"merge {number}: a discrepancy names a note outside it")
-                    continue
-                found.append((str(note), _ids_in(entry.reason, ids)))
+            found = _found_discrepancies(item, number, note_ids, allowed, ids, problems)
             merges.append(
                 Merge(
                     tuple(joined),

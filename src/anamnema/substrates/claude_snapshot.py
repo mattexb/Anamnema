@@ -4,13 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from anamnema.archive_models import Record, canonical
 from anamnema.continuity_state import source_text
 from anamnema.setup_config import SetupError
 from anamnema.snapshot_policy import SnapshotProducerPolicy, SnapshotWorkerConfig
-from anamnema.speech_policy import SpeechPolicy
+from anamnema.speech_policy import ClaudeSpeech, SpeechPolicy
 from anamnema.substrates.base import JSON_OBJECT
 from anamnema.substrates.claude_speech import ClaudeSpeechReader
 
@@ -55,6 +55,35 @@ def precompact_event(
     return ClaudeSnapshotEvent(used["session"], Path(used["transcript"]), used["trigger"])
 
 
+def _snapshot_record(line: str, number: int) -> dict[str, JsonValue]:
+    """One transcript line as a canonical JSON object, or why the transcript is rejected."""
+    try:
+        source = JSON_OBJECT.validate_json(line, strict=True)
+        canonical(source)
+    except (ValidationError, ValueError) as exc:
+        raise SetupError(f"invalid snapshot transcript at physical line {number}") from exc
+    return source
+
+
+def _assistant_model(
+    source: dict[str, JsonValue], models: tuple[str, str], schema: ClaudeSpeech
+) -> str | None:
+    """The model an assistant record names, never a sidechain's, a meta record's or the
+    synthetic one; None when the record names none."""
+    message = source.get(schema.message_key)
+    if (
+        source.get(schema.type_key) == schema.assistant_type
+        and not source.get(schema.sidechain_key)
+        and not source.get(schema.meta_key)
+        and isinstance(message, dict)
+    ):
+        field, synthetic = models
+        candidate = message.get(field)
+        if isinstance(candidate, str) and candidate and candidate != synthetic:
+            return candidate
+    return None
+
+
 def snapshot_dialogue(
     path: Path, instance: str, session: str, policy: SnapshotProducerPolicy, speech: SpeechPolicy
 ) -> SnapshotDialogue:
@@ -68,26 +97,13 @@ def snapshot_dialogue(
         line = line.lstrip("\x00").strip()
         if not line:
             continue
-        try:
-            source = JSON_OBJECT.validate_json(line, strict=True)
-            canonical(source)
-        except (ValidationError, ValueError) as exc:
-            raise SetupError(f"invalid snapshot transcript at physical line {number}") from exc
+        source = _snapshot_record(line, number)
         if source.get(native["session"], session) != session:
             raise SetupError("snapshot transcript contains another session")
         if source.get(native["subtype"]) == native["boundary"]:
             records.clear()
             continue
-        message = source.get(schema.message_key)
-        if (
-            source.get(schema.type_key) == schema.assistant_type
-            and not source.get(schema.sidechain_key)
-            and not source.get(schema.meta_key)
-            and isinstance(message, dict)
-        ):
-            candidate = message.get(native["model"])
-            if isinstance(candidate, str) and candidate and candidate != native["synthetic"]:
-                model = candidate
+        model = _assistant_model(source, (native["model"], native["synthetic"]), schema) or model
         if source.get(native["summary"]):
             continue
         timestamp = source.get(native["timestamp"], "")

@@ -111,6 +111,25 @@ class ActionLessons:
             if road[0]
             else []
         )
+        found = self._admitted_near(instance, near, cwd)
+        target = target_of(tool, tool_input or {}, cwd) if tool else None
+        fired: list[str] = []
+        reached: list[str] = []
+        if tool and target is not None and road[0]:
+            concept_lessons, fired, reached = self._by_concepts(
+                instance, (tool, target, cwd), vector, {f["id"] for f in found}, road[1]
+            )
+            found += concept_lessons
+        found = self._holding(action, cwd, found)
+        always = self._by_rules(instance, tool, target, cwd) if tool and target else []
+        # Every concept reached counts once when its advice came (KinTools ``advised``).
+        advised = reached if any(item.get("via") for item in found) else []
+        return {"lessons": found, "always": always, "fired": fired, "advised": advised}
+
+    def _admitted_near(
+        self, instance: str, near: list[tuple[str, float]], cwd: str | None
+    ) -> list[dict[str, Any]]:
+        """The admitted lessons among the near ones that reach the minimum similarity."""
         found: list[dict[str, Any]] = []
         for identity, score in near:
             if score < self.policy.min_similarity:
@@ -121,25 +140,20 @@ class ActionLessons:
                 continue
             if lesson["admitted"]:
                 found.append(_shown(lesson, score))
-        target = target_of(tool, tool_input or {}, cwd) if tool else None
-        fired: list[str] = []
-        reached: list[str] = []
-        if tool and target is not None and road[0]:
-            concept_lessons, fired, reached = self._by_concepts(
-                instance, (tool, target, cwd), vector, {f["id"] for f in found}, road[1]
-            )
-            found += concept_lessons
-        if self.check is not None and found:
-            holds = self.check.holding(action, cwd, found)
-            found = [
-                {**item, "routes": [item["routes"][i] for i in holds[item["id"]]]}
-                for item in found
-                if item["id"] in holds
-            ]
-        always = self._by_rules(instance, tool, target, cwd) if tool and target else []
-        # Every concept reached counts once when its advice came (KinTools ``advised``).
-        advised = reached if any(item.get("via") for item in found) else []
-        return {"lessons": found, "always": always, "fired": fired, "advised": advised}
+        return found
+
+    def _holding(
+        self, action: str, cwd: str | None, found: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """The lessons with a route whose condition holds, each with those routes only."""
+        if self.check is None or not found:
+            return found
+        holds = self.check.holding(action, cwd, found)
+        return [
+            {**item, "routes": [item["routes"][i] for i in holds[item["id"]]]}
+            for item in found
+            if item["id"] in holds
+        ]
 
     def _by_concepts(
         self,

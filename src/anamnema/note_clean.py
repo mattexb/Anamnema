@@ -79,17 +79,10 @@ def older_first(a: dict[str, Any], b: dict[str, Any]) -> tuple[dict[str, Any], d
     return (a, b) if key_a <= key_b else (b, a)
 
 
-def plan(
-    subject: list[dict[str, Any]], graph: CleanGraph, merge: MergePolicy, clean: CleanPolicy
-) -> Plan:
-    """The pairs to judge among the subject's notes and their closest stored notes. Nothing is
-    written and no model is called: this is what the pass shows before it runs."""
-    chosen = sorted(
-        (note for note in subject if live(note)),
-        key=lambda note: str(note.get("said_at") or ""),
-        reverse=True,
-    )[: clean.max_notes]
-    by_id = {str(note["id"]): note for note in chosen}
+def _close_notes(
+    by_id: dict[str, dict[str, Any]], graph: CleanGraph, merge: MergePolicy
+) -> dict[frozenset[str], float]:
+    """The pairs of notes close enough to be judged, each with its best score."""
     close: dict[frozenset[str], float] = {}
     for note_id, vector in graph.passage_vectors(sorted(by_id)).items():
         near = graph.nearest(vector, merge.candidates + 1)
@@ -98,9 +91,13 @@ def plan(
             if score >= merge.similarity:
                 key = frozenset({note_id, other})
                 close[key] = max(score, close.get(key, 0.0))
-    outside = sorted({i for key in close for i in key} - set(by_id))
-    known = {**by_id, **graph.notes(outside)}
-    seen = graph.judged(sorted({i for key in close for i in key}))
+    return close
+
+
+def _unjudged_pairs(
+    close: dict[frozenset[str], float], known: dict[str, dict[str, Any]], seen: set[frozenset[str]]
+) -> tuple[list[CleanPair], int]:
+    """The close pairs of live notes not judged before, and how many were skipped as judged."""
     pairs: list[CleanPair] = []
     skipped = 0
     for key, score in sorted(close.items(), key=lambda item: (-item[1], sorted(item[0]))):
@@ -114,6 +111,25 @@ def plan(
             continue
         old, new = older_first(known[first], known[second])
         pairs.append(CleanPair(str(new["id"]), str(old["id"]), score, new, old))
+    return pairs, skipped
+
+
+def plan(
+    subject: list[dict[str, Any]], graph: CleanGraph, merge: MergePolicy, clean: CleanPolicy
+) -> Plan:
+    """The pairs to judge among the subject's notes and their closest stored notes. Nothing is
+    written and no model is called: this is what the pass shows before it runs."""
+    chosen = sorted(
+        (note for note in subject if live(note)),
+        key=lambda note: str(note.get("said_at") or ""),
+        reverse=True,
+    )[: clean.max_notes]
+    by_id = {str(note["id"]): note for note in chosen}
+    close = _close_notes(by_id, graph, merge)
+    outside = sorted({i for key in close for i in key} - set(by_id))
+    known = {**by_id, **graph.notes(outside)}
+    seen = graph.judged(sorted({i for key in close for i in key}))
+    pairs, skipped = _unjudged_pairs(close, known, seen)
     shown = sum(
         len(str(p.old_note.get("text", ""))[: merge.note_characters])
         + len(str(p.new_note.get("text", ""))[: merge.note_characters])
@@ -188,6 +204,21 @@ def judge_pairs(
     return verdicts, deferred
 
 
+def _copies_to_check(
+    verdicts: list[tuple[CleanPair, str]], listed: set[str], planned: Plan, model: str
+) -> list[dict[str, Any]]:
+    """The same words judged changed or different cannot both be true: the pair is shown for a
+    check. A note already marked or listed is in one list, once."""
+    flagged: list[dict[str, Any]] = []
+    for pair, verdict in verdicts:
+        if pair.new in listed or verdict in MERGES:
+            continue
+        if same_words(pair, planned.copy_characters):
+            listed.add(pair.new)
+            flagged.append(_row(pair, verdict, model, pair.old))
+    return flagged
+
+
 def run(planned: Plan, graph: CleanGraph, judge: MergeJudge, merge: MergePolicy) -> Outcome:
     """Judge the planned pairs and mark the repeats."""
     verdicts, deferred = judge_pairs(planned, graph, judge, merge)
@@ -208,15 +239,7 @@ def run(planned: Plan, graph: CleanGraph, judge: MergeJudge, merge: MergePolicy)
             outcome.flagged.append(row)  # handwritten: never marked, only shown for a check
         else:
             rows.append(row)  # an extracted repeat, or a word-for-word copy of any source
-    # The same words judged changed or different cannot both be true: the pair is shown for a
-    # check. A note already marked or listed is in one list, once.
-    listed = set(chosen)
-    for pair, verdict in verdicts:
-        if pair.new in listed or verdict in MERGES:
-            continue
-        if same_words(pair, planned.copy_characters):
-            listed.add(pair.new)
-            outcome.flagged.append(_row(pair, verdict, judge.identity, pair.old))
+    outcome.flagged.extend(_copies_to_check(verdicts, set(chosen), planned, judge.identity))
     if rows:
         graph.mark_repeats(rows)
     outcome.merged = rows

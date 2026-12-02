@@ -23,18 +23,21 @@ LOG = logging.getLogger(__name__)
 REPLY = TypeAdapter(dict[str, JsonValue])
 
 
+def _are_valid_tokens(tokens: dict[str, str]) -> bool:
+    """Whether the bearer credentials are nonempty, printable and distinct per instance."""
+    if not tokens or len(set(tokens.values())) != len(tokens):
+        return False
+    return all(
+        owner and token and all(33 <= ord(c) <= 126 for c in token)
+        for owner, token in tokens.items()
+    )
+
+
 class JsonService:
     """Token-derived ownership and typed JSON without permissive Python coercion."""
 
     def __init__(self, settings: ServiceSettings, tokens: dict[str, str], title: str) -> None:
-        if (
-            not tokens
-            or len(set(tokens.values())) != len(tokens)
-            or any(
-                not owner or not token or any(not 33 <= ord(c) <= 126 for c in token)
-                for owner, token in tokens.items()
-            )
-        ):
+        if not _are_valid_tokens(tokens):
             raise SetupError("service requires distinct nonempty instance bearer credentials")
         self.settings, self.tokens = settings, tokens
         self.app = FastAPI(
@@ -51,10 +54,7 @@ class JsonService:
             credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
         ) -> str:
             given = credentials.credentials if credentials else ""
-            owner = None
-            for instance, expected in self.tokens.items():
-                if hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8")):
-                    owner = instance
+            owner = self._owner_of(given)
             if owner is None:
                 LOG.warning("event=authentication_failed")
                 raise HTTPException(
@@ -87,6 +87,31 @@ class JsonService:
             schema.setdefault("components", {}).setdefault("schemas", {}).update(self.schemas)
             return schema
 
+    def _owner_of(self, given: str) -> str | None:
+        owner = None
+        for instance, expected in self.tokens.items():
+            if hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8")):
+                owner = instance
+        return owner
+
+    async def _read_body(self, request: Request) -> bytes:
+        raw = bytearray()
+        async with asyncio.timeout(self.settings.body_timeout_seconds):
+            async for part in request.stream():
+                raw.extend(part)
+                if len(raw) > self.settings.max_request_bytes:
+                    raise HTTPException(413, "request body exceeds configured limit")
+        return bytes(raw)
+
+    def _bounded_reply(self, answer: dict[str, Any]) -> dict[str, JsonValue]:
+        try:
+            reply = REPLY.validate_python(answer, strict=True)
+        except ValidationError as exc:
+            raise SetupError("service produced an invalid response") from exc
+        if len(canonical(reply)) > self.settings.max_response_bytes:
+            raise HTTPException(413, "response exceeds configured limit")
+        return reply
+
     def post[T: StrictModel](
         self,
         path: str,
@@ -104,22 +129,11 @@ class JsonService:
             request: Request, instance: Annotated[str, Depends(principal)]
         ) -> JSONResponse:
             try:
-                raw = bytearray()
-                async with asyncio.timeout(self.settings.body_timeout_seconds):
-                    async for part in request.stream():
-                        raw.extend(part)
-                        if len(raw) > self.settings.max_request_bytes:
-                            raise HTTPException(413, "request body exceeds configured limit")
-                value = model.model_validate_json(bytes(raw))
+                value = model.model_validate_json(await self._read_body(request))
                 async with self.gate:
                     answer = await run_in_threadpool(operation, instance, value)
-                try:
-                    answer = REPLY.validate_python(answer, strict=True)
-                except ValidationError as exc:
-                    raise SetupError("service produced an invalid response") from exc
-                if len(canonical(answer)) > self.settings.max_response_bytes:
-                    raise HTTPException(413, "response exceeds configured limit")
-                return JSONResponse(answer, headers={"Cache-Control": "no-store"})
+                reply = self._bounded_reply(answer)
+                return JSONResponse(reply, headers={"Cache-Control": "no-store"})
             except ValidationError:
                 LOG.warning("event=request_validation_failed")
                 raise HTTPException(422, "request violates the documented schema") from None

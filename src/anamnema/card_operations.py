@@ -64,6 +64,18 @@ class CardRequest(StrictModel):
         return self
 
 
+def _decision_marks(request: EntityRequest) -> dict[str, Any]:
+    """The note and its new state that a pin, unpin, settle or unlink adds to its result."""
+    if request.operation in ("pin", "unpin"):
+        return {"note": request.note, "pinned": request.operation == "pin"}
+    if request.operation in ("settle", "unlink"):
+        return {
+            "note": request.note,
+            "settled" if request.operation == "settle" else "unlinked": True,
+        }
+    return {}
+
+
 def entity_operation(graph: CardGraph, instance: str, request: EntityRequest) -> dict[str, Any]:
     """Accountable manual lifecycle operations, including retirement and restoration history."""
     reason = request.reason or ""
@@ -85,12 +97,7 @@ def entity_operation(graph: CardGraph, instance: str, request: EntityRequest) ->
         "entity": graph.entity(instance, request.name),
         "history": graph.history(instance, request.name),
     }
-    if request.operation in ("pin", "unpin"):
-        result.update(note=request.note, pinned=request.operation == "pin")
-    if request.operation in ("settle", "unlink"):
-        result.update(
-            note=request.note, **{"settled" if request.operation == "settle" else "unlinked": True}
-        )
+    result.update(_decision_marks(request))
     return result
 
 

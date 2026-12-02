@@ -10,7 +10,7 @@ from anamnema.extraction_config import extraction_config
 from anamnema.ingest_config import archive_settings
 from anamnema.llama_build import LlamaBuild, build_llama
 from anamnema.llama_provider import LlamaProvider
-from anamnema.model_runtime import ModelRuntime, model_units
+from anamnema.model_runtime import ModelRuntime, ModelTunnel, model_units
 from anamnema.native_commands import NativeRunner
 from anamnema.private_files import PrivateFiles
 from anamnema.readiness import wait_ready
@@ -126,9 +126,21 @@ class RuntimeInstaller:
         config = self.config
         if config.build is not None:
             build_llama(config.build, self.runner, allow_download=allow_downloads)
+        downloaded = self._fetch_assets(allow_downloads)
+        self._credentials()
+        tunnel = config.runtime.notes_tunnel
+        if tunnel is not None:
+            self._trust_tunnel(tunnel)
+        units = model_units(config.runtime, self.setup)
+        self.units.apply(units)
+        wait_ready(self.verify, config.readiness_seconds, config.poll_seconds, "model runtimes")
+        return {"ready": True, "units": len(units), "downloaded": downloaded}
+
+    def _fetch_assets(self, allow_downloads: bool) -> int:
+        """Fetch (or only inspect) every model artifact; the count of those newly downloaded."""
         downloaded = 0
-        for asset in config.assets:
-            downloads = ResourceDownloads(asset.directory, config.downloads)
+        for asset in self.config.assets:
+            downloads = ResourceDownloads(asset.directory, self.config.downloads)
             try:
                 if allow_downloads:
                     downloaded += not downloads.fetch(asset.resource)[1]
@@ -136,31 +148,29 @@ class RuntimeInstaller:
                     downloads.inspect(asset.resource)
             except OSError as exc:
                 raise SetupError("required model artifact is unavailable; cache retained") from exc
-        self._credentials()
-        tunnel = config.runtime.notes_tunnel
-        if tunnel is not None:
-            from anamnema.model_attestation import read_attestation
+        return downloaded
 
-            attestation = read_attestation(
-                config.notes_identity_file, self.execution.max_attestation_bytes
-            )
-            if attestation.ssh_host_key_sha256 != tunnel.expected_host_key_sha256:
-                raise SetupError("model attestation and tunnel host key differ")
-            private = PrivateFiles(0o700, 0o600, ".host-key-")
-            private.directory(tunnel.known_hosts_file.parent)
-            expected = tunnel.known_hosts().encode()
-            if tunnel.known_hosts_file.exists() or tunnel.known_hosts_file.is_symlink():
-                if (
-                    private.read(tunnel.known_hosts_file, self.config.manager.max_state_bytes)
-                    != expected
-                ):
-                    raise SetupError("model tunnel trust file differs; not replaced")
-            else:
-                private.save(tunnel.known_hosts_file, expected)
-        units = model_units(config.runtime, self.setup)
-        self.units.apply(units)
-        wait_ready(self.verify, config.readiness_seconds, config.poll_seconds, "model runtimes")
-        return {"ready": True, "units": len(units), "downloaded": downloaded}
+    def _trust_tunnel(self, tunnel: ModelTunnel) -> None:
+        """Check the attested host key and write the tunnel's trust file, never replacing a
+        different one."""
+        from anamnema.model_attestation import read_attestation
+
+        attestation = read_attestation(
+            self.config.notes_identity_file, self.execution.max_attestation_bytes
+        )
+        if attestation.ssh_host_key_sha256 != tunnel.expected_host_key_sha256:
+            raise SetupError("model attestation and tunnel host key differ")
+        private = PrivateFiles(0o700, 0o600, ".host-key-")
+        private.directory(tunnel.known_hosts_file.parent)
+        expected = tunnel.known_hosts().encode()
+        if tunnel.known_hosts_file.exists() or tunnel.known_hosts_file.is_symlink():
+            if (
+                private.read(tunnel.known_hosts_file, self.config.manager.max_state_bytes)
+                != expected
+            ):
+                raise SetupError("model tunnel trust file differs; not replaced")
+        else:
+            private.save(tunnel.known_hosts_file, expected)
 
     def _credentials(self) -> None:
         refs = {
