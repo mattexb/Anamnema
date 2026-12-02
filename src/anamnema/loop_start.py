@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from anamnema import process_start
 from anamnema.recall_hook import RecallDeployment
 
 
@@ -32,7 +33,7 @@ def start_loop_check(
     log = deployment.loop_reports / f"{session}.loop-check.log"
     descriptor = os.open(log, os.O_WRONLY | os.O_TRUNC | os.O_CREAT, 0o600)
     with os.fdopen(descriptor, "wb") as out:
-        subprocess.Popen(  # noqa: S603 - fixed argument list, no shell
+        process_start.start(
             command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True
         )
     return True

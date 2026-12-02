@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bind": {"host": "127.0.0.1", "port": 8095},
+  "bind": {"host": "127.0.0.1", "port": 8095, "scheme": "http"},
   "health_path": "/health",
   "openapi_path": "/openapi.json",
   "search_path": "/v1/search",

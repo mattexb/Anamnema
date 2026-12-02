@@ -35,12 +35,14 @@ def test_each_line_counts_only_what_came_since_the_one_before(tmp_path: Path) ->
     record_delivery(path, PROMPT_CHANNEL, (1, 0), ["a", "b"], ["worn"])
     record_delivery(path, ACTION_CHANNEL, (1, 0), [], lessons=["l1"])
     first = owner_line(path, (None, "aura", "s1"), (40_000, 4))
-    assert first is not None and first.startswith("memory: 2 notes, 1 lesson, 1 card (Elian)")
+    assert first is not None
+    assert first.startswith("memory: 2 notes, 1 lesson, 1 card (Elian)")
     assert "100 tokens of notes this turn, 100 of 10,000" in first
     assert owner_line(path, (None, "aura", "s1"), (40_000, 4)) is None  # nothing new
     record_delivery(path, PROMPT_CHANNEL, (2, 0), ["c"])
     second = owner_line(path, (None, "aura", "s1"), (40_000, 4))
-    assert second is not None and second.startswith("memory: 1 note ·")
+    assert second is not None
+    assert second.startswith("memory: 1 note ·")
     assert load_session(path).line_rows == 3
 
 
@@ -83,6 +85,7 @@ def test_turn_shows_the_notes_behind_one_message(graph: Any, tmp_path: Path) -> 
     assert shown["message"] == 2
     assert prompt["left_out_faded"] == [{"id": "a", "text": "The rack is in room four."}]
     assert prompt["held_back_for_budget"] == [{"id": "gone", "text": ""}]
-    assert action["road"] == "action" and action["lessons"][0]["id"] == "l1"
+    assert action["road"] == "action"
+    assert action["lessons"][0]["id"] == "l1"
     earlier = run_turn(argparse.Namespace(**{**vars(args), "back": 1}), graph)
     assert earlier["deliveries"][0]["brought"][0]["id"] == "a"

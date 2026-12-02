@@ -14,8 +14,10 @@ def test_events_join_by_records_then_auditable_judgment_not_note_count():
         Episode("c", "lesson", "failure", "one", ("r4",), "Same real event"),
     ]
     found = event_classes(episodes, "lesson")
-    assert len(found) == 1 and found[0].basis == "judged"
-    assert found[0].notes == ("a", "b", "c") and found[0].reasons == ("Same real event",)
+    assert len(found) == 1
+    assert found[0].basis == "judged"
+    assert found[0].notes == ("a", "b", "c")
+    assert found[0].reasons == ("Same real event",)
     assert event_count(episodes, "lesson", ("ruling", "failure")) == {
         "events": 1,
         "judged": 1,
@@ -44,7 +46,8 @@ def test_source_equivalence_and_distinct_events_remain_separate():
         Episode("c", "l", "failure", "c", ("other",)),
     ]
     found = event_classes(episodes, "l")
-    assert len(found) == 2 and all(event.basis == "source" for event in found)
+    assert len(found) == 2
+    assert all(event.basis == "source" for event in found)
 
 
 def test_against_event_cannot_also_support_and_held_back_is_no_vote():

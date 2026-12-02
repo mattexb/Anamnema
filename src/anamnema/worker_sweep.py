@@ -142,7 +142,7 @@ def identity(pid: int) -> tuple[int, int, int, str] | None:
         fields = (entry / "stat").read_text(encoding="ascii").rsplit(")", 1)[1].split()
         owner = entry.stat().st_uid
         return int(fields[3]), int(fields[19]), owner, fields[0]
-    except OSError, UnicodeError, IndexError, ValueError:
+    except OSError, IndexError, ValueError:
         return None
 
 
@@ -262,7 +262,7 @@ def visit(path: Path, config: RegistryConfig, counts: SweepCounts) -> None:
     """Decide one record: leave it, clear it, or count it unsafe."""
     try:
         record = load(path, config.max_record_bytes)
-    except OSError, ValueError, SetupError:
+    except OSError, ValueError:
         counts.unsafe += 1
         return
     if not valid(record):

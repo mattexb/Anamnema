@@ -51,9 +51,10 @@ def test_bindings_name_each_event_and_outlast_the_snapshot_worker(tmp_path: Path
     assert start.command[1:3] == ("continuity", "start")
     assert "--worker-config" in precompact.command
     assert precompact.timeout_seconds == 600.0 + claude_hook_policy().precompact_margin_seconds
+    executable = Path("anamnema")
     with pytest.raises(ValueError, match="absolute"):
         ContinuityHooks(
-            executable=Path("anamnema"),
+            executable=executable,
             continuity_config=tmp_path / "c.json",
             worker_config=tmp_path / "w.json",
             producer_timeout_seconds=1.0,
@@ -86,8 +87,9 @@ def test_an_edited_owned_hook_refuses_and_writes_nothing(tmp_path: Path) -> None
     document["hooks"]["SessionStart"][0]["hooks"][0]["timeout"] = 1
     settings.write_text(json.dumps(document), encoding="utf-8")
     before = settings.read_bytes()
+    edited_hook_bindings = _bindings(tmp_path, producer=900.0)
     with pytest.raises(SetupError, match="neither|changed"):
-        installer.apply(_bindings(tmp_path, producer=900.0))
+        installer.apply(edited_hook_bindings)
     assert settings.read_bytes() == before
 
 
@@ -114,18 +116,17 @@ def test_settings_changed_between_read_and_write_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     installer, settings = _setup(tmp_path)
-    original = installer._read_settings  # pyright: ignore[reportPrivateUsage]
-    calls = {"n": 0}
+    original = installer.files.save
 
-    def racing() -> tuple[dict[str, Any], bytes | None]:
-        calls["n"] += 1
-        if calls["n"] == 2:
+    def racing(path: Path, data: bytes) -> None:
+        original(path, data)
+        if path == installer.receipt:  # the intent is journaled, then someone else writes
             settings.write_text(json.dumps({"model": "sonnet"}), encoding="utf-8")
-        return original()
 
-    monkeypatch.setattr(installer, "_read_settings", racing)
+    monkeypatch.setattr(installer.files, "save", racing)
+    racing_bindings = _bindings(tmp_path)
     with pytest.raises(SetupError, match="changed during install"):
-        installer.apply(_bindings(tmp_path))
+        installer.apply(racing_bindings)
     assert _read(settings) == {"model": "sonnet"}
 
 
@@ -141,16 +142,18 @@ def test_a_missing_settings_file_is_created_private_and_links_are_refused(
     assert set(_read(settings)["hooks"]) == {"SessionStart", "Stop", "PreCompact"}
     linked = claude / "linked.json"
     linked.symlink_to(settings)
+    target_3 = ClaudeHookInstaller(linked, tmp_path / "state2", claude_hook_policy())
     with pytest.raises(SetupError, match="symlink"):
-        ClaudeHookInstaller(linked, tmp_path / "state2", claude_hook_policy()).plan(())
+        target_3.plan(())
 
 
 def test_a_receipt_for_another_settings_file_or_bad_json_is_refused(tmp_path: Path) -> None:
     installer, settings = _setup(tmp_path)
     installer.apply(_bindings(tmp_path))
     other = tmp_path / "claude" / "other.json"
+    target_2 = ClaudeHookInstaller(other, tmp_path / "state", claude_hook_policy())
     with pytest.raises(SetupError, match="another settings file"):
-        ClaudeHookInstaller(other, tmp_path / "state", claude_hook_policy()).plan(())
+        target_2.plan(())
     settings.write_text("{not json", encoding="utf-8")
     with pytest.raises(SetupError, match="not valid JSON"):
         installer.plan(())
@@ -166,14 +169,14 @@ def test_a_fresh_login_without_the_settings_directory_gets_one_private_level(
     assert os.stat(settings.parent).st_mode & 0o777 == 0o700
     assert set(_read(settings)["hooks"]) == {"SessionStart", "Stop", "PreCompact"}
     deep = tmp_path / "missing" / "claude" / "settings.json"
+    target_1 = ClaudeHookInstaller(deep, tmp_path / "state3", claude_hook_policy())
+    missing_directory_bindings = _bindings(tmp_path)
     with pytest.raises(SetupError, match="location does not exist"):
-        ClaudeHookInstaller(deep, tmp_path / "state3", claude_hook_policy()).apply(
-            _bindings(tmp_path)
-        )
+        target_1.apply(missing_directory_bindings)
     assert not (tmp_path / "missing").exists()
     blocked = tmp_path / "file-in-the-way"
     blocked.write_text("", encoding="utf-8")
+    target = ClaudeHookInstaller(blocked / "settings.json", tmp_path / "s4", claude_hook_policy())
+    blocked_directory_bindings = _bindings(tmp_path)
     with pytest.raises(SetupError, match="not a directory"):
-        ClaudeHookInstaller(blocked / "settings.json", tmp_path / "s4", claude_hook_policy()).apply(
-            _bindings(tmp_path)
-        )
+        target.apply(blocked_directory_bindings)

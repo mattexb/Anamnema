@@ -25,11 +25,13 @@ def test_first_merge_repeat_upgrade_and_remove_keep_unrelated_settings_exactly()
     settings = {"permissions": {"allow": ["Read"]}, "hooks": {"Stop": [foreign], "Other": []}}
     original = copy.deepcopy(settings)
     initial = merge_hooks(settings, (), (binding(),))
-    assert settings == original and initial.changed
+    assert settings == original
+    assert initial.changed
     assert initial.settings["permissions"] == original["permissions"]
     assert initial.settings["hooks"]["Stop"] == [foreign, binding().group()]
     repeated = merge_hooks(initial.settings, initial.bindings, initial.bindings)
-    assert not repeated.changed and repeated.settings == initial.settings
+    assert not repeated.changed
+    assert repeated.settings == initial.settings
     upgraded = binding(timeout_seconds=20.0)
     changed = merge_hooks(initial.settings, initial.bindings, (upgraded,))
     assert changed.settings["hooks"]["Stop"] == [foreign, upgraded.group()]
@@ -79,6 +81,7 @@ def test_existing_foreign_duplicate_is_not_adopted_and_disabled_hooks_stay_disab
 )
 def test_malformed_event_refuses_without_mutating_input(settings):
     before = copy.deepcopy(settings)
+    malformed_binding = binding()
     with pytest.raises(SetupError):
-        merge_hooks(settings, (), (binding(),))
+        merge_hooks(settings, (), (malformed_binding,))
     assert settings == before

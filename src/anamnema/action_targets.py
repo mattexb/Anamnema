@@ -21,7 +21,8 @@ from typing import Any
 from anamnema.concepts import WRITE_TOOLS, Vocabulary, command_operators
 
 FILE_KEYS = ("file_path", "notebook_path", "path")
-PATH_TOKEN = re.compile(r"^(?:~|/)[\w.~/-]+$")
+END_OF_OPTIONS = "--"
+PATH_TOKEN = re.compile(r"^[~/][\w.~/-]+$")
 # Options of `docker exec` and `ssh` that take a value: the token after them is not the target.
 DOCKER_VALUE_OPTIONS = frozenset({"-e", "--env", "-u", "--user", "-w", "--workdir"})
 SSH_VALUE_OPTIONS = frozenset({"-i", "-o", "-p", "-l", "-F", "-J", "-L", "-R", "-D"})
@@ -105,7 +106,7 @@ PLAIN_WRAPPERS = frozenset({"nohup", "time", "stdbuf", "nice", "timeout"})
 WRAPPER_VALUE_OPTIONS = frozenset({"-n", "--adjustment", "-s", "--signal", "-k", "--kill-after"})
 CONTROL = frozenset({"&&", "||", ";", "|", "&", ";;", "|&"})
 SHELLS = frozenset({"bash", "sh", "zsh"})
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
 HERE_DOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 
 
@@ -337,7 +338,7 @@ def _skip_options(
     index = 1
     while index < len(tokens):
         token = tokens[index]
-        if token == "--":  # noqa: S105 - the end-of-options marker, not a password
+        if token == END_OF_OPTIONS:
             index += 1
             break
         if token in folder_options and index + 1 < len(tokens):
@@ -523,7 +524,9 @@ def runs(program: tuple[str, ...] | list[str], word: str) -> bool:
     if tokens and Path(tokens[0]).name in MODULE_RUNNERS:
         index = 1  # python's own switches (-B, -u, -O) come before what it runs
         while (
-            index < len(tokens) and tokens[index] not in ("-m", "-c") and tokens[index][:1] == "-"
+            index < len(tokens)
+            and tokens[index] not in ("-m", "-c")
+            and tokens[index].startswith("-")
         ):
             index += 1
         if index < len(tokens) and tokens[index] == "-m":

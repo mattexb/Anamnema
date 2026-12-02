@@ -51,7 +51,8 @@ def test_a_concept_the_action_reaches_brings_its_lessons(lessons: Any) -> None:
         ("lesson-gate", ["code-quality-gate"])
     ]
     plain = finder.fitting(owner, "Bash\ncommand: uv run pytest")
-    assert plain["lessons"] == [] and plain["always"] == []
+    assert plain["lessons"] == []
+    assert plain["always"] == []
 
 
 def test_a_proven_rule_brings_its_lesson_every_time_with_its_routes(lessons: Any) -> None:
@@ -98,7 +99,8 @@ def test_a_proposed_concept_passes_its_guard_only_when_its_examples_hold() -> No
     assert guard(vocabulary, proposed, fires, quiet, action_concepts, 5) == []
     taken = Concept("ruff-again", "Linting.", ("ruff",))
     problems = guard(vocabulary, taken, fires, quiet, action_concepts, 5)
-    assert any("shorter than" in p for p in problems) and any("overlaps" in p for p in problems)
+    assert any("shorter than" in p for p in problems)
+    assert any("overlaps" in p for p in problems)
     assert Vocabulary("v", {}).of_action("Write", "", "a.py") == set()
 
 
@@ -138,7 +140,8 @@ def test_the_hook_warns_a_foreground_gate_sends_the_input_and_shows_rules_first(
     context = out["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("Foreground gate: this runs pytest in the foreground.")
     assert context.index("they come every time") < context.index("[L1]")
-    assert sent[0]["tool"] == "Bash" and sent[0]["tool_input"] == GATE
+    assert sent[0]["tool"] == "Bash"
+    assert sent[0]["tool_input"] == GATE
 
 
 def test_a_command_that_only_reads_brings_nothing(tmp_path: Path, bearer: None) -> None:

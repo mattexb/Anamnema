@@ -46,7 +46,8 @@ def test_early_http_failures_close_response_before_return(
     try:
         with pytest.raises(SetupError):
             invoke("/reject" if failure == "status" else "/props")
-        assert responses and responses[-1].isclosed()
+        assert responses
+        assert responses[-1].isclosed()
     finally:
         # Negative controls must not leak their observed responses into later tests.
         for response in responses:

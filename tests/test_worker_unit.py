@@ -2,12 +2,12 @@
 
 import json
 import shutil
-import subprocess
 import sys
 
 import pytest
 from pydantic import ValidationError
 
+from anamnema import process_start
 from anamnema.worker_unit import (
     WorkerUnit,
     WorkerUnitPolicy,
@@ -35,7 +35,7 @@ def test_native_systemd_parser_accepts_owned_worker_unit_in_temp_folder(tmp_path
     body = render_worker_unit(unit, worker_unit_policy())
     path = tmp_path / "fixture-anamnema.service"
     path.write_text(body, encoding="utf-8")
-    completed = subprocess.run(  # noqa: S603 - resolved native parser, synthetic unit, no execution
+    completed = process_start.run(
         [verifier, "--man=no", "--generators=no", "verify", str(path)],
         check=False,
         capture_output=True,
@@ -43,9 +43,13 @@ def test_native_systemd_parser_accepts_owned_worker_unit_in_temp_folder(tmp_path
         encoding="utf-8",
     )
     assert completed.returncode == 0, completed.stderr
-    assert "KillMode=control-group\n" in body and "SendSIGKILL=yes\n" in body
-    assert 'ExecStart=:"' in body and "literal $HOME" in body and "literal %%t" in body
-    assert "Restart=always\n" in body and "NoNewPrivileges=yes\n" in body
+    assert "KillMode=control-group\n" in body
+    assert "SendSIGKILL=yes\n" in body
+    assert 'ExecStart=:"' in body
+    assert "literal $HOME" in body
+    assert "literal %%t" in body
+    assert "Restart=always\n" in body
+    assert "NoNewPrivileges=yes\n" in body
     assert "WorkingDirectory=" + str(directory).replace("%", "%%") + "\n" in body
     assert ("User=" + account in body) if account else "User=" not in body
 
@@ -76,5 +80,6 @@ def test_unsafe_unit_inputs_refuse_before_rendering(tmp_path, changes):
 def test_policy_does_not_allow_permission_or_target_injection():
     data = worker_unit_policy().model_dump(mode="json")
     for changes in ({"umask": "0000"}, {"user_target": "default.target\nOther=bad"}):
+        policy_json = json.dumps({**data, **changes})
         with pytest.raises(ValidationError):
-            WorkerUnitPolicy.model_validate_json(json.dumps({**data, **changes}))
+            WorkerUnitPolicy.model_validate_json(policy_json)

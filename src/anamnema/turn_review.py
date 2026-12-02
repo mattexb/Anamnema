@@ -27,7 +27,6 @@ is decided here: the assistant reads each source and records a check, or defers 
 import argparse
 import json
 import sys
-import urllib.error
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -255,7 +254,7 @@ def held_reviews(refresh: RefreshDeployment, session: str) -> list[Path]:
     try:
         raw = FILES.read(state_file, policy.max_state_bytes)
         state = StackState.model_validate_json(raw)
-    except FileNotFoundError, OSError, ValidationError, SetupError:
+    except OSError, ValidationError, SetupError:
         return []
     review = brief_file_policy().review_file
     root = refresh.briefing_root / digest(refresh.instance)
@@ -407,7 +406,7 @@ def judge_use(path: Path, payload: dict[str, Any], store: ServiceNotes) -> None:
     key = f"{state.windows}:{state.messages}"
     try:
         store.usefulness(answer, notes, state.use_judged != key)
-    except (SetupError, OSError, urllib.error.URLError) as exc:
+    except (SetupError, OSError) as exc:
         print(f"use not judged: {exc}", file=sys.stderr)
         return
     record_session(path, (), 0, use_judged=key)
@@ -442,16 +441,16 @@ def run_review(
         ):
             return {}
         service = load_service(deployment.service_config)
-        url = f"http://{service.bind.host}:{service.bind.port}{service.notes_batch_path}"
-        concepts = f"http://{service.bind.host}:{service.bind.port}{service.concepts_path}"
+        url = service.bind.url(service.notes_batch_path)
+        concepts = service.bind.url(service.concepts_path)
         bearer = recall_hook.service_bearer(deployment, service)
         store = ServiceNotes(url, bearer, ask, policy, concepts)
-        base = f"http://{service.bind.host}:{service.bind.port}"
+        base = service.bind.url()
         store.questions_url = f"{base}{service.entity_questions_path}"
         store.usefulness_url = f"{base}{service.usefulness_path}"
         reason = turn_end(cast(dict[str, Any], payload), deployment, refresh, policy, store)
         told = turn_told(cast(dict[str, Any], payload), deployment, refresh)
-    except (SetupError, json.JSONDecodeError, urllib.error.URLError, OSError) as exc:
+    except (SetupError, json.JSONDecodeError, OSError) as exc:
         print(f"review ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Memory turn review skipped: {exc}"}
     print("review SUCCESS", file=sys.stderr)

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pymongo.errors import OperationFailure
 
-from anamnema import archive_access, cli, secret_service
+from anamnema import archive_access, cli, process_start, secret_service
 from anamnema.archive_access import connect, keyring_uri
 from anamnema.ingest_config import archive_settings
 from anamnema.setup_config import SetupError, load_config
@@ -35,7 +35,8 @@ def test_neutral_keyring_attributes_and_session_bus(monkeypatch: pytest.MonkeyPa
         "field",
         "uri",
     ]
-    assert captured["check"] is False and captured["capture_output"] is True
+    assert captured["check"] is False
+    assert captured["capture_output"] is True
     assert captured["env"]["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path=/run/user/{os.getuid()}/bus"
 
 
@@ -55,8 +56,10 @@ def test_keyring_failures_never_expose_output(
         return subprocess.CompletedProcess(command, 1 if failure == "returncode" else 0, "", bait)
 
     monkeypatch.setattr(secret_service.subprocess, "run", runner)
+    loaded_config = load_config()
+    keyring_settings = archive_settings()
     with pytest.raises(SetupError) as error:
-        keyring_uri(load_config(), archive_settings())
+        keyring_uri(loaded_config, keyring_settings)
     assert bait not in str(error.value)
 
 
@@ -76,8 +79,9 @@ def test_rejected_target_never_opens_client(monkeypatch: pytest.MonkeyPatch, uri
         pytest.fail("invalid/remote target must fail before opening Mongo")
 
     monkeypatch.setattr(archive_access, "MongoClient", forbidden)
+    connect_settings = archive_settings()
     with pytest.raises(SetupError) as error:
-        connect(uri, archive_settings())
+        connect(uri, connect_settings)
     assert uri not in str(error.value)
     assert "SetupError" not in str(error.value)
 
@@ -99,9 +103,11 @@ def test_failed_ping_closes_client_and_redacts_driver_details(
     client = Client()
     client.admin = client
     monkeypatch.setattr(archive_access, "MongoClient", lambda *args, **kwargs: client)
+    failing_settings = archive_settings()
     with pytest.raises(SetupError, match="OperationFailure") as error:
-        connect("mongodb://127.0.0.1", archive_settings())
-    assert calls == ["closed"] and "synthetic-password" not in str(error.value)
+        connect("mongodb://127.0.0.1", failing_settings)
+    assert calls == ["closed"]
+    assert "synthetic-password" not in str(error.value)
 
 
 def test_import_dry_run_never_loads_setup_or_credentials(
@@ -125,7 +131,8 @@ def test_import_dry_run_never_loads_setup_or_credentials(
         == 0
     )
     report = json.loads(capsys.readouterr().out)
-    assert report["mode"] == "dry-run" and not report["verified"]
+    assert report["mode"] == "dry-run"
+    assert not report["verified"]
 
 
 def test_installed_import_uses_only_fixture_keyring_and_disposable_mongo(
@@ -172,12 +179,14 @@ def test_installed_import_uses_only_fixture_keyring_and_disposable_mongo(
     ]
     reports = []
     for _ in range(2):
-        done = subprocess.run(  # noqa: S603 - local entry point, explicit fixture input/config
+        done = process_start.run(
             command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False
         )
         assert done.returncode == 0, done.stderr
         reports.append(json.loads(done.stdout))
-    assert reports[0]["inserted"] == 2 and reports[1]["inserted"] == 0
-    assert reports[1]["already_present"] == 2 and reports[1]["verified"]
+    assert reports[0]["inserted"] == 2
+    assert reports[1]["inserted"] == 0
+    assert reports[1]["already_present"] == 2
+    assert reports[1]["verified"]
     assert source.read_bytes() == original
     assert client["anamnema"]["import_receipts"].count_documents({"instance": "cli-fixture"}) == 1

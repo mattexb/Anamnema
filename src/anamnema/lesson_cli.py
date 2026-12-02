@@ -132,7 +132,7 @@ def run_rules(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
     """Set an owned lesson's match rules from a JSON file (KinTools M4 rules, by hand)."""
     try:
         raw = json.loads(args.rules_file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise SetupError(f"rules file is invalid ({type(exc).__name__})") from exc
     if not isinstance(raw, list):
         raise SetupError("rules file must hold a JSON list")

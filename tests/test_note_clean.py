@@ -9,7 +9,7 @@ import pytest
 from anamnema.clean_cli import run_clean
 from anamnema.graph_store import query
 from anamnema.memory_models import MemoryNote
-from anamnema.merge_judge import Verdict
+from anamnema.merge_judge import MergeJudge, Verdict
 from anamnema.merge_policy import merge_policy
 from anamnema.note_clean import grown, plan, run
 from anamnema.note_clean_graph import CleanGraph, clean_policy
@@ -20,7 +20,7 @@ OTHER = (0.0, 0.0, 1.0, 0.0)
 LONG = "The NAS backup job runs every night at two and keeps thirty copies of each share now."
 
 
-class Judge:
+class Judge(MergeJudge):
     """A judge that answers every pair the same way, or fails."""
 
     identity = "fixture-judge"
@@ -28,7 +28,9 @@ class Judge:
     def __init__(self, verdict: Verdict | None) -> None:
         self.verdict, self.calls = verdict, 0
 
-    def stored_verdicts(self, pairs: list[Any]) -> dict[int, Verdict]:
+    def stored_verdicts(
+        self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
+    ) -> dict[int, Verdict]:
         self.calls += 1
         if self.verdict is None:
             raise RuntimeError("model down")
@@ -91,9 +93,11 @@ def test_a_repeat_is_marked_left_out_and_undone(stored: Any) -> None:
     notes = graph.subject_notes(_selectors("old", "new", "far"), 10)
     planned = plan(notes, graph, merge, clean_policy())
     assert [(p.new, p.old) for p in planned.pairs] == [("new", "old")]
-    assert planned.calls == 1 and planned.notes == 3
-    outcome = run(planned, graph, Judge(Verdict.CLAIM), merge)  # type: ignore[arg-type]
-    assert [r["id"] for r in outcome.merged] == ["new"] and outcome.merged[0]["of"] == "old"
+    assert planned.calls == 1
+    assert planned.notes == 3
+    outcome = run(planned, graph, Judge(Verdict.CLAIM), merge)
+    assert [r["id"] for r in outcome.merged] == ["new"]
+    assert outcome.merged[0]["of"] == "old"
     assert graph.store.note(instance, "new")["repeat_of"] == "old"
     assert [r["id"] for r in graph.repeats()] == ["new"]
     assert graph.subject_notes(_selectors("old", "new"), 10)[0]["id"] == "old"
@@ -102,7 +106,8 @@ def test_a_repeat_is_marked_left_out_and_undone(stored: Any) -> None:
     assert graph.clear_repeat("new", "two rooms, the source says") == "old"
     assert "repeat_of" not in graph.store.note(instance, "new")
     replanned = plan(notes, graph, merge, clean_policy())
-    assert not replanned.pairs and replanned.already_judged == 1  # never judged twice
+    assert not replanned.pairs
+    assert replanned.already_judged == 1
 
 
 def test_a_handwritten_note_is_listed_unless_a_long_copy(stored: Any, graph: Any) -> None:
@@ -110,8 +115,9 @@ def test_a_handwritten_note_is_listed_unless_a_long_copy(stored: Any, graph: Any
     _handwritten(graph, instance, "new")
     merge = merge_policy().model_copy(update={"enabled": True})
     notes = clean.subject_notes(_selectors("old", "new"), 10)
-    outcome = run(plan(notes, clean, merge, clean_policy()), clean, Judge(Verdict.EVENT), merge)  # type: ignore[arg-type]
-    assert not outcome.merged and [r["id"] for r in outcome.flagged] == ["new"]
+    outcome = run(plan(notes, clean, merge, clean_policy()), clean, Judge(Verdict.EVENT), merge)
+    assert not outcome.merged
+    assert [r["id"] for r in outcome.flagged] == ["new"]
     assert "repeat_of" not in graph.note(instance, "new")
     graph.put(
         instance,
@@ -123,7 +129,7 @@ def test_a_handwritten_note_is_listed_unless_a_long_copy(stored: Any, graph: Any
     _handwritten(graph, instance, "copy-b")
     notes = clean.subject_notes(_selectors("copy-a", "copy-b"), 10)
     copied = plan(notes, clean, merge, clean_policy())
-    outcome = run(copied, clean, Judge(Verdict.CLAIM), merge)  # type: ignore[arg-type]
+    outcome = run(copied, clean, Judge(Verdict.CLAIM), merge)
     assert [r["id"] for r in outcome.merged] == ["copy-b"]
 
 
@@ -132,8 +138,10 @@ def test_a_failed_call_defers_and_marks_nothing(stored: Any) -> None:
     merge = merge_policy().model_copy(update={"enabled": True})
     notes = graph.subject_notes(_selectors("old", "new"), 10)
     planned = plan(notes, graph, merge, clean_policy())
-    outcome = run(planned, graph, Judge(None), merge)  # type: ignore[arg-type]
-    assert outcome.deferred == 1 and not outcome.merged and outcome.judged == 0
+    outcome = run(planned, graph, Judge(None), merge)
+    assert outcome.deferred == 1
+    assert not outcome.merged
+    assert outcome.judged == 0
     assert plan(notes, graph, merge, clean_policy()).pairs  # a deferral is no verdict
 
 
@@ -158,12 +166,15 @@ def test_the_command_plans_lists_and_undoes(stored: Any) -> None:
         extraction_config=None,
     )
     planned = run_clean(args, graph.store, load_retrieval().characters_per_token)
-    assert planned["pairs_to_judge"] == 1 and not planned["applied"]
+    assert planned["pairs_to_judge"] == 1
+    assert not planned["applied"]
     assert "Nothing was changed" in planned["line"]
     listed = run_clean(argparse.Namespace(**{**common, "list": True}), graph.store, 4)
     assert listed == {"marked": 0, "repeats": []}
+    namespace = argparse.Namespace(**{**common, "undo": "new"})
     with pytest.raises(Exception, match="reason"):
-        run_clean(argparse.Namespace(**{**common, "undo": "new"}), graph.store, 4)
+        run_clean(namespace, graph.store, 4)
+    undo = {**common, "undo": "new", "reason": "fixture"}
+    undo_namespace = argparse.Namespace(**undo)
     with pytest.raises(Exception, match="not marked"):
-        undo = {**common, "undo": "new", "reason": "fixture"}
-        run_clean(argparse.Namespace(**undo), graph.store, 4)
+        run_clean(undo_namespace, graph.store, 4)

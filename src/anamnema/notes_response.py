@@ -78,10 +78,10 @@ def _note(concept: Concept, chunk: Chunk, policy: NotesPolicy) -> dict[str, Json
         "rows": list(concept.rows),
         "ruled_by": concept.ruled_by,
         "owner_source": owner.source.identity if owner else None,
-        "source_ids": [identity for identity in sorted({row.source.identity for row in pointed})],
+        "source_ids": [*sorted({row.source.identity for row in pointed})],
         "said_at": min((row.source.timestamp for row in pointed), default=None),
         "candidate_evidence": fallback,
-        "problems": [problem for problem in problems],
+        "problems": list(problems),
     }
     return note
 

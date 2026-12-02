@@ -26,6 +26,7 @@ from typing import Any, cast
 
 SCHEMA = 1
 ROW_FIELDS = ("uuid", "entity", "entity_type", "content", "created_at")
+PREVIOUS_SUFFIX = ".prev"
 
 
 class BootFileError(Exception):
@@ -79,7 +80,7 @@ def is_boot_file(path: Path) -> bool:
     except OSError, UnicodeError, json.JSONDecodeError:
         pass
     try:
-        read_boot(_sibling(path, ".prev"))
+        read_boot(_sibling(path, PREVIOUS_SUFFIX))
     except BootFileError:
         return False
     return True
@@ -98,7 +99,7 @@ def boot_text(path: Path) -> str:
         read_boot(path)
         return note + path.read_text(encoding="utf-8")
     except BootFileError as exc:
-        previous = _sibling(path, ".prev")
+        previous = _sibling(path, PREVIOUS_SUFFIX)
         read_boot(previous)
         return f"{exc}; using the previous good file\n" + previous.read_text(encoding="utf-8")
 
@@ -155,7 +156,7 @@ def export_boot(
             if read_boot(temporary)[0]["count"] != len(snapshot["rows"]):
                 raise BootFileError(f"{temporary}: count differs from the read")
             if path.exists() and current is not None:
-                os.replace(path, _sibling(path, ".prev"))
+                os.replace(path, _sibling(path, PREVIOUS_SUFFIX))
             os.replace(temporary, path)
             stale.unlink(missing_ok=True)
             return {"written": True, "revision": revision, "count": len(lines)}

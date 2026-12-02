@@ -2,7 +2,6 @@
 
 import io
 import json
-import subprocess
 import sys
 
 import pytest
@@ -11,6 +10,7 @@ from test_capture_queue import job
 from test_capture_queue import queue as queue
 from test_ingestion import make_archive
 
+from anamnema import process_start
 from anamnema.capture_archive import (
     FailedCapture,
     MongoCaptureFailures,
@@ -37,9 +37,11 @@ def test_verified_archive_frees_failure_quota_keeps_exact_pin_and_replays(queue,
     queue.policy = queue.policy.model_copy(update={"max_failed": 1})
     request = failed(queue)
     result = archive_capture_failure(queue, archive, request.id, "Retain this failure for review.")
-    assert result["retired"] is True and not queue.inspect().failed
+    assert result["retired"] is True
+    assert not queue.inspect().failed
     kept = archive.get(queue.deployment.instance, request.id)
-    assert kept is not None and kept.job == request
+    assert kept is not None
+    assert kept.job == request
     assert kept.reason == "Retain this failure for review."
     assert queue.inspect().history[-1].summary["archive"] == kept.checksum
     assert archive_capture_failure(queue, archive, request.id, "Repeat command")["already_archived"]
@@ -57,7 +59,8 @@ def test_stop_after_archive_before_journal_retirement_replays_exactly(queue, arc
     monkeypatch.setattr(queue, "retire", stop)
     with pytest.raises(SetupError, match="fixture stop"):
         archive_capture_failure(queue, archive, request.id, "Investigate original failure")
-    assert queue.inspect().failed == (request,) and archive.get("fixture", request.id) is not None
+    assert queue.inspect().failed == (request,)
+    assert archive.get("fixture", request.id) is not None
     monkeypatch.setattr(queue, "retire", original)
     assert archive_capture_failure(queue, archive, request.id, "Investigate original failure")[
         "retired"
@@ -90,7 +93,8 @@ def test_mongo_runs_without_journal_lock_and_concurrent_retry_is_not_removed(
     monkeypatch.setattr(archive, "keep", concurrent_retry)
     result = archive_capture_failure(queue, archive, request.id, "Keep terminal evidence")
     assert result["retired"] is False
-    assert queue.inspect().pending[0].id == request.id and queue.inspect().pending[0].error is None
+    assert queue.inspect().pending[0].id == request.id
+    assert queue.inspect().pending[0].error is None
 
 
 def test_driver_readback_failure_is_visible_and_never_retires_input(queue, archive, monkeypatch):
@@ -153,7 +157,7 @@ def test_actual_apply_cli_uses_only_fixture_keyring_and_disposable_mongo(queue, 
     deployment = queue.deployment.model_copy(update={"archive_config": archive_path})
     deployment_path = tmp_path / "deployment.json"
     deployment_path.write_text(deployment.model_dump_json(), encoding="utf-8")
-    result = subprocess.run(  # noqa: S603 - current interpreter and isolated fixture-only config
+    result = process_start.run(
         [
             sys.executable,
             "-m",
@@ -176,7 +180,8 @@ def test_actual_apply_cli_uses_only_fixture_keyring_and_disposable_mongo(queue, 
         timeout=15,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["retired"] is True and not queue.inspect().failed
+    assert json.loads(result.stdout)["retired"] is True
+    assert not queue.inspect().failed
     assert archive.get("fixture", request.id).job == request
 
 

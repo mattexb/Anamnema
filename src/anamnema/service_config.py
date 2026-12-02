@@ -18,11 +18,22 @@ class Access(StrictModel):
     field: Nonempty
 
 
+class ServiceEndpoint(Endpoint):
+    """Where the memory service listens, and the scheme its clients call it with."""
+
+    scheme: Literal["http", "https"]
+
+    def url(self, path: str = "") -> str:
+        """The service's address with ``path`` appended; an IPv6 host is bracketed."""
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{self.scheme}://{host}:{self.port}{path}"
+
+
 class ServiceSettings(StrictModel):
     """Every data and health route is authenticated independently of a proxy."""
 
     schema_version: Literal[1]
-    bind: Endpoint
+    bind: ServiceEndpoint
     health_path: Route
     openapi_path: Route
     search_path: Route

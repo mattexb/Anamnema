@@ -24,6 +24,7 @@ from typing import Literal, Protocol
 from urllib.parse import quote
 
 from pydantic import Field, ValidationError
+from pymongo.errors import InvalidURI
 from pymongo.uri_parser import parse_uri
 
 from anamnema.archive_models import digest
@@ -41,6 +42,7 @@ STEPS: tuple[Step, ...] = (
     "verify",
 )
 MARKER = "anamnema-database-ok"
+STDIN_DEVICE = "/dev/stdin"
 SYSTEM_UNITS = Path("/etc/systemd/system")
 
 
@@ -232,7 +234,12 @@ class DatabaseInstaller:
         report: dict[str, object] = {}
         for name in ("mongodb", "neo4j"):
             receipt = self._load(name)
-            state = "managed" if receipt else ("foreign" if self._foreign(name) else "absent")
+            if receipt:
+                state = "managed"
+            elif self._foreign(name):
+                state = "foreign"
+            else:
+                state = "absent"
             done = receipt.done if receipt else ()
             report[name] = {
                 "state": state,
@@ -320,14 +327,14 @@ class DatabaseInstaller:
         return result
 
     def _write(self, path: Path, content: bytes, mode: str = "0644") -> None:
-        self._must(self._root(["install", "-m", mode, "/dev/stdin", str(path)], content), "write")
+        self._must(self._root(["install", "-m", mode, STDIN_DEVICE, str(path)], content), "write")
 
     def _repository(self, source: Source) -> None:
         if not source.key_fingerprint:
             raise SetupError("repository key fingerprint is not pinned in the policy")
         key = self._must(self._run(["curl", "-fsSL", source.key_url]), "key download").stdout
         shown = self._must(
-            self._run(["gpg", "--show-keys", "--with-colons", "/dev/stdin"], key), "key check"
+            self._run(["gpg", "--show-keys", "--with-colons", STDIN_DEVICE], key), "key check"
         ).stdout.decode("utf-8", "replace")
         prints = {line.split(":")[9] for line in shown.splitlines() if line.startswith("fpr:")}
         if source.key_fingerprint.replace(" ", "").upper() not in prints:
@@ -398,7 +405,7 @@ class DatabaseInstaller:
         t = self.targets
         try:
             parsed = parse_uri(uri)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, InvalidURI) as exc:
             raise SetupError("stored archive URI cannot be parsed") from exc
         options = {str(key).lower(): value for key, value in parsed["options"].items()}
         source = options.get("authsource") or parsed["database"]
@@ -431,7 +438,7 @@ class DatabaseInstaller:
         # Script mode: stdin read as one file, not a REPL fed line by line (a REPL runs each
         # complete statement as it arrives, so a following `else` was a syntax error, and it
         # echoes the credential-bearing source; found on a native install).
-        argv = [self.policy.mongodb.shell, "--quiet", "--norc", url, "--file", "/dev/stdin"]
+        argv = [self.policy.mongodb.shell, "--quiet", "--norc", url, "--file", STDIN_DEVICE]
         return self._run(argv, script.encode())
 
     def _mongodb_bootstrap(self) -> None:

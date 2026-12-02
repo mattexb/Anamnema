@@ -64,12 +64,14 @@ def test_correction_rebuilds_card_and_replay_does_not_vote_or_generate_again(lin
     instance, original, engine, encoder, root, model = linked_card
     card_answer(model, "Retention is fourteen days.")
     result = engine.check(instance, rewrite(original, root))
-    assert result["applied"] and result["cards"][0]["status"] == "success"
+    assert result["applied"]
+    assert result["cards"][0]["status"] == "success"
     card = engine.card_graph.card(instance, "example")
     assert card["statements"][0]["text"] == "Retention is fourteen days."
     generation, embeddings = len(model.calls), len(encoder.calls)
     assert not engine.check(instance, rewrite(original, root))["applied"]
-    assert len(model.calls) == generation and len(encoder.calls) == embeddings
+    assert len(model.calls) == generation
+    assert len(encoder.calls) == embeddings
     assert len(history(engine.store, instance, root)) == 1
 
 
@@ -87,7 +89,8 @@ def test_outage_retains_correction_but_denies_stale_card_and_retry_repairs_it(li
     del model.overrides["/v1/chat/completions"]
     card_answer(model, "Retention is fourteen days.")
     replay = engine.check(instance, rewrite(original, root))
-    assert replay["applied"] is False and replay["cards"][0]["status"] == "success"
+    assert replay["applied"] is False
+    assert replay["cards"][0]["status"] == "success"
     assert len(encoder.calls) == embeddings
     assert engine.card_graph.card(instance, "example")["statements"][0]["text"] == (
         "Retention is fourteen days."

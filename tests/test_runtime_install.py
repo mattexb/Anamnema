@@ -9,7 +9,7 @@ from anamnema.native_commands import NativeCommandPolicy, NativeRunner
 from anamnema.resource_download import DownloadPolicy
 from anamnema.runtime_install import RuntimeInstallation, RuntimeInstaller
 from anamnema.search_services import load_search_services
-from anamnema.service_config import Access, load_service
+from anamnema.service_config import Access, ServiceEndpoint, load_service
 from anamnema.setup_config import SetupError, load_config
 from anamnema.user_services import UserServices
 
@@ -24,7 +24,7 @@ def installer(tmp_path):
     )
     service = load_service().model_copy(
         update={
-            "bind": setup.services.reranker,
+            "bind": ServiceEndpoint(**setup.services.reranker.model_dump(), scheme="http"),
             "access": (
                 Access(
                     instance="fixture",
@@ -107,7 +107,8 @@ def installer(tmp_path):
 def test_plan_is_read_only_with_no_secret_or_network_access(installer, monkeypatch):
     monkeypatch.setattr(installer.secrets, "lookup", lambda *_: pytest.fail("secret in plan"))
     report = installer.plan()
-    assert report["ready"] is False and report["notes_identity"] == "local-file"
+    assert report["ready"] is False
+    assert report["notes_identity"] == "local-file"
     assert len(report["units"]) == 3
     assert not installer.config.manager.state_directory.exists()
     assert not installer.config.manager.units_directory.exists()
@@ -151,5 +152,6 @@ def test_wrong_encoder_selector_is_refused_before_any_effect(installer):
             )
         }
     )
+    wrong_runtime_config = installer.config.model_copy(update={"runtime": runtime})
     with pytest.raises(SetupError, match="encoder runtime credential"):
-        RuntimeInstaller(installer.config.model_copy(update={"runtime": runtime}), installer.runner)
+        RuntimeInstaller(wrong_runtime_config, installer.runner)

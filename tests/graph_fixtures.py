@@ -2,13 +2,14 @@
 
 import json
 import shutil
-import subprocess
 import time
 import uuid
 from contextlib import contextmanager
 
 from neo4j import GraphDatabase
 from neo4j.exceptions import DriverError, Neo4jError
+
+from anamnema import process_start
 
 IMAGE = (
     "neo4j:2026.10-community@"
@@ -20,7 +21,7 @@ def docker(*arguments):
     executable = shutil.which("docker")
     if executable is None:
         raise AssertionError("Neo4j integration requires Docker; this gate cannot be skipped")
-    return subprocess.run(  # noqa: S603 - discovered tool and fixture-owned arguments, no shell
+    return process_start.run(
         [executable, *arguments],
         check=True,
         capture_output=True,

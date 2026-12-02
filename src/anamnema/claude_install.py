@@ -190,10 +190,11 @@ class ClaudeHookInstaller:
             return {}, None
         except NotADirectoryError as exc:
             raise SetupError("Claude settings directory is not a directory") from exc
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            os.close(descriptor)
+            raise SetupError("Claude settings is not a regular file owned by this user")
         with os.fdopen(descriptor, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                raise SetupError("Claude settings is not a regular file owned by this user")
             raw = stream.read(self.policy.max_settings_bytes + 1)
         if len(raw) > self.policy.max_settings_bytes:
             raise SetupError("Claude settings exceeds configured bound")

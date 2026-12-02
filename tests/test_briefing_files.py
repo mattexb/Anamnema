@@ -23,7 +23,8 @@ def rendered():
 def test_commit_all_pages_private_then_read_hashes_and_replay_without_rewrite(bundles, rendered):
     identity = bundles.save("fixture", rendered, {"subject": "fixture topic"})
     manifest, pages = bundles.read("fixture", identity)
-    assert manifest.instance == "fixture" and len(pages) == 2
+    assert manifest.instance == "fixture"
+    assert len(pages) == 2
     assert tuple(p.read_text(encoding="utf-8") for p in pages) == rendered.pages
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in pages)
     assert all(p.parent.stat().st_mode & 0o777 == 0o700 for p in pages)
@@ -48,7 +49,8 @@ def test_failure_before_manifest_is_not_readable_and_exact_replay_can_finish(
     with pytest.raises(OSError, match="fixture stop"):
         bundles.save("fixture", rendered, {})
     folders = list(bundles.root.glob("*/*"))
-    assert len(folders) == 1 and not (folders[0] / bundles.policy.manifest_file).exists()
+    assert len(folders) == 1
+    assert not (folders[0] / bundles.policy.manifest_file).exists()
     identity = folders[0].name
     with pytest.raises(SetupError, match="uncommitted"):
         bundles.read("fixture", identity)
@@ -85,5 +87,6 @@ def test_resource_bounds_and_unsafe_configuration_refuse_before_creating_root(bu
         {"manifest_file": "review.md"},
         {"file_mode": 0o644},
     ):
+        dumps = json.dumps({**data, **changes})
         with pytest.raises(ValidationError):
-            BriefFilePolicy.model_validate_json(json.dumps({**data, **changes}))
+            BriefFilePolicy.model_validate_json(dumps)

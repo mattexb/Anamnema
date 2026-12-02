@@ -3,7 +3,6 @@
 import hashlib
 import os
 import time
-import urllib.error
 import urllib.request
 from http.client import HTTPMessage
 from importlib.resources import files
@@ -131,7 +130,7 @@ class ResourceDownloads:
                 partial.unlink()
                 self._sync()
                 return self.inspect(resource), False
-            except (OSError, urllib.error.URLError, ValueError) as exc:
+            except (OSError, ValueError) as exc:
                 if isinstance(exc, SetupError):
                     raise
                 raise SetupError("resource transfer failed; no partial artifact accepted") from exc
@@ -141,8 +140,11 @@ class ResourceDownloads:
     def _transfer(self, resource: PinnedResource, partial: Path) -> None:
         deadline = time.monotonic() + self.policy.transfer_seconds
         opener = urllib.request.build_opener(HTTPSOnlyRedirect())
-        request = urllib.request.Request(  # noqa: S310 - validated public HTTPS pin; redirects reject downgrade
-            str(resource.url), headers={"Accept-Encoding": "identity"}
+        # The pin is validated HTTPS (``PinnedResource``); the scheme is written here, so no other
+        # scheme can reach the opener even if that validation changed.
+        address = str(resource.url).removeprefix("https://")
+        request = urllib.request.Request(
+            f"https://{address}", headers={"Accept-Encoding": "identity"}
         )
         checksum = hashlib.sha256()
         received = 0

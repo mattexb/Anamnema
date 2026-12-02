@@ -212,7 +212,7 @@ def run_action(
         session = load_session(rest) if rest is not None else SessionState()
         still = rest is not None and resting(session)
         service = load_service(deployment.service_config)
-        base = f"http://{service.bind.host}:{service.bind.port}"
+        base = service.bind.url()
         bearer = recall_hook.service_bearer(deployment, service)
         # A name the action uses brings its card, a read's too (KinTools pre_tool).
         said = " ".join(str(given.get(k) or "") for k in policy.mention_fields).strip()

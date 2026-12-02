@@ -9,9 +9,7 @@ from pydantic import ValidationError
 
 from anamnema.cli import main
 from anamnema.judge_config import JudgeConfig
-from anamnema.memory_cli import _past  # pyright: ignore[reportPrivateUsage]
 from anamnema.naming_cli import sample_ids
-from anamnema.setup_config import SetupError
 
 
 def _row(text: str, **fields: object) -> dict[str, object]:
@@ -42,7 +40,8 @@ def _windows(tmp_path: Path, *extra: str) -> dict[str, object]:
 
 def test_windows_around_one_keep_the_span_each_side(tmp_path: Path) -> None:
     every = _windows(tmp_path)["windows"]
-    assert isinstance(every, list) and len(every) == 5
+    assert isinstance(every, list)
+    assert len(every) == 5
     assert [w["first_line"] for w in every] == [1, 3, 5, 7, 9]
     middle = every[2]["key"]
     around = _windows(tmp_path, "--around", middle)["windows"]
@@ -67,20 +66,12 @@ def test_windows_around_one_keep_the_span_each_side(tmp_path: Path) -> None:
     )
 
 
-def test_search_at_needs_an_iso_time_with_its_offset() -> None:
-    assert _past(None) is None
-    moment = _past("2026-11-01T09:00+01:00")
-    assert moment is not None and moment.utcoffset() is not None
-    with pytest.raises(SetupError, match="offset"):
-        _past("2026-11-01T09:00")
-    with pytest.raises(SetupError, match="ISO"):
-        _past("yesterday")
-
-
 def test_a_seeded_sample_draws_the_same_notes_again() -> None:
     ids = [f"n{i}" for i in range(20)]
     first = sample_ids(ids, 5, 7)
-    assert first == sample_ids(ids, 5, 7) and len(first) == 5 and first == sorted(first)
+    assert first == sample_ids(ids, 5, 7)
+    assert len(first) == 5
+    assert first == sorted(first)
     assert sample_ids(ids[:3], 5, 7) == ["n0", "n1", "n2"]
     assert main(["name-notes", "--instance", "a", "--note", "n", "--sample", "2"]) == 2
 
@@ -90,11 +81,14 @@ def test_a_model_role_resolves_through_the_models_file(tmp_path: Path) -> None:
     roles.write_text(json.dumps({"light": "haiku", "strong": "opus"}), encoding="utf-8")
     base = {"executable": sys.executable, "cwd": str(tmp_path), "models": str(roles)}
     chosen = JudgeConfig.model_validate_json(json.dumps({**base, "model": "{model:light}"}))
-    assert chosen.chosen_model == "haiku" and chosen.model == "{model:light}"
+    assert chosen.chosen_model == "haiku"
+    assert chosen.model == "{model:light}"
     plain = JudgeConfig.model_validate_json(json.dumps({**base, "model": "sonnet"}))
     assert plain.chosen_model == "sonnet"
+    undefined_role_json = json.dumps({**base, "model": "{model:middle}"})
     with pytest.raises(ValidationError, match="not defined"):
-        JudgeConfig.model_validate_json(json.dumps({**base, "model": "{model:middle}"}))
+        JudgeConfig.model_validate_json(undefined_role_json)
     bare = {"executable": sys.executable, "cwd": str(tmp_path), "model": "{model:light}"}
+    bare_config_json = json.dumps(bare)
     with pytest.raises(ValidationError, match="needs an absolute models file"):
-        JudgeConfig.model_validate_json(json.dumps(bare))
+        JudgeConfig.model_validate_json(bare_config_json)

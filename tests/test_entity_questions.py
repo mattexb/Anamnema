@@ -79,8 +79,9 @@ def test_a_refused_link_never_comes_back_until_it_is_set_by_hand(asked: Any) -> 
     assert entity_operation(cards, owner, request)["unlinked"] is True
     links.write(owner, (_link(entities=("Andrea",)),), "fixture-model")
     assert _links(graph, owner) == []
+    questions = EntityQuestions(graph)
     with pytest.raises(MemoryDenied, match="no entity named exactly 'Nobody'"):
-        EntityQuestions(graph).refuse(owner, "note-one", "Nobody", "x")
+        questions.refuse(owner, "note-one", "Nobody", "x")
     cards.link(owner, "Andrea", "note-one", "it is him after all")
     links.write(owner, (_link(entities=("Andrea",)),), "fixture-model")
     assert _links(graph, owner) == [{"name": "Andrea", "settled": True}]
@@ -94,9 +95,11 @@ def test_the_review_comes_once_per_new_set_of_questions(asked: Any, tmp_path: Pa
         return questions.questions(owner, 20)
 
     first = entity_review(read, owner, tmp_path)
-    assert first is not None and "1 ambiguous name(s) and 1 proposed entities wait" in first
+    assert first is not None
+    assert "1 ambiguous name(s) and 1 proposed entities wait" in first
     page = (tmp_path / f"{owner}.entity-questions.md").read_text(encoding="utf-8")
-    assert "- note note-one: Camaggi -> Andrea | Sara" in page and "Office NAS (machine)" in page
+    assert "- note note-one: Camaggi -> Andrea | Sara" in page
+    assert "Office NAS (machine)" in page
     assert entity_review(read, owner, tmp_path) is None
 
     def broken() -> dict[str, list[dict[str, Any]]]:
@@ -129,7 +132,8 @@ def test_a_review_stop_brings_the_entity_questions(tmp_path: Path, monkeypatch: 
     policy = turn_review.turn_review_policy().model_copy(update={"review_every_turns": 1})
     stop = io.StringIO(json.dumps({"session_id": "s1", "cwd": str(tmp_path)}))
     out = turn_review.run_review(stop, deployment, None, policy, ask)
-    assert out["decision"] == "block" and "1 ambiguous name(s)" in out["reason"]
+    assert out["decision"] == "block"
+    assert "1 ambiguous name(s)" in out["reason"]
 
 
 def test_a_settle_lifts_a_refusal_with_its_reason(asked: Any) -> None:

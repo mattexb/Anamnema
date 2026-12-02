@@ -46,10 +46,10 @@ def test_named_subject_keeps_original_content_and_vectors_private(graph, naming)
     assert subjects.pending(owner, 10)[0]["id"] == "note-one"
     assert subjects.write(owner, (subject(),)) == 1
     current = graph.note(owner, "note-one")
-    assert (
-        current["text"] == before["text"] and current["trust_positive"] == before["trust_positive"]
-    )
-    assert current["subject"] == "fixture retention" and current["subject_state"] == "named"
+    assert current["text"] == before["text"]
+    assert current["trust_positive"] == before["trust_positive"]
+    assert current["subject"] == "fixture retention"
+    assert current["subject_state"] == "named"
     assert current["subject_vector"] is None
     assert vector(graph, owner) == [0.0, 0.0, 1.0, 0.0]
     assert subjects.pending(owner, 10) == ()
@@ -70,7 +70,8 @@ def test_correction_between_read_and_write_retains_pending_new_meaning(graph, na
     before = graph.note(owner, "note-one")
     assert subjects.write(owner, (stale,)) == 0
     assert graph.note(owner, "note-one") == before
-    assert before["subject_state"] == "pending" and before.get("subject") is None
+    assert before["subject_state"] == "pending"
+    assert before.get("subject") is None
     assert vector(graph, owner) == list(rewrite.passage_vector)
 
 
@@ -94,16 +95,19 @@ def test_unknown_and_legacy_seed_use_original_passage_without_rewriting(graph, n
         ).consume()
     )
     assert subjects.seed(owner + "-foreign") == 0
-    assert subjects.seed(owner) == 1 and subjects.seed(owner) == 0
+    assert subjects.seed(owner) == 1
+    assert subjects.seed(owner) == 0
     assert graph.note(owner, "note-one")["subject_state"] == "pending"
 
 
 def test_invalid_batch_refuses_before_any_subject_lands(graph, naming):
     owner, subjects = naming
+    repeated_subjects = (subject(), subject())
     with pytest.raises(SetupError, match="repeats"):
-        subjects.write(owner, (subject(), subject()))
+        subjects.write(owner, repeated_subjects)
+    short_vector_subjects = (subject(vector=(1.0,)),)
     with pytest.raises(SetupError, match="dimensions"):
-        subjects.write(owner, (subject(vector=(1.0,)),))
+        subjects.write(owner, short_vector_subjects)
     assert graph.note(owner, "note-one")["subject_state"] == "pending"
 
 
@@ -128,7 +132,8 @@ def test_provenance_only_correction_invalidates_a_settled_subject(graph, naming)
     assert subjects.write(owner, (subject(),)) == 1
     assert correct(graph, owner, check(records=("source-two",)))
     current = graph.note(owner, "note-one")
-    assert current["subject_state"] == "pending" and current.get("subject") is None
+    assert current["subject_state"] == "pending"
+    assert current.get("subject") is None
     assert current.get("subject_records") is None
     assert vector(graph, owner) == [1.0, 0.0, 0.0, 0.0]
     assert subjects.pending(owner, 10)[0]["id"] == "note-one"

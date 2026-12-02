@@ -30,7 +30,8 @@ def test_duplicate_boundary_identity_is_disambiguated_by_physical_position(tmp_p
     snapshot = data(tmp_path, prompt, old, prompt, current)
     policy, speech = capture_policy(), speech_policy()
     selected = pin_capture(snapshot, "fixture", "session-one", policy, speech, turn=True)
-    assert selected.start is not None and selected.start.line == 3
+    assert selected.start is not None
+    assert selected.start.line == 3
     assert selected.start.id == snapshot.records[0].identity == snapshot.records[2].identity
     newer = data(
         tmp_path,

@@ -68,7 +68,8 @@ def test_topic_placement_reuses_owned_topic_past_foreign_exemplars(graph):
     topics.create(owner, own_group, "exemplar", (0.99, 0.01, 0.0, 0.0))
     # Fresh pass has no exemplar cache to hide an index-scoping error.
     result = GraphTopics(graph).place(owner, "new")
-    assert result.joined == 1 and result.created == 0
+    assert result.joined == 1
+    assert result.created == 0
     rows = graph.read(
         f"MATCH (n:{graph.settings.note_label} {{instance:$owner,note_id:'new'}})"
         f"-[:IN_GROUP]->(g:{graph.settings.group_label} {{group_type:'topic'}}) "
@@ -92,7 +93,8 @@ def test_owned_budget_growth_exhaustion_and_no_zero_budget_io():
     assert [row["id"] for row in owned_nearest(fetch, 2)] == ["20", "21"]
     assert calls == [2, 8, 32]
     calls.clear()
-    assert owned_nearest(fetch, 0) == [] and calls == []
+    assert owned_nearest(fetch, 0) == []
+    assert calls == []
     assert [row["id"] for row in owned_nearest(fetch, 5)] == ["20", "21"]
 
 
@@ -104,7 +106,8 @@ def test_the_owner_filter_runs_inside_one_wrapped_statement():
     )
     assert statement.startswith("CYPHER 25\nCALL () {\nMATCH (l:Lesson)")
     assert statement.count("CYPHER 25") == 1
-    assert "collect(CASE WHEN mine" in statement and "owned[..$keep]" in statement
+    assert "collect(CASE WHEN mine" in statement
+    assert "owned[..$keep]" in statement
 
 
 def test_a_small_assistant_gets_back_only_its_own_rows(graph, monkeypatch):
@@ -127,5 +130,6 @@ def test_a_small_assistant_gets_back_only_its_own_rows(graph, monkeypatch):
     search = GraphSearch(graph)
     assert [identity for identity, _ in search.meaning(owner, (1.0, 0.0, 0.0, 0.0), 6)] == ["mine"]
     assert search.words(owner, "fourteen", 6) == ["mine"]
-    assert answers and all(len(rows) == 1 and len(rows[0]["owned"]) <= 6 for rows in answers)
+    assert answers
+    assert all(len(rows) == 1 and len(rows[0]["owned"]) <= 6 for rows in answers)
     assert all(item["id"] == "mine" for rows in answers for item in rows[0]["owned"])

@@ -96,7 +96,8 @@ def test_the_run_command_carries_the_hook_arguments(tmp_path):
     args = chain_args(tmp_path)
     command = chain_command(args)
     assert command[:2] == ["/usr/bin/anamnema", RUN_COMMAND]
-    assert "--store-arg=--config" in command and "--store-arg=/etc/a.json" in command
+    assert "--store-arg=--config" in command
+    assert "--store-arg=/etc/a.json" in command
     assert command[command.index("--facts-dir") + 1] == str(tmp_path / "facts")
 
 
@@ -174,13 +175,15 @@ def test_a_failed_store_round_is_an_error(tmp_path, monkeypatch, answer):
         return answer
 
     monkeypatch.setattr(subprocess, "run", run)
+    round_runner = store_round(args, CHAIN)
     with pytest.raises(SetupError):
-        store_round(args, CHAIN)(1)
+        round_runner(1)
 
 
 def test_web_run_refuses_missing_arguments(tmp_path):
+    no_instance_args = chain_args(tmp_path, instance=None)
     with pytest.raises(SetupError):
-        run_web_run(chain_args(tmp_path, instance=None))
+        run_web_run(no_instance_args)
 
 
 def test_the_binding_carries_the_chain(tmp_path):

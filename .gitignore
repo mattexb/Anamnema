@@ -14,3 +14,4 @@ credentials.json
 build/
 dist/
 node_modules/
+coverage.xml

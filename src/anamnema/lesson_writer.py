@@ -24,7 +24,7 @@ from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
 
 LABEL = re.compile(r"\b(?:n\d+|E\d+)\b")
-NEW_LABEL = re.compile(r"L[1-9][0-9]*\Z")
+NEW_LABEL = re.compile(r"L[1-9]\d*\Z", re.ASCII)
 JUDGED_STATUSES = ("reviewed", "conflict")
 
 

@@ -11,6 +11,7 @@ from graph_fixtures import disposable_graph
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+from anamnema import process_start
 from anamnema.graph_store import GraphStore
 from anamnema.memory_config import load_memory
 
@@ -58,7 +59,7 @@ def disposable_mongo(tmp_path_factory: pytest.TempPathFactory):
     uri = f"mongodb://127.0.0.1:{port}"
     client = MongoClient(uri, directConnection=True, serverSelectionTimeoutMS=200)
     with (folder / "process.log").open("w", encoding="utf-8") as output:
-        process = subprocess.Popen(command, stdout=output, stderr=output)  # noqa: S603 - discovered server and fixture-owned arguments
+        process = process_start.start(command, stdout=output, stderr=output)
         try:
             deadline = time.monotonic() + 30
             while True:

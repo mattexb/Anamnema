@@ -30,7 +30,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue
 
 from anamnema.archive_models import Record, digest
 from anamnema.archive_mongo import MongoArchive
@@ -78,7 +78,7 @@ def web_store_policy(path: Path | None = None) -> WebStorePolicy:
         )
         policy = WebStorePolicy.model_validate_json(json.dumps(json.loads(text)["store"]))
         re.compile(policy.page_date_pattern)
-    except (OSError, UnicodeError, ValueError, KeyError, ValidationError, re.error) as exc:
+    except (OSError, ValueError, KeyError, re.error) as exc:
         raise SetupError(f"invalid web store policy ({type(exc).__name__})") from exc
     return policy
 

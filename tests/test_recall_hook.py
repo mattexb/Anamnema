@@ -4,9 +4,9 @@ import argparse
 import io
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
+from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 import pytest
 
@@ -123,27 +123,26 @@ def test_context_stops_at_its_byte_bound(tmp_path: Path) -> None:
     )
     many = {"notes": [{"id": f"n{i}", "text": "word " * 40, "kind": "fact"} for i in range(20)]}
     context = render(many, policy)
-    assert len(context.encode("utf-8")) <= 300 and context.count("\n- [fact]") >= 1
+    assert len(context.encode("utf-8")) <= 300
+    assert context.count("\n- [fact]") >= 1
     assert render({"notes": []}, policy) == ""
 
 
 def test_the_real_http_path_sends_the_bearer_and_reads_the_answer(tmp_path: Path) -> None:
     seen: dict[str, Any] = {}
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server protocol name
-            seen["auth"] = self.headers["Authorization"]
-            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            data = json.dumps(NOTES).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+    def app(environ: dict[str, Any], start_response: Any) -> list[bytes]:
+        seen["auth"] = environ["HTTP_AUTHORIZATION"]
+        seen["body"] = json.loads(environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"])))
+        data = json.dumps(NOTES).encode("utf-8")
+        start_response("200 OK", [("Content-Length", str(len(data)))])
+        return [data]
 
-        def log_message(self, *_args: Any) -> None:
+    class Quiet(WSGIRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
-    server = HTTPServer(("127.0.0.1", 0), Handler)
+    server = make_server("127.0.0.1", 0, app, handler_class=Quiet)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -155,8 +154,9 @@ def test_the_real_http_path_sends_the_bearer_and_reads_the_answer(tmp_path: Path
         thread.join()
     assert answer == NOTES
     assert seen == {"auth": "Bearer secret-x", "body": {"question": "q"}}
+    unreachable_policy = recall_policy()
     with pytest.raises(SetupError, match="unreachable"):
-        recall_hook.fetch(url, {"question": "q"}, "secret-x", recall_policy())
+        recall_hook.fetch(url, {"question": "q"}, "secret-x", unreachable_policy)
 
 
 def test_the_command_reports_a_bad_deployment_without_raising(tmp_path: Path) -> None:
@@ -172,12 +172,14 @@ def test_binding_uses_the_policy_timeout_and_absolute_paths(tmp_path: Path) -> N
     assert binding.event == "UserPromptSubmit"
     assert binding.timeout_seconds == recall_policy().hook_timeout_seconds
     assert binding.command[1] == "recall-hook"
+    relative_executable = Path("anamnema")
+    binding_policy = recall_policy()
     with pytest.raises(SetupError, match="absolute"):
-        recall_binding(Path("anamnema"), tmp_path / "recall.json", recall_policy())
+        recall_binding(relative_executable, tmp_path / "recall.json", binding_policy)
+    timeout_policy = recall_policy()
+    model_dump = recall_policy().model_dump()
     with pytest.raises(ValueError, match="before the hook timeout"):
-        recall_policy().model_validate(
-            {**recall_policy().model_dump(), "request_timeout_seconds": 20.0}
-        )
+        timeout_policy.model_validate({**model_dump, "request_timeout_seconds": 20.0})
 
 
 # Session state (KinTools hook state port, 2026-11-28).
@@ -215,7 +217,8 @@ def test_a_note_is_never_brought_twice_in_a_session(tmp_path: Path, bearer: None
     first = run_recall(
         _payload(tmp_path, QUESTION, session_id="s1"), _session(tmp_path), recall_policy(), ask
     )
-    assert "[n1]" in _context(first) and "[n2]" in _context(first)
+    assert "[n1]" in _context(first)
+    assert "[n2]" in _context(first)
     again = run_recall(
         _payload(tmp_path, OTHER, session_id="s1"), _session(tmp_path), recall_policy(), ask
     )
@@ -314,7 +317,8 @@ def test_a_failed_retry_never_costs_the_answered_prompt(tmp_path: Path, bearer: 
     )
     assert "[n1]" in _context(out)
     saved = load_session(path)
-    assert saved.last_vector == (0.0, 1.0) and saved.pushed == ("n1",)
+    assert saved.last_vector == (0.0, 1.0)
+    assert saved.pushed == ("n1",)
     assert [m.tries for m in saved.missed] == [1]
 
 
@@ -356,7 +360,9 @@ def test_every_waiting_search_is_tried_then_the_queue_empties(tmp_path: Path, be
     )
     context = _context(out)
     assert asked == [QUESTION, first, second]
-    assert "[f]" in context and "[q]" not in context and "[x]" not in context
+    assert "[f]" in context
+    assert "[q]" not in context
+    assert "[x]" not in context
     assert load_session(path).missed == ()
 
 
@@ -366,7 +372,8 @@ def test_the_session_budget_counts_lines_only(tmp_path: Path) -> None:
     line = "- [fact] Port 8093. (date unknown) [n3]"
     size = len(line.encode("utf-8")) + 1
     lines, ids = note_lines([{"id": "n3", "text": "Port 8093.", "kind": "fact"}], policy, size)
-    assert ids == ["n3"] and lines == [line]
+    assert ids == ["n3"]
+    assert lines == [line]
 
 
 def test_quoted_text_is_not_counted_as_the_requests_words(tmp_path: Path, bearer: None) -> None:

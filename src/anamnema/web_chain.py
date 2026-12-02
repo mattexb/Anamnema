@@ -22,8 +22,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
+from anamnema import process_start
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
 from anamnema.web_capture import WebCapturePolicy, web_capture_policy
@@ -63,7 +64,7 @@ def web_chain_policy(path: Path | None = None) -> WebChainPolicy:
             else files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
         )
         return WebChainPolicy.model_validate_json(json.dumps(json.loads(text)["chain"]))
-    except (OSError, UnicodeError, ValueError, KeyError, ValidationError) as exc:
+    except (OSError, ValueError, KeyError) as exc:
         raise SetupError(f"invalid web chain policy ({type(exc).__name__})") from exc
 
 
@@ -108,7 +109,7 @@ def chain_command(args: argparse.Namespace) -> list[str]:
 def start_chain(args: argparse.Namespace) -> bool:
     """Start ``web-run`` detached; False when it could not start (the next save retries)."""
     try:
-        subprocess.Popen(  # noqa: S603 - argv list from the installed hook, no shell
+        process_start.start(
             chain_command(args),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -195,7 +196,7 @@ def store_round(args: argparse.Namespace, policy: WebChainPolicy) -> Store:
             str(limit),
         ]
         try:
-            done = subprocess.run(  # noqa: S603 - argv list from the installed hook, no shell
+            done = process_start.run(
                 command,
                 capture_output=True,
                 timeout=policy.store_timeout_seconds,

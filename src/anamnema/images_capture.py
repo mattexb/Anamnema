@@ -11,7 +11,6 @@ it has. Local, so a paste is never lost while the picture folder is out of reach
 """
 
 import base64
-import binascii
 import json
 import logging
 from collections.abc import Iterator
@@ -25,6 +24,7 @@ from anamnema.setup_config import SetupError
 LOGGER = logging.getLogger(__name__)
 PASTE_MARK = b'"imagePasteIds"'
 DECIDED = "decided.txt"
+SIDECAR_SUFFIX = ".json"
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ def _pasted(record: dict[str, Any]) -> Iterator[bytes]:
             continue
         try:
             yield base64.b64decode(str(origin.get("data") or ""), validate=True)
-        except binascii.Error, ValueError:
+        except ValueError:
             continue
 
 
@@ -122,7 +122,7 @@ class PasteCapture:
         try:
             folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             path.write_bytes(data)
-            path.with_suffix(".json").write_text(json.dumps(sidecar), encoding="utf-8")
+            path.with_suffix(SIDECAR_SUFFIX).write_text(json.dumps(sidecar), encoding="utf-8")
         except OSError as exc:
             raise SetupError(f"images: saving {path}: {exc}") from exc
         return 1
@@ -134,7 +134,9 @@ class PasteCapture:
         for folder in folders:
             for sidecar in sorted(folder.glob("*.json")) if folder.is_dir() else []:
                 meta = cast(dict[str, Any], json.loads(sidecar.read_text(encoding="utf-8")))
-                pictures = [p for p in folder.glob(f"{sidecar.stem}.*") if p.suffix != ".json"]
+                pictures = [
+                    p for p in folder.glob(f"{sidecar.stem}.*") if p.suffix != SIDECAR_SUFFIX
+                ]
                 if pictures:
                     found.append(
                         Pending(
@@ -160,7 +162,7 @@ class PasteCapture:
         with (self.root / DECIDED).open("a", encoding="utf-8") as handle:
             handle.write(item.sha256 + "\n")
         item.path.unlink(missing_ok=True)
-        item.path.with_suffix(".json").unlink(missing_ok=True)
+        item.path.with_suffix(SIDECAR_SUFFIX).unlink(missing_ok=True)
 
     def _decided(self) -> set[str]:
         path = self.root / DECIDED
@@ -180,7 +182,7 @@ def stop_line(payload: dict[str, Any], policy: ImagePolicy | None, instance: str
     try:
         saved = capture.capture(session, transcript)
         waiting = len(capture.pending(session))
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         LOGGER.warning("images: paste capture for %s failed: %s", session, exc)
         return ""
     if saved:

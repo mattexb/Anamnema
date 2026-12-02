@@ -93,8 +93,10 @@ def test_one_note_can_join_two_mechanisms_with_stable_separate_lesson_ids(writer
         model.chat_replies.append(completion(json.dumps(body)))
     first, unresolved = writer.judge("owner", notes(), [])
     again, _ = writer.judge("owner", notes(), [])
-    assert not unresolved and len(first) == 2
-    assert first[0].id != first[1].id and [item.id for item in first] == [item.id for item in again]
+    assert not unresolved
+    assert len(first) == 2
+    assert first[0].id != first[1].id
+    assert [item.id for item in first] == [item.id for item in again]
     assert all(item.content.routes[0].notes == ("real-note",) for item in first)
     assert all(item.episodes[0].records == ("actual-record",) for item in first)
 
@@ -136,19 +138,22 @@ def test_bad_model_output_fails_visibly_instead_of_guessing(writer, fault):
     else:
         body["notes"]["n1"].append(copy.deepcopy(body["notes"]["n1"][0]))
     model.chat_replies.append(completion(json.dumps(body)))
+    output_notes = notes()
     with pytest.raises(SetupError):
-        writer.judge("owner", notes(), [])
+        writer.judge("owner", output_notes, [])
 
 
 def test_unresolved_is_explicit_and_context_limit_failure_never_generates(writer):
     writer, model = writer
     model.chat_replies.append(completion(json.dumps({"lessons": {}, "notes": {"n1": []}})))
     result, unresolved = writer.judge("owner", notes(), [])
-    assert result == [] and unresolved == ["real-note"]
+    assert result == []
+    assert unresolved == ["real-note"]
     calls = len(model.calls)
     model.token_count = model.context
+    limit_notes = notes()
     with pytest.raises(SetupError, match="exceed the model context"):
-        writer.judge("owner", notes(), [])
+        writer.judge("owner", limit_notes, [])
     assert len(model.calls) == calls
 
 
@@ -176,7 +181,8 @@ def test_existing_lesson_id_revision_and_in_text_labels_are_preserved(writer):
             }
         ],
     )
-    assert result[0].id == "existing-id" and result[0].revision == 7
+    assert result[0].id == "existing-id"
+    assert result[0].revision == 7
     assert result[0].content.statement == "real-note corrects existing-id"
 
 
@@ -186,8 +192,9 @@ def test_shared_event_without_reasons_is_refused_before_it_can_be_embedded(write
     body["notes"]["n2"] = copy.deepcopy(body["notes"]["n1"])
     model.chat_replies.append(completion(json.dumps(body)))
     second = {**notes()[0], "note": "second-note", "source_ids": ["second-record"]}
+    shared_event_notes = notes()
     with pytest.raises(SetupError, match="shared judged event"):
-        writer.judge("owner", [*notes(), second], [])
+        writer.judge("owner", [*shared_event_notes, second], [])
 
 
 def test_model_boundary_scrubs_notes_and_existing_content_not_only_source_rows(writer):
@@ -199,7 +206,8 @@ def test_model_boundary_scrubs_notes_and_existing_content_not_only_source_rows(w
     supplied = [{**notes()[0], "text": raw}]
     writer.judge("owner", supplied, [{"lesson_id": "existing", "revision": 1, "statement": raw}])
     prompt = model.calls[-1]["messages"][0]["content"]
-    assert "NOT_A_REAL_PASSWORD" not in prompt and "redacted" in prompt
+    assert "NOT_A_REAL_PASSWORD" not in prompt
+    assert "redacted" in prompt
 
 
 EXISTING = {
@@ -225,8 +233,9 @@ def test_a_new_lesson_beside_existing_ones_must_say_how_it_differs(writer, field
     body = output()
     body["lessons"]["L1"].update(fields)
     model.chat_replies.append(completion(json.dumps(body)))
+    differing_notes = notes()
     with pytest.raises(SetupError, match="how it differs"):
-        writer.judge("owner", notes(), [EXISTING])
+        writer.judge("owner", differing_notes, [EXISTING])
 
 
 def test_a_written_difference_is_accepted_and_never_stored(writer):

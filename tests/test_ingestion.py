@@ -80,7 +80,8 @@ def test_claude_extends_shared_base_and_preserves_physical_lines_and_source(tmp_
         "closing",
     ]
     assert [row.source for row in snapshot.records[:-1]] == records
-    assert path.read_bytes() == original and snapshot.sha256 == hashlib.sha256(original).hexdigest()
+    assert path.read_bytes() == original
+    assert snapshot.sha256 == hashlib.sha256(original).hexdigest()
     assert snapshot.records[0].identity != snapshot.records[1].identity
 
 
@@ -90,33 +91,40 @@ def test_invalid_source_fails_with_line_number_without_content(
 ) -> None:
     path = tmp_path / "bad.jsonl"
     path.write_text("\n\n" + invalid, encoding="utf-8")
+    target_3 = ClaudeAdapter(archive_settings())
     with pytest.raises(SetupError, match="physical line 3") as error:
-        ClaudeAdapter(archive_settings()).read(path, "agent", "session")
+        target_3.read(path, "agent", "session")
     assert "synthetic-private-bait" not in str(error.value)
 
 
 def test_missing_timestamp_noise_and_explicit_closure(tmp_path: Path) -> None:
     adapter = ClaudeAdapter(archive_settings())
+    untimed_source = source(tmp_path, [{"type": "user"}])
     with pytest.raises(SetupError, match="timestamp"):
-        adapter.read(source(tmp_path, [{"type": "user"}]), "agent", "session")
+        adapter.read(untimed_source, "agent", "session")
     rows = dialogue()[:3] + [{"type": "progress", "timestamp": "2026-01-01T00:00:02Z"}]
     snapshot = adapter.read(source(tmp_path, rows), "agent", "session", closed=True)
-    assert snapshot.ignored == 1 and all(row.kind != "closing" for row in snapshot.records)
+    assert snapshot.ignored == 1
+    assert all(row.kind != "closing" for row in snapshot.records)
     snapshot = adapter.read(source(tmp_path, dialogue()), "agent", "session")
-    assert not snapshot.closed and all(row.kind != "closing" for row in snapshot.records)
+    assert not snapshot.closed
+    assert all(row.kind != "closing" for row in snapshot.records)
 
 
 def test_limits_symlinks_and_missing_identity_refuse_without_source_change(tmp_path: Path) -> None:
     path = source(tmp_path, dialogue())
     small = archive_settings().model_copy(update={"max_file_bytes": 1})
+    target_2 = ClaudeAdapter(small)
     with pytest.raises(SetupError, match="limit"):
-        ClaudeAdapter(small).read(path, "agent", "session")
+        target_2.read(path, "agent", "session")
     linked = tmp_path / "link.jsonl"
     linked.symlink_to(path)
+    target_1 = ClaudeAdapter(archive_settings())
     with pytest.raises(SetupError, match="symlink"):
-        ClaudeAdapter(archive_settings()).read(linked, "agent", "session")
+        target_1.read(linked, "agent", "session")
+    target = ClaudeAdapter(archive_settings())
     with pytest.raises(SetupError, match="nonempty"):
-        ClaudeAdapter(archive_settings()).read(path, "", "session")
+        target.read(path, "", "session")
 
 
 def test_real_mongo_readback_replay_and_cross_instance_separation(
@@ -128,8 +136,10 @@ def test_real_mongo_readback_replay_and_cross_instance_separation(
     snapshot = ClaudeAdapter(archive.settings).read(path, "agent", "session", closed=True)
     first = import_snapshot(snapshot, archive)
     again = import_snapshot(snapshot, archive)
-    assert first["verified"] and first["inserted"] == 5
-    assert again["inserted"] == 0 and again["already_present"] == 5
+    assert first["verified"]
+    assert first["inserted"] == 5
+    assert again["inserted"] == 0
+    assert again["already_present"] == 5
     assert archive.database[archive.settings.collections["receipt"]].count_documents({}) == 1
     other = ClaudeAdapter(archive.settings).read(path, "other-agent", "session", closed=True)
     assert import_snapshot(other, archive)["inserted"] == 5
@@ -137,7 +147,8 @@ def test_real_mongo_readback_replay_and_cross_instance_separation(
     stored = archive.database[archive.settings.collections["conversation"]].find_one(
         {"_id": snapshot.records[1].identity}
     )
-    assert stored["source"] == dialogue()[1] and stored["source_line"] == 3
+    assert stored["source"] == dialogue()[1]
+    assert stored["source_line"] == 3
 
 
 def test_interrupted_batch_has_no_receipt_and_resumes(tmp_path: Path, disposable_mongo) -> None:
@@ -160,7 +171,8 @@ def test_interrupted_batch_has_no_receipt_and_resumes(tmp_path: Path, disposable
     assert archive.database[settings.collections["receipt"]].count_documents({}) == 0
     archive.write = original
     report = import_snapshot(snapshot, archive)
-    assert report["inserted"] == 3 and report["already_present"] == 1
+    assert report["inserted"] == 3
+    assert report["already_present"] == 1
 
 
 def test_corrupt_raw_with_unchanged_digest_fails_and_is_not_overwritten(
@@ -188,11 +200,13 @@ def test_lossless_compression_and_exact_repeats(tmp_path: Path, disposable_mongo
     archive = make_archive(disposable_mongo, settings)
     snapshot = ClaudeAdapter(settings).read(source(tmp_path, rows), "agent", "session")
     report = import_snapshot(snapshot, archive)
-    assert report["inserted"] == 4 and report["exact_source_repeats"] == 1
+    assert report["inserted"] == 4
+    assert report["exact_source_repeats"] == 1
     stored = archive.database[settings.collections["conversation"]].find_one(
         {"_id": snapshot.records[0].identity}
     )
-    assert "source_lzma" in stored and stored["source_line"] == 1
+    assert "source_lzma" in stored
+    assert stored["source_line"] == 1
     archive.verify(list({row.identity: row for row in snapshot.records}.values()))
     assert digest(rows[0]) == stored["payload_digest"]
 

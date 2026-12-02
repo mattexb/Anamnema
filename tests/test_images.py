@@ -57,9 +57,11 @@ def test_the_same_bytes_are_one_picture_seen_twice(pictures: Any) -> None:
     instance, records = pictures
     first = records.add(instance, PNG, "screenshot", "the rack", "added by hand")
     again = records.add(instance, PNG, "screenshot", "said differently", "pasted")
-    assert first["id"] == again["id"] and again["description"] == "the rack"
+    assert first["id"] == again["id"]
+    assert again["description"] == "the rack"
     path = records.policy.root / first["path"]
-    assert path.read_bytes() == PNG and first["path"].startswith(f"{instance}/screenshot/")
+    assert path.read_bytes() == PNG
+    assert first["path"].startswith(f"{instance}/screenshot/")
     sightings = records.store.read(
         f"MATCH (s:{records.sighting})-[:OF]->(i {{id: $id}}) RETURN count(s) AS n", id=first["id"]
     )
@@ -71,13 +73,17 @@ def test_a_shared_picture_goes_once_no_one_holds_it(pictures: Any) -> None:
     instance, records = pictures
     other = instance + "-b"
     shared = records.add(instance, PNG, "family", "us", "added by hand", shared_with=(other,))
-    assert shared["place"] == "shared" and set(shared["holders"]) == {instance, other}
+    assert shared["place"] == "shared"
+    assert set(shared["holders"]) == {instance, other}
     kept = records.discard(instance, shared["id"], "not mine to keep")
-    assert kept["status"] == CURRENT and (records.policy.root / shared["path"]).is_file()
+    assert kept["status"] == CURRENT
+    assert (records.policy.root / shared["path"]).is_file()
     gone = records.discard(other, shared["id"], "not needed")
-    assert gone["status"] == DISCARDED and not (records.policy.root / shared["path"]).exists()
+    assert gone["status"] == DISCARDED
+    assert not (records.policy.root / shared["path"]).exists()
     record, data = records.get(instance, shared["id"])  # a past holder still reads its record
-    assert record["discard_reason"] == "not needed" and data is None
+    assert record["discard_reason"] == "not needed"
+    assert data is None
     with pytest.raises(Exception, match="not"):
         records.get(instance + "-never", shared["id"])
 
@@ -88,13 +94,14 @@ def test_identity_is_never_replaced_and_a_replaced_picture_points_on(pictures: A
     with pytest.raises(SetupError, match="never replaced"):
         records.discard(instance, face["id"], "no")
     moved = records.rekind(instance, face["id"], "reference", "a sketch, not identity")
-    assert moved["kind"] == "reference" and moved["kinds_before"] == [
-        "identity: a sketch, not identity"
-    ]
+    assert moved["kind"] == "reference"
+    assert moved["kinds_before"] == ["identity: a sketch, not identity"]
     assert not (records.policy.root / face["path"]).exists()
     new = records.replace(instance, face["id"], OTHER_PNG, "the newer sketch", "added by hand")
     old, data = records.get(instance, face["id"])
-    assert old["status"] == REPLACED and old["replaced_by"] == new["id"] and data is None
+    assert old["status"] == REPLACED
+    assert old["replaced_by"] == new["id"]
+    assert data is None
 
 
 def test_bytes_and_folders_are_checked() -> None:
@@ -102,10 +109,9 @@ def test_bytes_and_folders_are_checked() -> None:
     with pytest.raises(SetupError, match="not one of"):
         recognise(b"GIF? no, plain text", policy)
     assert recognise(PNG, policy).ext == "png"
+    relative_root_json = json.dumps({**policy.model_dump(mode="json"), "root": "relative/images"})
     with pytest.raises(ValueError, match="absolute"):
-        ImagePolicy.model_validate_json(
-            json.dumps({**policy.model_dump(mode="json"), "root": "relative/images"})
-        )
+        ImagePolicy.model_validate_json(relative_root_json)
     with pytest.raises(SetupError, match="no root"):
         policy.kept_root()
 
@@ -131,7 +137,8 @@ def test_a_note_brings_its_picture_and_a_question_finds_one(
     found = {"notes": [{"id": note["note"], "kind": "fact", "text": "The rack is full."}]}
     plain = attach_pictures(found, records, instance, "is the rack full", 1)
     where = str(records.policy.root / rack["path"])
-    assert plain["notes"][0]["pictures"][0]["where"] == where and len(plain["notes"]) == 1
+    assert plain["notes"][0]["pictures"][0]["where"] == where
+    assert len(plain["notes"]) == 1
     asked = attach_pictures(found, records, instance, "show me the picture of the rack", 1)
     extra = [n for n in asked["notes"] if n["kind"] == "picture"]
     assert [n["id"] for n in extra] == [rack["id"]]  # "fourteen cables" is under the floor
@@ -176,7 +183,8 @@ def test_a_pasted_picture_waits_then_is_kept(pictures: Any, tmp_path: Path) -> N
     with transcript.open("a", encoding="utf-8") as handle:
         handle.write(_paste_line(PNG))
     line = stop_line(payload, records.policy, instance)
-    assert "1 pasted picture(s) wait" in line and f"--instance {instance}" in line
+    assert "1 pasted picture(s) wait" in line
+    assert f"--instance {instance}" in line
     waiting = PasteCapture(records.policy).pending()
     assert [p.sha256 for p in waiting] == [recognise(PNG, records.policy).sha256]
     args = argparse.Namespace(
@@ -187,7 +195,8 @@ def test_a_pasted_picture_waits_then_is_kept(pictures: Any, tmp_path: Path) -> N
         description="the pasted rack",
     )
     kept = run_image(args, records.store, records.encoder, (records.policy, records.speech))
-    assert kept["description"] == "the pasted rack" and kept["holders"] == [instance]
+    assert kept["description"] == "the pasted rack"
+    assert kept["holders"] == [instance]
     assert stop_line(payload, records.policy, instance) == ""  # decided, never saved again
     assert not PasteCapture(records.policy).pending()
 
@@ -212,7 +221,8 @@ def test_a_held_turn_still_asks_for_a_pasted_picture(tmp_path: Path, monkeypatch
     transcript.write_text(_paste_line(PNG), encoding="utf-8")
     held = _stop(tmp_path, stop_hook_active=True)
     answer = turn_review.run_review(held, _deployment(tmp_path), None, review, _notes())
-    assert answer["decision"] == "block" and "1 pasted picture(s) wait" in answer["reason"]
+    assert answer["decision"] == "block"
+    assert "1 pasted picture(s) wait" in answer["reason"]
     assert "memory housekeeping performed" in answer["reason"]
 
 
@@ -228,12 +238,14 @@ def test_one_failed_picture_read_keeps_the_other_and_the_notes(pictures: Any) ->
     records.for_notes = lambda _i, _n: linked
     records.find = broken
     answer = attach_pictures(found, records, instance, "the picture of the rack", 1)
-    assert answer["notes"][0]["pictures"][0]["id"] == "a" and len(answer["notes"]) == 1
+    assert answer["notes"][0]["pictures"][0]["id"] == "a"
+    assert len(answer["notes"]) == 1
     assert answer["pictures"] == "not read: searched: encoder down"
     records.for_notes = broken
     records.find = lambda _i, _q: [{"id": "b", "description": "the rack", "score": 0.99}]
     answer = attach_pictures(found, records, instance, "the picture of the rack", 1)
-    assert "pictures" not in answer["notes"][0] and answer["notes"][1]["id"] == "b"
+    assert "pictures" not in answer["notes"][0]
+    assert answer["notes"][1]["id"] == "b"
     assert answer["pictures"] == "not read: linked: encoder down"
 
 

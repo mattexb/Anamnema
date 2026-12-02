@@ -22,7 +22,7 @@ class CaptureArchivePolicy(StrictModel):
 
     @model_validator(mode="after")
     def safe_collection(self) -> Self:
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", self.collection) is None:
+        if re.fullmatch(r"[A-Za-z]\w*", self.collection, re.ASCII) is None:
             raise ValueError("invalid capture failure collection name")
         return self
 

@@ -16,7 +16,7 @@ from anamnema.setup_config import SetupError
 
 def source_key(note: MemoryNote) -> str:
     """One claim in one telling, independent of extraction-run and graph aliases."""
-    sources: list[JsonValue] = [source for source in sorted(note.source_ids)]
+    sources: list[JsonValue] = [*sorted(note.source_ids)]
     return digest([note.instance, note.window, sources, note.text])
 
 

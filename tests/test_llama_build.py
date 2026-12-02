@@ -1,12 +1,12 @@
 """Owned build recovery and artifact checks; native compilation is a separate VM gate."""
 
 import json
-import subprocess
 from importlib.resources import as_file, files
 from pathlib import Path
 
 import pytest
 
+from anamnema import process_start
 from anamnema.database_install import Ran
 from anamnema.llama_build import LlamaBuild, build_llama
 from anamnema.setup_config import SetupError
@@ -32,7 +32,9 @@ def test_build_intent_is_durable_before_run_and_replay_is_local(config):
 
     def runner(argv, stdin, timeout, env):
         assert json.loads((config.root / "build.json").read_text())["phase"] == "prepared"
-        assert stdin is None and env is None and timeout == config.timeout_seconds
+        assert stdin is None
+        assert env is None
+        assert timeout == config.timeout_seconds
         assert argv[-2:] == [config.revision, str(config.jobs)]
         calls.append(argv)
         config.binary.parent.mkdir(parents=True)
@@ -69,15 +71,16 @@ def test_failed_build_keeps_prepared_receipt_for_retry(config):
     with pytest.raises(SetupError, match="prepared receipt retained"):
         build_llama(config, failed, allow_download=True)
     assert json.loads((config.root / "build.json").read_text())["phase"] == "prepared"
+    model_copy = config.model_copy(update={"revision": "0" * 40})
     with pytest.raises(SetupError, match="different inputs"):
-        build_llama(config.model_copy(update={"revision": "0" * 40}), failed, allow_download=True)
+        build_llama(model_copy, failed, allow_download=True)
     with pytest.raises(SetupError, match="explicit consent"):
         build_llama(config, failed, allow_download=False)
 
 
 def test_recipe_has_native_shell_syntax_and_no_ui_download():
     with as_file(files("anamnema").joinpath("resources/build_cpu_llama.sh")) as script:
-        result = subprocess.run(  # noqa: S603 - offline parser for the packaged project recipe
+        result = process_start.run(
             ["/bin/bash", "-n", str(script)],
             check=False,
             capture_output=True,

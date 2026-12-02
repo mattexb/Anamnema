@@ -68,4 +68,5 @@ def test_main_import_apply_uses_shared_config_and_verified_backend(
         == 0
     )
     report = json.loads(capsys.readouterr().out)
-    assert report["verified"] and report["inserted"] == 1
+    assert report["verified"]
+    assert report["inserted"] == 1

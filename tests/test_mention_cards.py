@@ -2,7 +2,6 @@
 
 import io
 import json
-import types
 import uuid
 from pathlib import Path
 from typing import Any
@@ -15,6 +14,7 @@ from anamnema.action_hook import action_hook_policy, run_action
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
 from anamnema.hook_session import SessionState, load_session, save_session, state_path
+from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_service import MentionsRequest, mentions
 from anamnema.mention_cards import CARD_FOOTER, CardWindow, mention_cards, mentioned
 from anamnema.recall_hook import RecallDeployment, recall_policy, run_recall
@@ -46,16 +46,20 @@ def _cards(read: list[str]) -> Any:
 
 def test_names_are_whole_words_and_proposed_never_come() -> None:
     sure, shared = mentioned("Andrea.db, AndreaHome and the Proposed node", ROSTER)
-    assert sure == [] and shared == {}
+    assert sure == []
+    assert shared == {}
     sure, shared = mentioned("ask andrea, then send ElianBot to Elian", ROSTER)
-    assert sure == ["Andrea Camaggi", "Elian Naima"] and shared == {}
+    assert sure == ["Andrea Camaggi", "Elian Naima"]
+    assert shared == {}
 
 
 def test_a_shared_name_asks_unless_the_text_names_one_of_its_entities() -> None:
     sure, shared = mentioned("Camaggi called", ROSTER)
-    assert sure == [] and shared == {"camaggi": ["Andrea Camaggi", "Sara Sgarbi"]}
+    assert sure == []
+    assert shared == {"camaggi": ["Andrea Camaggi", "Sara Sgarbi"]}
     sure, shared = mentioned("Camaggi called, Andrea said so", ROSTER)
-    assert sure == ["Andrea Camaggi"] and shared == {}
+    assert sure == ["Andrea Camaggi"]
+    assert shared == {}
 
 
 COMMAND_WORDS = [
@@ -86,21 +90,27 @@ def test_a_card_comes_once_per_window_with_one_footer_and_the_rest_counted() -> 
         "tell Elian and Andrea, and Camaggi too", lambda: ROSTER, _cards(read), window
     )
     assert first is not None
-    assert "**Elian Naima** (memory card" in first and "- Codex sister. [n5]" in first
-    assert "- Runs Raggeo. [n1, n2, n3]" in first and "Has a studio" not in first
-    assert "1 more facts: anamnema card" in first and first.count(CARD_FOOTER) == 1
+    assert "**Elian Naima** (memory card" in first
+    assert "- Codex sister. [n5]" in first
+    assert "- Runs Raggeo. [n1, n2, n3]" in first
+    assert "Has a studio" not in first
+    assert "1 more facts: anamnema card" in first
+    assert first.count(CARD_FOOTER) == 1
     again = mention_cards("Elian and Andrea again", lambda: ROSTER, _cards(read), window)
-    assert again is None and read == ["Andrea Camaggi", "Elian Naima"]
+    assert again is None
+    assert read == ["Andrea Camaggi", "Elian Naima"]
     assert mention_cards("/clear Elian", lambda: ROSTER, _cards(read), CardWindow()) is None
 
 
 def test_a_room_limits_the_assistants_names_and_none_never_limits() -> None:
     text = "Andrea, Elian, Sara Sgarbi"
     once = mention_cards(text, lambda: ROSTER, _cards([]), CardWindow([], [], 1))
-    assert once is not None and once.count("memory card") == 1
+    assert once is not None
+    assert once.count("memory card") == 1
     assert mention_cards("Sara Sgarbi", lambda: ROSTER, _cards([]), CardWindow([], [], 0)) is None
     every = mention_cards(text, lambda: ROSTER, _cards([]), CardWindow(["x"] * 40, [], None))
-    assert every is not None and every.count("memory card") == 2  # Sara's card is empty
+    assert every is not None
+    assert every.count("memory card") == 2  # Sara's card is empty
 
 
 def test_a_store_failure_brings_nothing_and_a_pending_card_comes_later() -> None:
@@ -114,19 +124,26 @@ def test_a_store_failure_brings_nothing_and_a_pending_card_comes_later() -> None
     assert mention_cards("Elian", lambda: ROSTER, _cards([]), window) is not None
 
 
+class Engine(MemoryEngine):
+    """The parts of the engine the mentions route reads: the store and the card graph."""
+
+    def __init__(self, store: Any, cards: CardGraph) -> None:
+        self.store, self.card_graph = store, cards
+
+
 def test_the_service_brings_a_built_card_and_not_a_pending_one(graph: Any) -> None:
     owner = "mention-fixture-" + uuid.uuid4().hex
     cards = CardGraph(graph, card_policy())
     cards.create(owner, "Example Host", "machine", "Explicit example entity")
     graph.put(owner, (note(owner),))
     cards.link(owner, "Example Host", "note-one", "Explicit source link")
-    engine = types.SimpleNamespace(store=graph, card_graph=cards)
-    pending = mentions(engine, owner, MentionsRequest(text="the Example Host is down"))  # type: ignore[arg-type]
+    engine = Engine(graph, cards)
+    pending = mentions(engine, owner, MentionsRequest(text="the Example Host is down"))
     assert pending == {"context": None, "brought": [], "asked": []}
     revision = cards.inputs(owner, "Example Host").entity["revision"]
     line = {"text": "Retention is fourteen days.", "notes": ["note-one"], "front": True}
     cards.commit(owner, "Example Host", revision, [line], "synthetic-writer")
-    built = mentions(engine, owner, MentionsRequest(text="the Example Host is down"))  # type: ignore[arg-type]
+    built = mentions(engine, owner, MentionsRequest(text="the Example Host is down"))
     assert built["brought"] == ["Example Host"]
     assert "- Retention is fourteen days. [note-one]" in str(built["context"])
 
@@ -202,7 +219,8 @@ def test_an_actions_names_spend_their_own_budget_and_a_read_brings_its_card(
     assert out["hookSpecificOutput"]["additionalContext"] == "**Elian Naima** card"
     assert sent[0]["room"] == 1
     state = load_session(tmp_path / "s" / "s1.recall.json")
-    assert state.action_cards == 1 and state.entity_cards == ("Elian Naima",)
+    assert state.action_cards == 1
+    assert state.entity_cards == ("Elian Naima",)
     run_action(io.StringIO(json.dumps(data)), _deployment(tmp_path), policy, _service(sent))
     assert len(sent) == 1  # the window's own budget is spent: the service is not asked
 
@@ -216,7 +234,9 @@ def test_a_compaction_lets_every_card_come_again(tmp_path: Path) -> None:
     event = {"session_id": "s1", "cwd": str(tmp_path), "source": "compact"}
     run_window(io.StringIO(json.dumps(event)), _deployment(tmp_path), window_hook_policy())
     state = load_session(path)
-    assert state.entity_cards == () and state.entity_asked == () and state.action_cards == 0
+    assert state.entity_cards == ()
+    assert state.entity_asked == ()
+    assert state.action_cards == 0
 
 
 def test_a_card_comes_with_the_notice_when_the_advice_fails(tmp_path: Path, bearer: None) -> None:
@@ -254,7 +274,8 @@ def test_each_card_line_names_the_day_of_its_newest_note(graph: Any) -> None:
     line = {"text": "Retention is fourteen days.", "notes": ["note-one"], "front": True}
     cards.commit(owner, "Example Host", revision, [line], "synthetic-writer")
     shown = cards.mention_card(owner, "Example Host")
-    assert shown is not None and str(shown[0]["as_of"]).startswith("2026-11-08")
+    assert shown is not None
+    assert str(shown[0]["as_of"]).startswith("2026-11-08")
     text = mention_cards(
         "Example Host",
         lambda: [{"name": "Example Host", "aliases": []}],

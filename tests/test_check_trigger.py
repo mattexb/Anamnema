@@ -79,17 +79,18 @@ def test_a_verdict_holds_against_a_later_review_but_not_a_flag_or_an_old_verdict
 
 
 def test_the_pace_is_counted_in_turns_and_a_verdict_is_held_by_them(tmp_path: Path) -> None:
-    assert review_pace.turns(tmp_path) == 0 and review_pace.verdicts(tmp_path) == {}
+    assert review_pace.turns(tmp_path) == 0
+    assert review_pace.verdicts(tmp_path) == {}
     assert [review_pace.count_turn(tmp_path) for _ in range(3)] == [1, 2, 3]
     review_pace.record_verdict(tmp_path, "n1")  # judged at the synth's turn 3
     assert review_pace.count_turn(tmp_path) == 4  # counting keeps the verdicts
     known = review_pace.verdicts(tmp_path)
     assert known == {"n1": 3}
-    assert review_pace.held("n1", known, 1003, 1000) and not review_pace.held(
-        "n1", known, 1004, 1000
-    )
+    assert review_pace.held("n1", known, 1003, 1000)
+    assert not review_pace.held("n1", known, 1004, 1000)
     assert not review_pace.held("never-judged", known, 4, 1000)
-    assert not review_pace.due(24, 25) and review_pace.due(25, 25)
+    assert not review_pace.due(24, 25)
+    assert review_pace.due(25, 25)
 
 
 def _count_and_judge(folder: str, name: str, times: int) -> None:
@@ -143,7 +144,8 @@ def test_a_note_owed_a_reading_is_queued_once_however_often_it_is_brought() -> N
         reason = f"brought to you {times} times"
         checkqueue.add(entries, [Entry("rule", reason, checkqueue.SOURCE_READING)])
     assert [e.note for e in entries] == ["rule"]
-    assert "84 times" in entries[0].reason and entries[0].state == PENDING
+    assert "84 times" in entries[0].reason
+    assert entries[0].state == PENDING
     # Answered, then owed again many turns later: the same entry comes back, queued anew.
     entries[0].state, entries[0].queued_at = CHECKED, "2026-11-02T05:00:00+00:00"
     again = Entry("rule", "brought to you 120 times", checkqueue.SOURCE_READING)

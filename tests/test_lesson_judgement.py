@@ -286,15 +286,18 @@ def test_http_unresolved_is_committed_and_explicit_rejudge_is_required(lesson_wo
     request = {"operation": "build", "notes": [root]}
     model.chat_replies.append(completion(json.dumps({"lessons": {}, "notes": {"n1": []}})))
     first = client.post(settings.lesson_path, json=request, headers=headers)
-    assert first.status_code == 200 and first.json()["unresolved"] == [root]
+    assert first.status_code == 200
+    assert first.json()["unresolved"] == [root]
     assert builder.graph.store.note(owner, root)["lesson_state"] == "unresolved"
     calls = len(model.calls)
     replay = client.post(settings.lesson_path, json=request, headers=headers)
-    assert replay.status_code == 200 and replay.json()["already_judged"] == [root]
+    assert replay.status_code == 200
+    assert replay.json()["already_judged"] == [root]
     assert len(model.calls) == calls
     answer(model)
     again = client.post(settings.lesson_path, json={**request, "rejudge": True}, headers=headers)
-    assert again.status_code == 200 and len(again.json()["lessons"]) == 1
+    assert again.status_code == 200
+    assert len(again.json()["lessons"]) == 1
     assert builder.graph.store.note(owner, root)["lesson_state"] == "episode"
 
 

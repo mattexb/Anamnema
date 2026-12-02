@@ -53,7 +53,8 @@ def response(monkeypatch, raw=b"synthetic weights", status=200):
     class Opener:
         def open(self, request, timeout):
             assert request.full_url == "https://example.org/model/fixture.gguf"
-            assert request.get_header("Accept-encoding") == "identity" and timeout > 0
+            assert request.get_header("Accept-encoding") == "identity"
+            assert timeout > 0
             return data
 
     monkeypatch.setattr(
@@ -64,7 +65,8 @@ def response(monkeypatch, raw=b"synthetic weights", status=200):
 def test_verified_publication_replays_without_network(downloads, resource, monkeypatch):
     response(monkeypatch)
     path, reused = downloads.fetch(resource)
-    assert not reused and path.read_bytes() == b"synthetic weights"
+    assert not reused
+    assert path.read_bytes() == b"synthetic weights"
     assert path.stat().st_mode & 0o777 == 0o600
     monkeypatch.setattr(
         "anamnema.resource_download.urllib.request.build_opener",
@@ -117,9 +119,11 @@ def test_refused_status_and_network_errors_are_sanitized(downloads, resource, mo
 
 
 def test_https_downgrade_is_refused():
+    httpsonlyredirect = HTTPSOnlyRedirect()
+    httpmessage = HTTPMessage()
     with pytest.raises(SetupError, match="non-HTTPS"):
-        HTTPSOnlyRedirect().redirect_request(
-            None, None, 302, "redirect", HTTPMessage(), "http://example.org/file"
+        httpsonlyredirect.redirect_request(
+            None, None, 302, "redirect", httpmessage, "http://example.org/file"
         )
 
 
@@ -133,10 +137,9 @@ def test_https_downgrade_is_refused():
     ],
 )
 def test_resource_pins_refuse_credential_and_plaintext_urls(resource, url):
+    dumps = json.dumps({**resource.model_dump(mode="json"), "url": url})
     with pytest.raises(ValidationError):
-        PinnedResource.model_validate_json(
-            json.dumps({**resource.model_dump(mode="json"), "url": url})
-        )
+        PinnedResource.model_validate_json(dumps)
 
 
 def test_interrupted_transfer_is_discarded_on_retry(downloads, resource, monkeypatch):
@@ -157,4 +160,5 @@ def test_packaged_model_catalog_has_immutable_public_pins():
     assert catalog.reranker_tokenizer.filename == "tokenizer.json"
     assert catalog.reranker_specials.filename == "special_tokens_map.json"
     for model in catalog.model_dump(mode="json").values():
-        assert model["revision"] in model["url"] and len(model["sha256"]) == 64
+        assert model["revision"] in model["url"]
+        assert len(model["sha256"]) == 64

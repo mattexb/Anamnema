@@ -15,7 +15,6 @@ from anamnema.card_growth import (
     REPEATED,
     UNKNOWN_NAME,
     CardGrowth,
-    GrowthAnswer,
     GrowthMark,
     Turn,
     grow,
@@ -27,9 +26,9 @@ from anamnema.card_growth import (
 from anamnema.card_growth_store import GrowthStore
 from anamnema.card_policy import card_policy
 from anamnema.marked_capture import CaptureMark
-from anamnema.native_judge import Judgement
+from anamnema.native_judge import Judgement, NativeJudge
 from anamnema.nightly import due_entities
-from anamnema.setup_config import SetupError
+from anamnema.setup_config import SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
 
 TURN = Turn("record-owner", "The office host runs Debian 13 now.")
@@ -65,21 +64,24 @@ def test_names_resolve_to_one_entity_or_ask() -> None:
         {"name": "Andrea", "type": "person", "aliases": ["Camaggi"]},
         {"name": "Sara", "type": "person", "aliases": ["Camaggi"]},
     ]
-    assert holders(roster, "andrea") == ["Andrea"] and holders(roster, "Camaggi") == [
+    assert holders(roster, "andrea") == ["Andrea"]
+    assert holders(roster, "Camaggi") == [
         "Andrea",
         "Sara",
     ]
-    assert short_card(roster, "Andrea Camaggi") == "Andrea" and short_card(roster, "Andrea") == ""
+    assert short_card(roster, "Andrea Camaggi") == "Andrea"
+    assert short_card(roster, "Andrea") == ""
 
 
 @dataclass
-class FakeJudge:
+class FakeJudge(NativeJudge):
     marks: list[GrowthMark]
     prompts: list[str]
 
-    def judge(self, prompt: str, schema: type[GrowthAnswer]) -> Judgement[GrowthAnswer]:
+    def judge[Answer: StrictModel](self, prompt: str, schema: type[Answer]) -> Judgement[Answer]:
         self.prompts.append(prompt)
-        return Judgement(schema(marks=tuple(self.marks)), ("fixture-judge",), "fixture")
+        answer = schema.model_validate({"marks": tuple(self.marks)})
+        return Judgement(answer, ("fixture-judge",), "fixture")
 
 
 def _mark(owner: str, entity: str, text: str, index: int = 0) -> CaptureMark:
@@ -119,7 +121,7 @@ def card(graph: Any) -> tuple[str, Any, CardGraph]:
 def _growth(graph: Any, owner: str, *marks: GrowthMark) -> tuple[CardGrowth, FakeJudge]:
     judge = FakeJudge(list(marks), [])
     policies = (card_policy(), growth_policy(), speech_policy())
-    return CardGrowth(graph, judge, policies, owner), judge  # type: ignore[arg-type]
+    return CardGrowth(graph, judge, policies, owner), judge
 
 
 def _store_mark(graph: Any, owner: str, mark: CaptureMark) -> None:
@@ -142,7 +144,8 @@ def test_a_fact_the_owner_said_joins_the_card_which_stays_current(card: Any) -> 
             "new_card": False,
         }
     ]
-    assert "l1 Retention is fourteen days." in judge.prompts[0] and TURN.words in judge.prompts[0]
+    assert "l1 Retention is fourteen days." in judge.prompts[0]
+    assert TURN.words in judge.prompts[0]
     shown = cards.mention_card(owner, "Office Host")
     assert (
         shown is not None
@@ -176,7 +179,8 @@ def test_a_fact_the_card_holds_is_a_repeat_under_its_note(card: Any) -> None:
     from anamnema.merge_graph import MergeGraph
 
     undone = MergeGraph(graph).unmerge(owner, mark.id, "not the same claim after all")
-    assert undone["undone"] is True and graph.note(owner, "note-one")["said_again"] == 0
+    assert undone["undone"] is True
+    assert graph.note(owner, "note-one")["said_again"] == 0
     assert graph.note(owner, mark.id)["text"] == mark.text  # the captured note stays
 
 
@@ -196,7 +200,8 @@ def test_a_new_name_gets_a_card_unless_it_is_one_word_for_a_person(card: Any) ->
     assert [o["outcome"] for o in out] == [JOINED, NO_CARD]
     assert cards.entity(owner, "Office Printer")["status"] == "confirmed"
     shown = cards.mention_card(owner, "Office Printer")
-    assert shown is not None and shown[0]["text"] == printer.text
+    assert shown is not None
+    assert shown[0]["text"] == printer.text
 
 
 def test_a_first_name_card_takes_the_surname_and_keeps_the_old_name(card: Any) -> None:
@@ -223,13 +228,18 @@ def test_a_shared_name_reaches_no_card_and_a_failure_defers(card: Any) -> None:
     growth, _ = _growth(graph, owner)
     assert grow(growth, TURN, [mark], [mark.id], {"fact": "fact"})[0]["outcome"] == UNKNOWN_NAME
 
-    class Broken:
-        def judge(self, *_args: Any) -> Any:
+    class Broken(NativeJudge):
+        def __init__(self) -> None:
+            pass
+
+        def judge[Answer: StrictModel](
+            self, prompt: str, schema: type[Answer]
+        ) -> Judgement[Answer]:
             raise SetupError("judge unavailable")
 
     other = _mark(owner, "Office Host", "The office host has two disks.", 1)
     _store_mark(graph, owner, other)
-    broken = CardGrowth(graph, Broken(), (card_policy(), growth_policy(), speech_policy()), owner)  # type: ignore[arg-type]
+    broken = CardGrowth(graph, Broken(), (card_policy(), growth_policy(), speech_policy()), owner)
     assert grow(broken, TURN, [other], [other.id], {"fact": "fact"}) == [
         {"deferred": "judge unavailable"}
     ]

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Protocol
 
+from anamnema import process_start
 from anamnema.setup_config import SetupError
 from anamnema.worker_registry import RegistryConfig, launcher_argv, register, release
 
@@ -187,7 +188,7 @@ def run_command(
     deadline = time.monotonic() + policy.timeout_seconds
     with registered_command(command, registry, record) as prepared:
         try:
-            process = subprocess.Popen(  # noqa: S603 - explicit argv, no shell, owned launch group
+            process = process_start.start(
                 prepared,
                 cwd=worker.cwd,
                 stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,

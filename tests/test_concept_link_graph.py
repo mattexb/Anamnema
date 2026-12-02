@@ -206,6 +206,7 @@ def test_link_concepts_runs_through_the_command_line(
     options = _cli_options(instance, engine, server, archive, tmp_path)
     assert main(["link-concepts", "--status", *options]) == 0
     status = json.loads(capsys.readouterr().out)
-    assert status["vocabulary"] and isinstance(status["counts"], dict)
+    assert status["vocabulary"]
+    assert isinstance(status["counts"], dict)
     assert main(["link-concepts", "--pending", *options]) == 2
     assert "--model-file" in capsys.readouterr().err

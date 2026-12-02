@@ -165,7 +165,7 @@ class LessonBuilder:
             chosen = sorted(
                 sorted(
                     range(len(rows)),
-                    key=lambda i: (
+                    key=lambda i, positions=positions: (
                         i not in positions,
                         min(abs(i - anchor) for anchor in positions),
                         i,

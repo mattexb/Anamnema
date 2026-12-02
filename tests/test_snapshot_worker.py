@@ -30,7 +30,8 @@ def test_binary_stdout_stderr_and_failure_code_remain_separate(worker, capsys):
         "sys.stderr.buffer.write(b'private\\xff\\n'); sys.exit(2)",
     ]
     result = run_command(command, worker, worker.policy, "fixture")
-    assert result.code == 2 and result.stdout == b"out\x00"
+    assert result.code == 2
+    assert result.stdout == b"out\x00"
     assert result.stderr == b"private\xff\n"
     assert "private" not in repr(result)
     assert capsys.readouterr() == ("", "")

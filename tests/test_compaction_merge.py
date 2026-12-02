@@ -59,7 +59,8 @@ def test_each_first_subject_is_looked_up_again_and_its_close_notes_kept() -> Non
         return Resolved([brief_selector("note:fresh"), brief_selector("note:b1-first")], ["c1"], [])
 
     plan = plan_of(_member("b1"), resolver)
-    assert plan.keys == ["note:b1-first", "note:fresh"] and plan.close == ["c1"]
+    assert plan.keys == ["note:b1-first", "note:fresh"]
+    assert plan.close == ["c1"]
     assert plan_of(_member("b1"), None) == Plan(["note:b1-first"], [])
 
 
@@ -68,8 +69,10 @@ def test_a_group_that_did_not_move_is_not_rebuilt() -> None:
     plans = {name: Plan([f"note:{name}"], []) for name in members}
     builds = Builds()
     outcome = rebuild_groups(members, plans, {"b1": QUIET, "b2": BEHIND}, builds, rebuild_policy())
-    assert builds.calls == [] and outcome["unchanged"] == ["b1"]
-    assert outcome["behind"] == {"b2": "1 added"} and outcome["merged"] == {}
+    assert builds.calls == []
+    assert outcome["unchanged"] == ["b1"]
+    assert outcome["behind"] == {"b2": "1 added"}
+    assert outcome["merged"] == {}
 
 
 def test_a_top_with_narrower_ones_becomes_one_page_keeping_each_focus() -> None:
@@ -78,10 +81,13 @@ def test_a_top_with_narrower_ones_becomes_one_page_keeping_each_focus() -> None:
     builds = Builds(_ready("merged", ["c1", "c2"]))
     outcome = rebuild_groups(members, plans, {"b1": DUE, "b2": QUIET}, builds, rebuild_policy())
     subject, keys, parent, origins = builds.calls[0]
-    assert "1. subject b1\n2. subject b2" in subject and "as its own focus" in subject
-    assert keys == ["note:x", "note:y"] and parent == ""
+    assert "1. subject b1\n2. subject b2" in subject
+    assert "as its own focus" in subject
+    assert keys == ["note:x", "note:y"]
+    assert parent == ""
     assert [o["subject"] for o in origins] == ["subject b1", "subject b2"]
-    assert outcome["merged"] == {"b1": "merged", "b2": "merged"} and outcome["replaced"] == {}
+    assert outcome["merged"] == {"b1": "merged", "b2": "merged"}
+    assert outcome["replaced"] == {}
 
 
 def test_a_merge_that_loses_a_focus_falls_back_to_each_member_alone() -> None:
@@ -91,7 +97,8 @@ def test_a_merge_that_loses_a_focus_falls_back_to_each_member_alone() -> None:
     outcome = rebuild_groups(members, plans, {"b1": DUE, "b2": DUE}, builds, rebuild_policy())
     assert [call[0] for call in builds.calls[1:]] == ["subject b1", "subject b2"]
     assert builds.calls[2][2] == "b1"  # a narrower one keeps the briefing it narrows
-    assert outcome["merged"] == {} and outcome["replaced"] == {"b1": "n1", "b2": "n2"}
+    assert outcome["merged"] == {}
+    assert outcome["replaced"] == {"b1": "n1", "b2": "n2"}
 
 
 def test_a_failed_build_keeps_the_old_briefing() -> None:
@@ -100,7 +107,8 @@ def test_a_failed_build_keeps_the_old_briefing() -> None:
     outcome = rebuild_groups(
         members, {"b1": Plan(["note:x"], [])}, {"b1": DUE}, builds, rebuild_policy()
     )
-    assert outcome["replaced"] == {} and outcome["stages"][0]["stage"] == "briefing:b1"
+    assert outcome["replaced"] == {}
+    assert outcome["stages"][0]["stage"] == "briefing:b1"
 
 
 def test_without_a_lookup_a_merge_must_still_cite_each_member_page() -> None:
@@ -112,11 +120,15 @@ def test_without_a_lookup_a_merge_must_still_cite_each_member_page() -> None:
     )
     members = {"b1": top, "b2": narrow}
     plans = {name: plan_of(member, None) for name, member in members.items()}
-    assert plans["b2"].close == ["c2"] and plans["b1"].close == []
+    assert plans["b2"].close == ["c2"]
+    assert plans["b1"].close == []
     builds = Builds(_ready("merged", ["c1"]), _ready("n1", []), _ready("n2", []))
     outcome = rebuild_groups(members, plans, {"b1": DUE, "b2": DUE}, builds, rebuild_policy())
-    assert outcome["merged"] == {} and outcome["replaced"] == {"b1": "n1", "b2": "n2"}
+    assert outcome["merged"] == {}
+    assert outcome["replaced"] == {"b1": "n1", "b2": "n2"}
 
 
 def test_a_member_keeps_its_focus_with_no_close_note_to_cite() -> None:
-    assert keeps_focus([], []) and keeps_focus(["a"], ["a", "b"]) and not keeps_focus(["a"], ["b"])
+    assert keeps_focus([], [])
+    assert keeps_focus(["a"], ["a", "b"])
+    assert not keeps_focus(["a"], ["b"])

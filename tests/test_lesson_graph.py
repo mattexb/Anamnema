@@ -89,7 +89,8 @@ def test_each_content_field_versions_with_full_previous_snapshot(lessons, field,
         == 2
     )
     after = graph.get(owner, original.id)
-    assert after["version"] == 2 and len(after["history"]) == 1
+    assert after["version"] == 2
+    assert len(after["history"]) == 1
     previous = after["history"][0]
     assert previous["model"] == original.model
     assert previous["judged_at"] == before["judged_at"]
@@ -115,15 +116,17 @@ def test_metadata_only_rejudgement_and_replay_make_no_content_version(lessons):
             graph.write(owner, document(model=model), before["revision"], tokens(owner, graph)) == 1
         )
         after = graph.get(owner, "lesson-one")
-        assert after["history"] == [] and after["model"] == model
+        assert after["history"] == []
+        assert after["model"] == model
         assert after["judged_at"] != before["judged_at"]
 
 
 def test_foreign_and_fabricated_source_evidence_roll_back_everything(lessons):
     owner, graph = lessons
     own_tokens = tokens(owner, graph)
+    valid_document = document()
     with pytest.raises(MemoryDenied):
-        graph.write(owner + "other", document(), 0, own_tokens)
+        graph.write(owner + "other", valid_document, 0, own_tokens)
     forged = document(
         episodes=(
             LessonEpisode(
@@ -174,8 +177,9 @@ def test_stale_lesson_revision_rejects_another_writer_and_keeps_history(lessons)
     revision = graph.get(owner, "lesson-one")["revision"]
     graph.write(owner, document(mechanism="A newer mechanism"), revision, own_tokens)
     before = graph.get(owner, "lesson-one")
+    stale_document = document(mechanism="Stale mechanism")
     with pytest.raises(MemoryConflict, match="inputs changed"):
-        graph.write(owner, document(mechanism="Stale mechanism"), revision, own_tokens)
+        graph.write(owner, stale_document, revision, own_tokens)
     assert graph.get(owner, "lesson-one") == before
 
 
@@ -191,8 +195,9 @@ def test_bad_episode_after_good_episode_rolls_back_the_entire_lesson(lessons):
         records=("invented",),
     )
     proposal = document(episodes=(first, second))
+    partial_tokens = tokens(owner, graph, ("note-one", "second"))
     with pytest.raises(MemoryDenied):
-        graph.write(owner, proposal, 0, tokens(owner, graph, ("note-one", "second")))
+        graph.write(owner, proposal, 0, partial_tokens)
     with pytest.raises(MemoryDenied):
         graph.get(owner, "lesson-one", current=False)
     assert "lesson_lock" not in graph.store.note(owner, "note-one")
@@ -201,16 +206,14 @@ def test_bad_episode_after_good_episode_rolls_back_the_entire_lesson(lessons):
 def test_strict_routes_refuse_truthy_exception_flag_and_unknown_support():
     value = document().model_dump(mode="json")
     value["routes"][0]["exception"] = "false"
+    document_json = json.dumps(value)
     with pytest.raises(ValidationError):
-        LessonDocument.model_validate_json(json.dumps(value))
+        LessonDocument.model_validate_json(document_json)
+    unknown_note_route = LessonRoute(
+        condition="test", correction="test", notes=("unknown",), exception=False
+    )
     with pytest.raises(ValidationError):
-        document(
-            routes=(
-                LessonRoute(
-                    condition="test", correction="test", notes=("unknown",), exception=False
-                ),
-            )
-        )
+        document(routes=(unknown_note_route,))
 
 
 def test_shared_engine_reports_pending_lesson_and_replayed_check_never_votes_twice(memory_workflow):
@@ -234,7 +237,8 @@ def test_shared_engine_reports_pending_lesson_and_replayed_check_never_votes_twi
         "engine-lesson-check", note=identity, outcome=Outcome.OUTDATED, against=(original.identity,)
     )
     result = engine.check(owner, correction)
-    assert result["applied"] and result["lessons"] == [
+    assert result["applied"]
+    assert result["lessons"] == [
         {
             "lesson": proposal.id,
             "status": "pending",
@@ -246,5 +250,6 @@ def test_shared_engine_reports_pending_lesson_and_replayed_check_never_votes_twi
     with pytest.raises(LessonPending):
         graph.get(owner, proposal.id)
     repeated = engine.check(owner, correction)
-    assert repeated["applied"] is False and repeated["lessons"] == result["lessons"]
+    assert repeated["applied"] is False
+    assert repeated["lessons"] == result["lessons"]
     assert graph.get(owner, proposal.id, current=False)["revision"] == revision

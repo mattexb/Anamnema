@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError
 
+from anamnema import process_start
 from anamnema.archive_models import digest
 from anamnema.briefing_change import rebuild_policy
 from anamnema.briefing_stack import StackState, stack_policy
@@ -112,7 +113,7 @@ def start(config_path: Path, session: str, transcript: Path) -> bool:
     command += ["--session", session, "--generation", generation, *config.common]
     with path.with_suffix(".log").open("wb") as out:
         os.chmod(out.name, 0o600)
-        job = subprocess.Popen(  # noqa: S603 - fixed argument list, no shell
+        job = process_start.start(
             command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True
         )
     update(path, pid=job.pid)

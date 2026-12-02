@@ -44,10 +44,12 @@ def _claim(text: str, notes: list[str], carries: list[str]) -> dict[str, Any]:
 
 def test_an_uncarried_draft_on_a_kept_note_goes_to_the_further_pages() -> None:
     result, ledger, judge = _run({"claims": [_claim("A, short.", ["n1"], ["d1"])]})
-    assert [c.text for c in result.front] == ["A, short."] and result.front[0].notes == ("a",)
+    assert [c.text for c in result.front] == ["A, short."]
+    assert result.front[0].notes == ("a",)
     assert [c.text for c in result.overflow] == ["A second, same note.", "C stands alone."]
     assert [(i.note, i.reason) for i in ledger.left_out] == [("c", CUT_FOR_SIZE)]
-    assert "d1" in judge.prompts[0] and "Size cap" in judge.prompts[0]
+    assert "d1" in judge.prompts[0]
+    assert "Size cap" in judge.prompts[0]
 
 
 def test_a_dropped_claim_twin_of_a_kept_one_carries_nothing() -> None:
@@ -60,12 +62,14 @@ def test_a_dropped_claim_twin_of_a_kept_one_carries_nothing() -> None:
 def test_unknown_carry_labels_carry_nothing_and_everything_carried_leaves_no_overflow() -> None:
     every = _claim("All of it.", ["n1", "n2"], ["d1", "d2", "d3", "d9", "x"])
     result, ledger, _judge = _run({"claims": [every]})
-    assert result.overflow == [] and ledger.left_out == []
+    assert result.overflow == []
+    assert ledger.left_out == []
 
 
 def test_a_failed_condense_keeps_the_draft_and_records_a_problem() -> None:
     result, ledger, _judge = _run(None)
-    assert result is None and len(ledger.claims) == 3
+    assert result is None
+    assert len(ledger.claims) == 3
     assert ledger.problems[0].startswith("condense failed; the draft first page is kept")
 
 

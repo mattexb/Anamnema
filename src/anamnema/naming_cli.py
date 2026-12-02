@@ -1,7 +1,7 @@
 """Explicit naming command over the common graph, source and model workflow."""
 
 import argparse
-import random
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -56,9 +56,12 @@ def run_naming(
 
 def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:
     """A seeded draw, so the same seed draws the same notes again (KinTools ``name --sample``).
+
+    Each id is ranked by the SHA-256 of the seed and the id, and the first ``size`` are taken: the
+    same seed draws the same notes on any Python version, and no random generator is involved.
     The draw picks which notes to look at, never anything secret."""
-    picker = random.Random(seed)  # noqa: S311 - a reproducible sample, not a secret
-    return sorted(picker.sample(ids, min(size, len(ids))))
+    ranked = sorted(ids, key=lambda note: hashlib.sha256(f"{seed}:{note}".encode()).hexdigest())
+    return sorted(ranked[:size])
 
 
 def _pending(builder: NamingBuilder, args: argparse.Namespace, batch: int) -> list[str]:

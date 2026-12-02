@@ -183,7 +183,7 @@ def load_vocabulary(path: Path | None = None) -> Vocabulary:
             for name, item in items.items()
         }
         return Vocabulary(version=str(raw["version"]), concepts=concepts)
-    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SetupError(f"concept vocabulary not readable ({type(exc).__name__})") from exc
 
 

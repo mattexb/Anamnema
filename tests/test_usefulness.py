@@ -17,7 +17,7 @@ from anamnema.retrieval import Retriever
 from anamnema.retrieval_config import load_retrieval
 from anamnema.search_services import CPUEncoder, LocalJSON, load_search_services
 from anamnema.setup_config import Endpoint
-from anamnema.turn_review import judge_use
+from anamnema.turn_review import ServiceNotes, judge_use
 from anamnema.usefulness import faded, judge, record_use, usefulness_policy
 
 NEAR = (1.0, 0.0, 0.0, 0.0)
@@ -47,8 +47,10 @@ def test_the_delivery_log_keeps_windows_apart(tmp_path: Path) -> None:
     # A delivery whose only content is a faded note is still a row.
     record_delivery(path, PROMPT_CHANNEL, (8, 1), [], ["worn"])
     rows = [json.loads(line) for line in delivery_path(path).read_text().splitlines()]
-    assert rows[-1]["notes"] == [] and rows[-1]["faded"] == ["worn"]
-    assert len(rows) == 4 and turn_notes(path, 8, 1) == []
+    assert rows[-1]["notes"] == []
+    assert rows[-1]["faded"] == ["worn"]
+    assert len(rows) == 4
+    assert turn_notes(path, 8, 1) == []
     assert delivery_path(path).stat().st_mode & 0o777 == 0o600
 
 
@@ -76,7 +78,9 @@ def test_an_answer_that_uses_a_note_counts_it_once(graph: Any, encoder: CPUEncod
     plain = record_use(graph, encoder, owner, ("Something else.", ["a"], True), policy)
     assert plain == {"used": [], "unused": [], "judged": 1}  # 0.8: neither used nor unused
     stored = graph.note(owner, "a")
-    assert stored["useful"] == 2 and stored["use_judged"] == 2 and stored["not_useful"] == 0
+    assert stored["useful"] == 2
+    assert stored["use_judged"] == 2
+    assert stored["not_useful"] == 0
 
 
 def test_a_faded_note_is_marked_in_the_search_header(graph: Any, encoder: CPUEncoder) -> None:
@@ -109,7 +113,7 @@ def test_a_faded_note_is_marked_in_the_search_header(graph: Any, encoder: CPUEnc
     assert marks == {"worn": True, "rule": False}
 
 
-class Notes:
+class Notes(ServiceNotes):
     def __init__(self) -> None:
         self.calls: list[tuple[str, list[str], bool]] = []
 
@@ -123,11 +127,11 @@ def test_the_turn_end_judges_a_message_once(tmp_path: Path) -> None:
     save_session(path, SessionState(messages=3, windows=1))
     record_delivery(path, PROMPT_CHANNEL, (3, 1), ["a"])
     store = Notes()
-    judge_use(path, {"last_assistant_message": "the answer"}, store)  # type: ignore[arg-type]
-    judge_use(path, {"last_assistant_message": "held, again"}, store)  # type: ignore[arg-type]
+    judge_use(path, {"last_assistant_message": "the answer"}, store)
+    judge_use(path, {"last_assistant_message": "held, again"}, store)
     assert store.calls == [("the answer", ["a"], True), ("held, again", ["a"], False)]
     assert load_session(path).use_judged == "1:3"
-    judge_use(path, {"last_assistant_message": ""}, store)  # type: ignore[arg-type]
+    judge_use(path, {"last_assistant_message": ""}, store)
     assert len(store.calls) == 2
 
 
@@ -166,21 +170,28 @@ def test_an_incorrect_link_stops_bringing_the_note_and_restore_undoes_it(graph: 
         restore=False,
     )
     judged = run_fit(verdict, graph)
-    assert judged["fit"] == "incorrect" and judged["judged"] == 1
+    assert judged["fit"] == "incorrect"
+    assert judged["judged"] == 1
     assert select_briefing(graph, owner, selector, 10).notes == []
     before = graph.note(owner, "a")
     restored = run_fit(argparse.Namespace(**{**vars(verdict), "restore": True}), graph)
-    assert restored["fit"] == "restored" and graph.note(owner, "a") == before
+    assert restored["fit"] == "restored"
+    assert graph.note(owner, "a") == before
     assert [n["id"] for n in select_briefing(graph, owner, selector, 10).notes] == ["a"]
+    group_args = argparse.Namespace(**{**vars(verdict), "subject": "group:none"})
     with pytest.raises(SetupError, match="no link"):
-        run_fit(argparse.Namespace(**{**vars(verdict), "subject": "group:none"}), graph)
+        run_fit(group_args, graph)
     # A concept link is judged too (the linker's); a note without one has nothing to judge.
+    concept_args = argparse.Namespace(**{**vars(verdict), "subject": "concept:x"})
     with pytest.raises(SetupError, match="no link to concept:x"):
-        run_fit(argparse.Namespace(**{**vars(verdict), "subject": "concept:x"}), graph)
+        run_fit(concept_args, graph)
+    topic_args = argparse.Namespace(**{**vars(verdict), "subject": "topic:x"})
     with pytest.raises(SetupError, match="group:<id> or a concept:<name>"):
-        run_fit(argparse.Namespace(**{**vars(verdict), "subject": "topic:x"}), graph)
+        run_fit(topic_args, graph)
     rating = run_rating(argparse.Namespace(instance=owner, note="a", history=False), graph)
-    assert rating["note"] == "a" and rating["usefulness"] == 0.5 and rating["about_now"]
+    assert rating["note"] == "a"
+    assert rating["usefulness"] == 0.5
+    assert rating["about_now"]
 
 
 def test_a_faded_note_in_the_search_answer_is_named_in_the_log(tmp_path: Path) -> None:
@@ -223,7 +234,9 @@ def test_advice_kinds_never_come_with_a_prompt_and_are_never_judged_for_it(
     path = tmp_path / "s1.recall.json"
     save_session(path, SessionState(messages=1, windows=1))
     context = session_context("what about the archive", path, search, recall_policy())
-    assert "fourteen days" in context and "red gate" not in context and "gate before" not in context
+    assert "fourteen days" in context
+    assert "red gate" not in context
+    assert "gate before" not in context
     rows = [json.loads(line) for line in delivery_path(path).read_text().splitlines()]
     assert [r["notes"] for r in rows] == [["plain"]]
     assert "red gate" not in render(found, recall_policy())

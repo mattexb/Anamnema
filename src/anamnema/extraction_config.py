@@ -37,7 +37,7 @@ class ExtractionConfig(StrictModel):
     @classmethod
     def collection_identifier(cls, value: str) -> str:
         """Public result collections use simple identifiers, never command/system names."""
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value) is None:
+        if re.fullmatch(r"[A-Za-z_]\w*", value, re.ASCII) is None:
             raise ValueError("invalid result collection identifier")
         return value
 

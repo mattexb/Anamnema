@@ -155,7 +155,7 @@ def run_capture_events(args: argparse.Namespace, stream: TextIO) -> dict[str, An
         if args.capture_action == "hook":
             return _hook(args, queue, stream)
         return _drain(args, queue)
-    except (SetupError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         detail = str(exc) if isinstance(exc, SetupError) else "input validation failed"
         if isinstance(exc, OSError):
             detail = exc.strerror or "local IO failed"

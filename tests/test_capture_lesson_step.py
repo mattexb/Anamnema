@@ -56,7 +56,8 @@ def test_a_capture_places_its_own_advice_notes_at_once(
     done = execute_job(job, queue.deployment, queue.policy, time.monotonic() + 30)
     assert [c[3] for c in commands] == ["capture", "link-concepts", "build-lessons"]
     link = commands[1]
-    assert link[link.index("--notes") + 1 :] == ["n1", "n2"] and "--apply" in link
+    assert link[link.index("--notes") + 1 :] == ["n1", "n2"]
+    assert "--apply" in link
     lessons = commands[2]
     assert lessons[lessons.index("--lesson-model-file") + 1] == str(
         queue.deployment.lesson_model_file
@@ -69,7 +70,8 @@ def test_a_capture_places_its_own_advice_notes_at_once(
         "lessons": 1,
         "unresolved": 0,
     }
-    assert "lesson_notes" not in done and done["inserted"] == 1
+    assert "lesson_notes" not in done
+    assert done["inserted"] == 1
 
 
 def test_a_failed_lesson_step_leaves_the_capture_complete_and_the_notes_pending(

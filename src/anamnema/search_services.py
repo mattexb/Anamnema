@@ -102,7 +102,7 @@ class LocalJSON:
             answer = OBJECT.validate_json(raw)
             canonical(answer)
             return answer
-        except (ConnectionError, TimeoutError, http.client.RemoteDisconnected) as exc:
+        except (ConnectionError, TimeoutError) as exc:
             raise ServiceNotReady(f"search service call failed ({type(exc).__name__})") from exc
         except (OSError, http.client.HTTPException, ValidationError, ValueError) as exc:
             if isinstance(exc, SetupError):
@@ -139,7 +139,7 @@ class CPUEncoder:
             if keep <= 0:
                 break
             answer = self.connection.call(
-                self.policy.detokenize_path, {"tokens": [i for i in plain[:keep]]}
+                self.policy.detokenize_path, {"tokens": list(plain[:keep])}
             )
             cut = answer.get("content")
             if not isinstance(cut, str):
@@ -170,7 +170,7 @@ class CPUEncoder:
             ]
             answer = self.connection.call(
                 self.policy.embeddings_path,
-                {"model": self.policy.encoder_model, "input": [t for t in prepared]},
+                {"model": self.policy.encoder_model, "input": list(prepared)},
             )
             rows = answer.get("data")
             found: dict[int, tuple[float, ...]] = {}
@@ -225,7 +225,7 @@ class CPUReranker:
             raise SetupError("reranker document count violates configured limit")
         answer = self.connection.call(
             self.connection.policy.rerank_path,
-            {"query": question, "documents": [d for d in documents]},
+            {"query": question, "documents": list(documents)},
         )
         results = answer.get("results")
         if not isinstance(results, list):

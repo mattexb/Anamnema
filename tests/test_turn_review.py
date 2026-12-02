@@ -79,7 +79,8 @@ def test_a_review_stop_holds_the_turn_with_the_notes_to_check(tmp_path: Path, be
     assert "1 note(s) to check" in held["reason"]
     assert "memory housekeeping performed" in held["reason"]
     page = (tmp_path / "s" / "s1.check-review.md").read_text(encoding="utf-8")
-    assert "## r1" in page and "## f1" not in page  # only a note that never fades is read anew
+    assert "## r1" in page
+    assert "## f1" not in page  # only a note that never fades is read anew
     state = load_session(tmp_path / "s" / "s1.recall.json")
     assert state.review_turns == 0
 
@@ -192,7 +193,8 @@ def test_the_review_is_bound_to_stop(tmp_path: Path) -> None:
         tmp_path / "b.json",
         turn_review.turn_review_policy(),
     )
-    assert binding.event == "Stop" and binding.command[1] == "review-hook"
+    assert binding.event == "Stop"
+    assert binding.command[1] == "review-hook"
 
 
 def test_the_review_reads_its_notes_in_one_call(tmp_path: Path, bearer: None) -> None:
@@ -225,7 +227,8 @@ def test_the_newest_notes_brought_are_read_and_repeats_never_read_anew(
     )
     assert calls[0] == ["r2", "r1"]
     page = (tmp_path / "s" / "s1.check-review.md").read_text(encoding="utf-8")
-    assert "## r1" in page and "## r2" not in page
+    assert "## r1" in page
+    assert "## r2" not in page
 
 
 def test_a_folder_climbing_out_of_the_project_is_not_the_project(tmp_path: Path) -> None:
@@ -237,14 +240,17 @@ def test_a_folder_climbing_out_of_the_project_is_not_the_project(tmp_path: Path)
 
 
 def test_the_batch_route_lists_absent_notes() -> None:
-    from anamnema.graph_store import MemoryDenied
+    from anamnema.graph_store import GraphStore, MemoryDenied
     from anamnema.memory_service import NotesBatchRequest, notes_batch
 
-    class Store:
+    class Store(GraphStore):
+        def __init__(self) -> None:
+            pass
+
         def note(self, instance: str, identity: str) -> dict[str, Any]:
             if identity == "gone":
                 raise MemoryDenied("absent")
             return {"id": identity}
 
-    found = notes_batch(Store(), "aura", NotesBatchRequest(notes=("a", "gone", "a")))  # type: ignore[arg-type]
+    found = notes_batch(Store(), "aura", NotesBatchRequest(notes=("a", "gone", "a")))
     assert found == {"notes": [{"id": "a"}], "absent": ["gone"]}

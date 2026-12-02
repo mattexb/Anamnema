@@ -292,7 +292,7 @@ class LessonGraph:
             raise SetupError("lesson evidence history exceeds configured graph bound")
         stored: dict[str, JsonValue] = {
             "content": content,
-            "history": [entry for entry in history],
+            "history": list(history),
             "episodes": list(episodes.values()),
         }
         if len(canonical(stored)) > s.max_source_bytes:

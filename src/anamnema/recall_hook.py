@@ -7,13 +7,13 @@ blocks the prompt; an outage is named once in a visible system message.
 """
 
 import argparse
+import http.client
 import json
 import os
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 from collections.abc import Callable
 from importlib.resources import files
 from pathlib import Path
@@ -43,10 +43,11 @@ from anamnema.web_notes import WEB_KIND, cap_web, web_line, web_notes_policy
 
 WORD = re.compile(r"\w+")
 # Text a prompt quotes rather than says (KinTools dialogue.py, 2026-10-26).
-FENCED = re.compile(r"```.*?(?:```|$)", re.DOTALL)
+FENCED = re.compile(r"```(?:(?!```)(?!\n\Z).)*(?:```|$)", re.DOTALL)
 QUOTED_LINE = re.compile(r"^\s*>.*$", re.MULTILINE)
 QUOTED_SPAN = re.compile(r"\"[^\"\n]+\"|“[^”\n]+”")
 UNREACHABLE = "memory service unreachable"
+HTTP_ERROR_FIRST = 400
 
 
 class RecallPolicy(StrictModel):
@@ -300,19 +301,25 @@ Fetch = Callable[[str, dict[str, JsonValue], str, FetchBounds], dict[str, Any]]
 
 def fetch(url: str, body: dict[str, JsonValue], bearer: str, policy: FetchBounds) -> dict[str, Any]:
     """One local POST; the bearer travels only in the header, never in a log or error."""
-    request = urllib.request.Request(  # noqa: S310 - URL built from a validated localhost Endpoint
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {bearer}"},
-        method="POST",
+    parts = urllib.parse.urlsplit(url)
+    connection_type = (
+        http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     )
+    connection = connection_type(
+        parts.hostname or "", parts.port, timeout=policy.request_timeout_seconds
+    )
+    target = parts.path + (f"?{parts.query}" if parts.query else "")
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {bearer}"}
     try:
-        with urllib.request.urlopen(request, timeout=policy.request_timeout_seconds) as answer:  # noqa: S310
-            raw = answer.read(policy.max_response_bytes + 1)
-    except urllib.error.HTTPError as exc:
-        raise SetupError(f"memory service refused the search (HTTP {exc.code})") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        connection.request("POST", target, body=json.dumps(body).encode("utf-8"), headers=headers)
+        answer = connection.getresponse()
+        if answer.status >= HTTP_ERROR_FIRST:
+            raise SetupError(f"memory service refused the search (HTTP {answer.status})")
+        raw = answer.read(policy.max_response_bytes + 1)
+    except (http.client.HTTPException, OSError) as exc:
         raise SetupError(f"memory service unreachable ({type(exc).__name__})") from None
+    finally:
+        connection.close()
     if len(raw) > policy.max_response_bytes:
         raise SetupError("memory service answer exceeds configured bound")
     try:
@@ -480,7 +487,7 @@ def carry_part(
             vectors,
         )
         return carry_context(path, carry, *turn)
-    except (SetupError, OSError, urllib.error.URLError) as exc:
+    except (SetupError, OSError) as exc:
         print(f"carry-over ERROR: {exc}", file=sys.stderr)
         return f"Briefing carry-over skipped: {exc}"
 
@@ -503,7 +510,7 @@ def run_recall(
         if prompt is None:
             return {}
         service = load_service(deployment.service_config)
-        url = f"http://{service.bind.host}:{service.bind.port}{service.search_path}"
+        url = service.bind.url(service.search_path)
         bearer = _bearer(deployment, service)
         path = (
             state_path(deployment.state_dir, payload.get(policy.native_fields["session"]))
@@ -522,7 +529,7 @@ def run_recall(
             before = set(load_session(path).pushed)
             notes = session_context(question, path, search, policy) if question else ""
             embed = (
-                f"http://{service.bind.host}:{service.bind.port}{service.embed_path}",
+                service.bind.url(service.embed_path),
                 bearer,
                 ask,
                 policy,
@@ -533,7 +540,7 @@ def run_recall(
                 prompt[: policy.max_question_characters],
                 path,
                 (
-                    f"http://{service.bind.host}:{service.bind.port}{service.mentions_path}",
+                    service.bind.url(service.mentions_path),
                     bearer,
                     ask,
                     policy,

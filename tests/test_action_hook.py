@@ -2,14 +2,13 @@
 
 import io
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from anamnema import recall_hook
+from anamnema import process_start, recall_hook
 from anamnema.action_hook import action_binding, action_hook_policy, action_of, render, run_action
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
@@ -107,12 +106,16 @@ def test_action_text_names_the_tool_and_only_configured_text_fields(tmp_path: Pa
     }
     policy = action_hook_policy()
     action = action_of(payload, _deployment(tmp_path), policy)
-    assert action is not None and action.startswith("Edit\nfile_path: /src/a.py\nnew_string: x")
-    assert "replace_all" not in action and len(action) == policy.max_action_characters
+    assert action is not None
+    assert action.startswith("Edit\nfile_path: /src/a.py\nnew_string: x")
+    assert "replace_all" not in action
+    assert len(action) == policy.max_action_characters
+    deployment = _deployment(tmp_path)
     with pytest.raises(SetupError, match="tool name"):
-        action_of({**payload, "tool_name": ""}, _deployment(tmp_path), policy)
+        action_of({**payload, "tool_name": ""}, deployment, policy)
+    stop_deployment = _deployment(tmp_path)
     with pytest.raises(SetupError, match="does not match"):
-        action_of({**payload, "hook_event_name": "Stop"}, _deployment(tmp_path), policy)
+        action_of({**payload, "hook_event_name": "Stop"}, stop_deployment, policy)
 
 
 def test_an_outage_is_a_visible_notice_never_a_block(tmp_path: Path, bearer: None) -> None:
@@ -137,22 +140,25 @@ def test_empty_answer_adds_nothing_and_context_stops_at_its_byte_bound(tmp_path:
     policy = action_hook_policy().model_copy(update={"max_context_bytes": 900})
     many = {"lessons": [_lesson(f"lesson-{i}", "word " * 30) for i in range(20)]}
     context = render(many, policy)
-    assert len(context.encode("utf-8")) <= 900 and 1 <= context.count("\n- [lesson") < 20
+    assert len(context.encode("utf-8")) <= 900
+    assert 1 <= context.count("\n- [lesson") < 20
     assert render({"lessons": []}, policy) == ""
 
 
 def test_binding_is_one_pre_tool_group_inside_the_three_to_five_second_bar(tmp_path: Path) -> None:
     policy = action_hook_policy()
     binding = action_binding(Path("/opt/anamnema"), tmp_path / "recall.json", policy)
-    assert binding.event == "PreToolUse" and binding.timeout_seconds <= 5
+    assert binding.event == "PreToolUse"
+    assert binding.timeout_seconds <= 5
     assert binding.command[:2] == ("/opt/anamnema", "action-hook")
+    relative_executable = Path("anamnema")
     with pytest.raises(SetupError, match="absolute"):
-        action_binding(Path("anamnema"), tmp_path / "recall.json", policy)
+        action_binding(relative_executable, tmp_path / "recall.json", policy)
 
 
 def test_installed_command_with_a_bad_deployment_is_a_notice(tmp_path: Path) -> None:
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash"})
-    done = subprocess.run(  # noqa: S603 - the interpreter running this test
+    done = process_start.run(
         [sys.executable, "-m", "anamnema", "action-hook", "--deployment", str(tmp_path / "no")],
         input=payload,
         capture_output=True,

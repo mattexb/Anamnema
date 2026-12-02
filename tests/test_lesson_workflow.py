@@ -88,17 +88,22 @@ def test_actual_lesson_generation_and_correction_rebuild_with_idempotent_replay(
     result = builder.build(owner, (root,))
     identity = result["lessons"][0]["lesson"]
     before = builder.graph.get(owner, identity)
-    assert before["version"] == 1 and before["episodes"][0]["records"] == [original.identity]
+    assert before["version"] == 1
+    assert before["episodes"][0]["records"] == [original.identity]
     assert before["routes"][0]["notes"] == [root]
     answer(model, "E1", "Verify fourteen-day retention against the source.")
     checked = engine.check(owner, rewrite(original, root))
-    assert checked["applied"] and checked["lessons"][0]["status"] == "success"
+    assert checked["applied"]
+    assert checked["lessons"][0]["status"] == "success"
     after = builder.graph.get(owner, identity)
-    assert after["version"] == 2 and after["history"][0]["statement"] == before["statement"]
+    assert after["version"] == 2
+    assert after["history"][0]["statement"] == before["statement"]
     calls = len(model.calls)
     repeated = engine.check(owner, rewrite(original, root))
-    assert not repeated["applied"] and repeated["lessons"][0]["rebuilt"] is False
-    assert len(model.calls) == calls and len(history(engine.store, owner, root)) == 1
+    assert not repeated["applied"]
+    assert repeated["lessons"][0]["rebuilt"] is False
+    assert len(model.calls) == calls
+    assert len(history(engine.store, owner, root)) == 1
 
 
 def test_one_judgement_cannot_commit_only_its_first_lesson(lesson_workflow, monkeypatch):
@@ -137,13 +142,15 @@ def test_lesson_outage_is_pending_and_replay_retries_derivation_not_correction(l
     identity = builder.build(owner, (root,))["lessons"][0]["lesson"]
     model.overrides["/v1/chat/completions"] = (503, {"error": "synthetic model outage"})
     failed = engine.check(owner, rewrite(original, root))
-    assert failed["applied"] and failed["lessons"][0]["rebuild_pending"]
+    assert failed["applied"]
+    assert failed["lessons"][0]["rebuild_pending"]
     with pytest.raises(LessonPending):
         builder.graph.get(owner, identity)
     del model.overrides["/v1/chat/completions"]
     answer(model, "E1", "Verify fourteen days, not seven.")
     retried = engine.check(owner, rewrite(original, root))
-    assert not retried["applied"] and retried["lessons"][0]["status"] == "success"
+    assert not retried["applied"]
+    assert retried["lessons"][0]["status"] == "success"
     assert builder.graph.get(owner, identity)["version"] == 2
     assert len(history(engine.store, owner, root)) == 1
 
@@ -337,5 +344,6 @@ def test_actual_cli_lesson_build_read_and_correction_refresh(
     assert json.loads(capsys.readouterr().out)["lessons"][0]["status"] == "success"
     assert main(["lesson", "--lesson", identity, *options]) == 0
     updated = json.loads(capsys.readouterr().out)
-    assert updated["version"] == 2 and updated["against"][0]["held_back"]
+    assert updated["version"] == 2
+    assert updated["against"][0]["held_back"]
     assert updated["vote"] == {"support": 1, "against": 0, "stopped": False}

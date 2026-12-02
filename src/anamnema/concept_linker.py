@@ -103,9 +103,7 @@ class ConceptLinker:
                 "label": f"n{i}",
                 "kind": str(note.get("kind") or ""),
                 "text": str(note["text"]),
-                "candidates": list[JsonValue](
-                    sorted(vocabulary.named_in(str(note["text"]).lower()))
-                ),
+                "candidates": [*sorted(vocabulary.named_in(str(note["text"]).lower()))],
                 "source_rows": list[JsonValue](rows.get(str(note["id"]), [])),
             }
             for i, note in enumerate(notes, 1)

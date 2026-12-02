@@ -25,7 +25,8 @@ def test_derived_and_identity_reads_settle_independently(continuity, tmp_path):
     source = briefing(tmp_path)
     context = core.require("session-one", "briefings", "subject-one", source)
     files, before = state(core)
-    assert not before.initialized and len(before.reads) == 1
+    assert not before.initialized
+    assert len(before.reads) == 1
     copied = files.content(before.reads[0].blob)
     assert copied.startswith(source.read_text(encoding="utf-8"))
     assert json.loads(copied.splitlines()[-1])["read_token"] == before.reads[0].token
@@ -59,7 +60,8 @@ def test_new_derived_version_supersedes_owed_copy_but_old_ack_cannot_pass(contin
     source.write_text("Updated derived briefing", encoding="utf-8")
     changed = core.require("session-one", "briefings", "subject", source)
     _, new = state(core)
-    assert len(new.reads) == 1 and new.reads[0].token != old.reads[0].token
+    assert len(new.reads) == 1
+    assert new.reads[0].token != old.reads[0].token
     assert not (files.folder / old.reads[0].blob).exists()
     assert core.stop("session-one", ack(core, old)) == changed
     assert core.stop("session-one", ack(core, new)) == ""
@@ -188,7 +190,8 @@ def test_failed_new_version_commit_preserves_old_managed_copy_and_proof(
     monkeypatch.setattr(StateFiles, "commit", interrupted)
     with pytest.raises(SetupError):
         core.require("session-one", "briefings", "subject", source)
-    assert state(core)[1] == old and (files.folder / old.reads[0].blob).exists()
+    assert state(core)[1] == old
+    assert (files.folder / old.reads[0].blob).exists()
     monkeypatch.setattr(StateFiles, "commit", commit)
     assert core.stop("session-one", ack(core, old)) == ""
 
@@ -220,7 +223,8 @@ def test_cli_registration_returns_context_without_native_or_model_claim(
         == 0
     )
     result = json.loads(capsys.readouterr().out)
-    assert result["producer"] == "briefings" and result["key"] == "subject"
+    assert result["producer"] == "briefings"
+    assert result["key"] == "subject"
     assert continuity.policy.read_marker in result["context"]
     held = state(continuity)[1]
     assert held.reads[0].token not in result["context"]

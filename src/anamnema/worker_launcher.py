@@ -23,7 +23,7 @@ import signal
 import sys
 from pathlib import Path
 
-from anamnema.setup_config import SetupError
+from anamnema import process_start
 from anamnema.worker_registry import add_worker, start_time
 
 PR_SET_PDEATHSIG = 1
@@ -70,14 +70,13 @@ def main(argv: list[str] | None = None) -> int:
         return RECORD_REFUSED
     try:
         add_worker(args.record, os.getpid(), own_start)
-    except OSError, ValueError, SetupError:
+    except OSError, ValueError:
         return RECORD_REFUSED
     try:
         # The parent's validated worker argv replaces this process; no shell is involved.
-        os.execv(args.command[0], args.command)  # noqa: S606
+        process_start.become(args.command)
     except OSError:
         return EXEC_FAILED
-    return EXEC_FAILED  # pragma: no cover - execv does not return
 
 
 if __name__ == "__main__":
