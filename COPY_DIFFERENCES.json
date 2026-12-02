@@ -4451,7 +4451,7 @@
     {
       "difference": "project-owned-quality",
       "public": "tests/test_identity_boot_coverage.py",
-      "public_sha256": "284faa787f418a144ad046e98bae5cb649e9128646ee51d09dead1f20ffe1279",
+      "public_sha256": "af93ff47067b78c624ff37c15f0fac8736f55cac10540dfec73df65d8c198487",
       "reason": "Quality pass (Matteo, 2026-12-01, task #164 and the SonarQube review): tests to 100% lines and branches where reachable, no suppression comments (Alexandria DEBT_PASS: the rule is none), one approved exception keyed by path (docs/APPROVED_EXCEPTIONS.md: process_start S603/S606; naming_cli's seeded sample is drawn by SHA-256 rank, with no random generator), SonarQube findings fixed (service URL scheme from config with bracketed IPv6, explicit regex groups, redundant exception classes, comprehensions, ASCII character classes), bugs found by the new tests fixed (unparseable stored archive URI, settings path that is a directory, non-object web.json, swallowed cut-mark messages). Anamnema-only: KinTools has its own lint ratchets and process layout."
     },
     {

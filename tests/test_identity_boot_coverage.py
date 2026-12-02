@@ -54,6 +54,7 @@ def test_a_written_file_that_reads_back_short_is_refused_and_the_last_good_one_k
         return header, rows
 
     monkeypatch.setattr(identity_boot, "read_boot", short_read)
+    reader = _reader("r2", [_row(1), _row(2)])
     with pytest.raises(BootFileError, match="count differs from the read"):
-        export_boot(_reader("r2", [_row(1), _row(2)]), path, "a")
+        export_boot(reader, path, "a")
     assert path.read_text(encoding="utf-8") == good
