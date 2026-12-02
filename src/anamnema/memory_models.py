@@ -150,6 +150,15 @@ class MemoryNote(StrictModel):
         return digest(self.model_dump(mode="json"))
 
 
+class RewordRequest(StrictModel):
+    """New words for one of the assistant's notes, the same facts (KinTools task #191)."""
+
+    note: Nonempty
+    text: Nonempty
+    reason: Nonempty
+    by: Nonempty
+
+
 class Correction(StrictModel):
     """Accountable source-backed check; malformed booleans cannot become deletion."""
 

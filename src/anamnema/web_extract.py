@@ -39,6 +39,7 @@ from anamnema.web_capture import (
     WebCapturePolicy,
     web_capture_policy,
 )
+from anamnema.web_review import reviewed, web_review_prompt
 
 ATTEMPTS_SUFFIX = ".attempts"
 WEB_FETCH = "WebFetch"
@@ -60,6 +61,7 @@ class WebExtractPolicy(StrictModel):
     max_facts: int = Field(gt=0)
     max_input_bytes: int = Field(gt=0)
     max_error_characters: int = Field(gt=0)
+    review_prompt_file: Nonempty | None = None
 
 
 class WebFact(StrictModel):
@@ -148,15 +150,20 @@ class WebExtractor:
         policies: tuple[WebCapturePolicy, WebExtractPolicy, str],
         judge: Judge,
         speech: SpeechPolicy,
+        *,
+        review_prompt: str | None = None,
     ) -> None:
         """Captures under ``folders.pending``, facts under ``folders.facts``.
 
         ``policies`` is the capture policy (its file mode), the extraction policy and its prompt.
+        ``review_prompt`` (``web_review``) checks each fact against the whole answer; without it
+        the facts are kept as split.
         """
         self._folders = folders
         self._capture, self._policy, self._prompt = policies
         self._judge = judge
         self._speech = speech
+        self._review_prompt = review_prompt
 
     def waiting(self) -> list[Path]:
         """Captures ready to claim, oldest first, stale claims taken back first."""
@@ -215,7 +222,13 @@ class WebExtractor:
             return []  # a failed fetch says nothing about the world; its code stays on the capture
         prompt = self._prompt.format(source=source_line(record), text=record["result"])
         answer = self._judge.judge(prompt, WebFacts).answer
-        return self._checked(answer, str(record.get("tool")))
+        facts = self._checked(answer, str(record.get("tool")))
+        if self._review_prompt is None:
+            return facts
+        # Placeholders filled one by one: the answer's own text may hold braces.
+        review = self._review_prompt.replace("{source}", source_line(record))
+        review = review.replace("{text}", str(record["result"]))
+        return reviewed(facts, review, self._judge, self._speech)
 
     def _checked(self, answer: WebFacts, tool: str) -> list[dict[str, str]]:
         if len(answer.facts) > self._policy.max_facts:
@@ -321,6 +334,7 @@ def run_web_extract(args: argparse.Namespace) -> dict[str, Any]:
         (web_capture_policy(), extract, prompt),
         web_judge(args.judge_config, extract),
         speech_policy(),
+        review_prompt=web_review_prompt(extract),
     )
     outcomes = extractor.run(args.limit)
     return {

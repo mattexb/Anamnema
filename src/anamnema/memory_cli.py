@@ -72,7 +72,7 @@ from anamnema.manual_memory import ADVICE_KINDS, MANUAL_KINDS, Entry, remember
 from anamnema.memory_config import load_memory
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_loader import MemoryLoader
-from anamnema.memory_models import Correction, Facet
+from anamnema.memory_models import Correction, Facet, RewordRequest
 from anamnema.memory_service import create_memory_app
 from anamnema.memory_sources import SourceLookup
 from anamnema.merge_graph import MergeGraph
@@ -114,6 +114,7 @@ COMMANDS = (
     "search",
     "source",
     "check",
+    "reword",
     "history",
     "unmerge",
     "serve",
@@ -156,6 +157,7 @@ def add_memory_commands(commands: CommandParsers) -> None:
         "search": "search your source-linked notes by meaning, words and identifiers",
         "source": "open a note's exact original archive records",
         "check": "apply an accountable source-backed correction from JSON",
+        "reword": "the same note in new words, the old words kept; no check recorded",
         "history": "show a note's correction history, including after deletion",
         "unmerge": "restore a merged occurrence as its own source-linked note",
         "entities": "inspect or explicitly decide your source-linked entity state",
@@ -315,10 +317,13 @@ def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> No
 
 def _add_note_arguments(name: str, command: argparse.ArgumentParser) -> None:
     """The note a command points at, and what it does with it."""
-    if name in ("source", "history", "unmerge"):
+    if name in ("source", "history", "unmerge", "reword"):
         command.add_argument("--note", required=True)
-    if name == "unmerge":
+    if name in ("unmerge", "reword"):
         command.add_argument("--reason", required=True)
+    if name == "reword":
+        command.add_argument("--text", required=True, help="the new full text, the same facts")
+        command.add_argument("--by", help="who rewords (default: the assistant instance)")
     if name == "source":
         command.add_argument(
             "--raw", action="store_true", help="include exact raw original records"
@@ -746,6 +751,11 @@ def _dispatch(
         return engine.search(
             args.instance, args.question, tuple(facets), _past(args.at), page=args.page
         )
+    if args.command == "reword":
+        request = RewordRequest(
+            note=args.note, text=args.text, reason=args.reason, by=args.by or args.instance
+        )
+        return engine.reword(args.instance, request)
     if args.command == "check":
         try:
             with args.file.open("rb") as stream:

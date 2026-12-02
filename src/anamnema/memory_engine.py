@@ -9,12 +9,19 @@ from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import CardPolicy, card_policy
 from anamnema.graph_corrections import correct, history
+from anamnema.graph_reword import WEB_KIND, reword
 from anamnema.graph_store import GraphStore
 from anamnema.images import ImagePolicy, ImageRecords
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_policy import LessonPolicy, lesson_policy
-from anamnema.memory_models import Correction, Facet, MemoryInputError, Outcome
+from anamnema.memory_models import (
+    Correction,
+    Facet,
+    MemoryInputError,
+    Outcome,
+    RewordRequest,
+)
 from anamnema.memory_sources import SourceLookup
 from anamnema.note_pictures import attach_pictures
 from anamnema.retrieval import Retriever
@@ -75,6 +82,24 @@ class MemoryEngine:
         if self.pictures is not None:
             found = attach_pictures(found, self.pictures, instance, question, page)
         return {**found, "query_vector": list(vector)} if with_vector else found
+
+    def reword(self, instance: str, request: RewordRequest) -> dict[str, Any]:
+        """New words for the assistant's own note, the old kept in ``text_history``; no check.
+
+        Raises:
+            SetupError: When the note is a web note, already reads that way, or changed meanwhile.
+        """
+        note = self.store.note(instance, request.note)  # ownership, before the model call
+        if note.get("kind") == WEB_KIND:
+            raise SetupError("a web note keeps a page's words; it is not reworded")
+        before = str(note.get("text") or "")
+        text = " ".join(request.text.split())
+        if text == " ".join(before.split()):
+            raise SetupError("the note already reads that way")
+        asked = request.model_copy(update={"text": text})
+        if not reword(self.store, instance, asked, before, self.encoder.embed_note(text)):
+            raise SetupError("the note changed while it was reworded; read it again")
+        return {"note": request.note, "reworded": True, "text": text, "was": before}
 
     def check(self, instance: str, check: Correction) -> dict[str, Any]:
         """Verify cited/replacement sources before mutation; never erase the archive."""

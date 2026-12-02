@@ -247,7 +247,9 @@ def _note_line(note: dict[str, Any], max_characters: int, web: WebNotesPolicy, t
     status = "" if note.get("status") in (None, "active") else f", {note['status']}"
     # A note's pictures go right after its kind, so a cut line keeps them (KinTools
     # ``with_pictures``); a found picture is a line of its own, with no date.
-    head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}"
+    # What its repeats added (a date, a source, a caveat) follows the text (KinTools #190).
+    also = f" also: {'; '.join(note['also'])}." if note.get("also") else ""
+    head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}{also}"
     dated = "" if note.get("kind") == PICTURE else f" ({said})"
     return f"{head}{dated} [{note.get('id')}]"
 

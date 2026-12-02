@@ -88,7 +88,11 @@ Inactive or wrong-open notes cannot receive repeats.
 
 A repeat becomes a separately keyed occurrence with its own text, sources,
 window, session, date, judge identity and original insertion proposal. It never
-rewrites the root's text, trust, checks or dates. Only same_claim contributes to
+rewrites the root's text, trust, checks or dates. A same verdict may carry `adds`
+(KinTools #190): a qualifier the repeat gives of that same claim (a date as of, a source, a
+caveat, a unit, a missing word), never another version, number, value or rule. It is kept on the
+occurrence only when not empty, and the note read back lists it under `also`, which recall shows
+after the note text. Only same_claim contributes to
 the displayed repetition count; same_event is a weightless retelling. Decisions
 are retained in the graph. Occurrences commit before topic placement, so retry
 after a placement interruption does not judge or count them again. A different
@@ -220,7 +224,10 @@ notes of kind `web`, in three steps that never run inside the conversation:
 2. **Extraction.** `anamnema web-extract --web-dir DIR --facts-dir DIR --judge-config FILE
    [--limit N]` claims a capture, gives it to the install's own judge model (tool-free, no
    session kept, strict schema) with the packaged prompt (`config/web_extract_prompt.txt`,
-   frozen after five review runs on real captures), and writes its facts whole or not at all.
+   frozen after five review runs on real captures, each fact keeping its condition), then has
+   the same judge check every fact against the whole answer (`config/web_review_prompt.txt`,
+   `review_prompt_file`): kept, rewritten with the condition, case, subject or source it lost,
+   or dropped when it says nothing usable. It writes the facts whole or not at all.
    A fact is one claim of one source, with its source, its basis and the date the page gives:
    a search answer is only ever `search answer`; a fetch fact is `quoted` for the page's own
    words, otherwise `fetch answer`. A fetch with an HTTP error gets no model call and no facts.
@@ -343,6 +350,10 @@ lookup/decompression. HTTP source requests likewise default to compact output;
 `"false"` is not a valid boolean for that switch.
 
 `anamnema check --instance ASSISTANT --file CHECK.json` records a correction.
+`anamnema reword --instance ASSISTANT --note ID --text TEXT --reason REASON [--by NAME]` gives a
+note new words with the same facts (KinTools #191): the old text goes to `text_history`, the
+note gets new vectors and pieces, its cards are marked out of date, and no check is recorded,
+since nothing was wrong. A web note, an unchanged text and a note changed meanwhile are refused.
 `anamnema history --instance ASSISTANT --note ID` shows its trace, even after
 explicit deletion. A minimal partly-wrong check is:
 

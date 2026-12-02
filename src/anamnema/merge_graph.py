@@ -92,6 +92,7 @@ class MergeGraph:
             "alias": note.id,
             "under": row["under"],
             "verdict": row["verdict"],
+            **({"adds": row["adds"]} if row.get("adds") else {}),
             "score": row["score"],
             "judged_by": row["model"],
             "run": note.run,

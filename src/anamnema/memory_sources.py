@@ -83,6 +83,7 @@ class SourceLookup:
             "judge_against": [record.identity for record in records],
             "also_said_count": note["said_again"],
             "retold_count": note["retold_count"],
+            "also": list(note.get("also") or []),
         }
         if include_raw:
             result["sources"] = [
