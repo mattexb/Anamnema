@@ -36,6 +36,7 @@ class Answer(StrictModel):
 
     pair: Nonempty
     verdict: Verdict
+    adds: str = ""
 
 
 class Reply(StrictModel):
@@ -53,17 +54,30 @@ class MergeJudge:
             {"model": provider.identity, "policy": policy.model_dump(mode="json")}
         )
 
-    def verdicts(self, pairs: list[Pair]) -> dict[int, Verdict]:
-        """Incomplete labels are absent; unknown or duplicate labels fail the whole batch."""
-        return self.stored_verdicts(
-            [(pair.old, pair.new.model_dump(mode="json")) for pair in pairs]
-        )
+    def judged(self, pairs: list[Pair]) -> dict[int, tuple[Verdict, str]]:
+        """Each pair's verdict by place, with what B adds to a same verdict.
+
+        Incomplete labels are absent; unknown or duplicate labels fail the whole batch.
+
+        The qualifier is kept only on same_claim and same_event, whitespace folded; a changed or
+        different verdict carries none.
+        """
+        answers = self._answers([(pair.old, pair.new.model_dump(mode="json")) for pair in pairs])
+        found: dict[int, tuple[Verdict, str]] = {}
+        for place, answer in answers.items():
+            same = answer.verdict in (Verdict.CLAIM, Verdict.EVENT)
+            found[place] = (answer.verdict, " ".join(answer.adds.split()) if same else "")
+        return found
 
     def stored_verdicts(
         self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
     ) -> dict[int, Verdict]:
         """The same judgment on (older, newer) notes as stored, for the cleanup pass over notes
         already kept (the source project ``note_clean``, which asks the extraction judge the same way)."""
+        return {place: answer.verdict for place, answer in self._answers(pairs).items()}
+
+    def _answers(self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[int, Answer]:
+        """Each pair's whole answer by its place; unknown or repeated labels fail the batch."""
         shown: list[JsonValue] = [
             {"pair": f"p{index}", "A": self._shown(old), "B": self._shown(new)}
             for index, (old, new) in enumerate(pairs, 1)
@@ -94,7 +108,7 @@ class MergeJudge:
             raise SetupError("repeat judge repeated a pair label")
         if any(item.pair not in labels for item in reply.verdicts):
             raise SetupError("repeat judge returned an unknown pair label")
-        return {labels[item.pair]: item.verdict for item in reply.verdicts}
+        return {labels[item.pair]: item for item in reply.verdicts}
 
     def _shown(self, note: dict[str, Any]) -> dict[str, JsonValue]:
         return {

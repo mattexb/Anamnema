@@ -318,6 +318,9 @@ WITH n,count(CASE WHEN o.verdict='same_claim' THEN o END) AS said_again,
        count(CASE WHEN o.verdict='same_event' THEN o END) AS retold_count
 RETURN n {{.*, query_vector:null, passage_vector:null, subject_vector:null, id:n.note_id,
            said_again:said_again,retold_count:retold_count,
+           also:[(n)-[:ALSO_SAID]->(a:{self.settings.occurrence_label})
+                 WHERE a.verdict IN ['same_claim','same_event'] AND coalesce(a.adds,'')<>''
+                 | a.adds],
            created_at:toString(n.created_at), checked_at:toString(n.checked_at),
            rewritten_at:toString(n.rewritten_at), subject_at:toString(n.subject_at)}} AS note
 """,

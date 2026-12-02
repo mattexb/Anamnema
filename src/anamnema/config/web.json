@@ -28,8 +28,10 @@
     "claim_seconds": 900,
     "max_facts": 30,
     "max_input_bytes": 262144,
-    "max_error_characters": 300
+    "max_error_characters": 300,
+    "review_prompt_file": "web_review_prompt.txt"
   },
+  "review_source": "Ported from the source project a task (Matteo, 2026-12-01): two web searches were captured accurate and sourced, yet one fact read alone claimed more than the answer (a case lost) and one said nothing. The split prompt keeps each fact's condition, and a second judge call (web_review_prompt.txt) checks every fact against the whole answer: keep, condition (its limit, subject or source put back) or drop. One more judge call per capture; without review_prompt_file the facts are kept as split.",
   "store_source": "Ported from the source project web_store and web_merge (2026-11-29). A web fact is worth checking again after recheck_days (the the source project pilot value). A page date is compared only when both are stated in the extraction's own shapes (page_date_pattern: YYYY, YYYY-MM, YYYY-MM-DD); 'not stated' never orders two facts. A note's id is 'web-' and the first note_id_characters of its digest, as a handwritten note's is.",
   "store": {
     "recheck_days": 90,

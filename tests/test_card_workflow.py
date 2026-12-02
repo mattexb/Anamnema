@@ -260,3 +260,9 @@ def test_actual_cli_entity_card_build_and_correction_refresh(
         json.loads(capsys.readouterr().out)["statements"][0]["text"]
         == "Retention is fourteen days."
     )
+    # A reword marks the card out of date, so it comes last.
+    reworded = "Retention for the example project is fourteen days."
+    assert (
+        main(["reword", "--note", root, "--text", reworded, "--reason", "one voice", *options]) == 0
+    )
+    assert json.loads(capsys.readouterr().out)["text"] == reworded

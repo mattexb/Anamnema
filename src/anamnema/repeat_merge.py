@@ -104,24 +104,24 @@ class RepeatMerger:
         known = self.graph.known_sources(instance, fresh)
         remaining = [note for note in fresh if source_key(note) not in known]
         pairs = self.candidates(remaining)
-        done: list[tuple[Pair, Verdict]] = []
+        done: list[tuple[Pair, Verdict, str]] = []
         deferred: dict[str, str] = {}
         audit: list[dict[str, Any]] = []
         for start in range(0, len(pairs), self.policy.batch_pairs):
             part = pairs[start : start + self.policy.batch_pairs]
-            found: dict[int, Verdict] = {}
+            found: dict[int, tuple[Verdict, str]] = {}
             failure = "repeat judge gave no valid verdict for this pair"
             try:
-                found = self.judge.verdicts(part)
+                found = self.judge.judged(part)
             except SetupError as exc:
                 LOGGER.warning("repeat judgment deferred: %s", exc)
                 failure = str(exc)
             for index, pair in enumerate(part):
-                verdict = found.get(index)
+                verdict, adds = found.get(index, (None, ""))
                 if verdict is None:
                     deferred[pair.new.id] = failure
                 else:
-                    done.append((pair, verdict))
+                    done.append((pair, verdict, adds))
                 audit.append(
                     {
                         "new": pair.new.id,
@@ -129,6 +129,7 @@ class RepeatMerger:
                         "score": pair.score,
                         "verdict": verdict.value if verdict else "deferred",
                         "model": self.judge.identity,
+                        **({"adds": adds} if adds else {}),
                     }
                 )
         self.graph.audit(instance, audit)
@@ -137,17 +138,20 @@ class RepeatMerger:
         return result
 
     def _resolve(
-        self, fresh: list[MemoryNote], done: list[tuple[Pair, Verdict]], deferred: dict[str, str]
+        self,
+        fresh: list[MemoryNote],
+        done: list[tuple[Pair, Verdict, str]],
+        deferred: dict[str, str],
     ) -> MergeResult:
-        targets: dict[str, tuple[Pair, Verdict]] = {}
+        targets: dict[str, tuple[Pair, Verdict, str]] = {}
         changes: dict[str, str] = {}
-        for pair, verdict in sorted(done, key=lambda item: -item[0].score):
+        for pair, verdict, adds in sorted(done, key=lambda item: -item[0].score):
             if verdict in (Verdict.CLAIM, Verdict.EVENT):
-                targets.setdefault(pair.new.id, (pair, verdict))
+                targets.setdefault(pair.new.id, (pair, verdict, adds))
             elif verdict == Verdict.CHANGED:
                 changes.setdefault(pair.new.id, str(pair.old["id"]))
         occurrences: list[dict[str, Any]] = []
-        for identity, (pair, verdict) in targets.items():
+        for identity, (pair, verdict, adds) in targets.items():
             root, seen = identity, {identity}
             while root in targets and str(targets[root][0].old["id"]) not in seen:
                 root = str(targets[root][0].old["id"])
@@ -160,6 +164,7 @@ class RepeatMerger:
                         "verdict": verdict.value,
                         "model": self.judge.identity,
                         "score": pair.score,
+                        "adds": adds,
                     }
                 )
         merged = {row["note"].id for row in occurrences}

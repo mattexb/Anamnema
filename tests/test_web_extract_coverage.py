@@ -14,9 +14,11 @@ from anamnema.speech_policy import speech_policy
 from anamnema.web_capture import WebCall, WebCapture, web_capture_policy
 from anamnema.web_extract import add_web_extract, run_web_extract, web_extract_policy, web_judge
 
+# The review prompt lists the split facts under this heading; the split prompt has none.
 WORKER = """import json, pathlib, sys
-sys.stdin.buffer.read()
-print(pathlib.Path("reply.json").read_text(encoding="utf-8"))
+given = sys.stdin.buffer.read()
+name = "review.json" if b"=== FACTS ===" in given else "reply.json"
+print(pathlib.Path(name).read_text(encoding="utf-8"))
 """
 
 FACT = {
@@ -66,6 +68,10 @@ def deployment(tmp_path: Path) -> argparse.Namespace:
 
 def test_the_command_extracts_a_waiting_capture_and_counts_it(deployment):
     reply(deployment.home, answer([FACT]))
+    checks = [{"fact": "f1", "verdict": "keep", "text": ""}]
+    (deployment.home / "review.json").write_text(
+        json.dumps({**answer([]), "structured_output": {"checks": checks}}), encoding="utf-8"
+    )
     assert run_web_extract(deployment) == {"extracted": 1, "facts": 1, "failed": [], "waiting": 0}
     written = list(deployment.facts_dir.rglob("*.json"))
     assert len(written) == 1

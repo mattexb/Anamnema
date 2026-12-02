@@ -35,6 +35,7 @@ from anamnema.web_extract import (
     web_extract_policy,
     web_judge,
 )
+from anamnema.web_review import web_review_prompt
 
 Extract = Callable[[int], list[Outcome]]
 Store = Callable[[int], dict[str, Any]]
@@ -251,5 +252,6 @@ def run_web_run(args: argparse.Namespace) -> dict[str, Any]:
         (capture, extract_policy, prompt),
         web_judge(args.judge_config, extract_policy),
         speech_policy(),
+        review_prompt=web_review_prompt(extract_policy),
     )
     return run_chain(args.web_dir, capture, chain, (extractor.run, store_round(args, chain)))
