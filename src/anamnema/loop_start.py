@@ -23,9 +23,9 @@ def start_loop_check(
     command += ["--config", str(deployment.config)]
     if deployment.archive_config is not None:
         command += ["--archive-config", str(deployment.archive_config)]
-    # The store's own labels and bounds, never the packaged ones.
-    if deployment.memory_config is not None:
-        command += ["--memory-config", str(deployment.memory_config)]
+    # The store's own labels and bounds, never the packaged ones: RecallDeployment refuses
+    # loop_reports without memory_config, so a deployment that starts the loop always has one.
+    command += ["--memory-config", str(deployment.memory_config)]
     command += ["--deployment", str(deployment_file), "--reports", str(deployment.loop_reports)]
     command += ["--session", session, "--transcript", str(transcript)]
     # A failed check leaves its output in a private log beside the reports.

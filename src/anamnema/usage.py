@@ -54,9 +54,8 @@ def day_lines(lines: Iterable[str], day: date) -> Iterable[tuple[str, str]]:
 
 
 def _spread(values: list[int]) -> dict[str, float]:
-    """Median, 90th percentile and maximum, or nothing for an empty list."""
-    if not values:
-        return {}
+    """Median, 90th percentile and maximum of the timings an event recorded (never empty: an
+    event enters ``hook_ms`` only with its first timing)."""
     ordered = sorted(values)
     p90 = ordered[min(len(ordered) - 1, int(round(0.9 * (len(ordered) - 1))))]
     return {"median": statistics.median(ordered), "p90": p90, "max": ordered[-1]}

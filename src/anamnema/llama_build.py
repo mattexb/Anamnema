@@ -79,8 +79,7 @@ def _artifacts(config: LlamaBuild) -> dict[str, str]:
             raise SetupError("CPU build artifact count exceeds configured bound")
         hexdigest, size = _hash_artifact(path, root, config, size)
         result[path.name] = digest([hexdigest, os.readlink(path) if path.is_symlink() else None])
-    if "llama-server" not in result:
-        raise SetupError("CPU build did not produce llama-server")
+    # llama-server is in ``result``: it is ``config.binary``, inside ``root``, checked above.
     return result
 
 

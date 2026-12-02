@@ -134,12 +134,10 @@ def is_host_generated_user_turn(value: str) -> bool:
     if _PIPELINE_JSON_SIGNATURE.match(stripped) is not None:
         return True
     try:
-        decoded = json.loads(stripped)
+        # Text that starts with "{" and parses is always an object.
+        payload = cast(dict[str, Any], json.loads(stripped))
     except json.JSONDecodeError:
         return False
-    if not isinstance(decoded, dict):
-        return False
-    payload = cast(dict[str, Any], decoded)
     return (
         isinstance(payload.get("request_id"), str)
         and payload.get("type") in _PIPELINE_TYPES

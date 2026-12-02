@@ -6,7 +6,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, PrivateAttr, TypeAdapter, ValidationError, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
@@ -77,7 +77,7 @@ class JudgeConfig(StrictModel):
     model: Nonempty
     models: Path | None = None
     registry: RegistryConfig | None = None
-    _chosen: str = PrivateAttr(default="")
+    _chosen: str = ""
 
     @property
     def chosen_model(self) -> str:

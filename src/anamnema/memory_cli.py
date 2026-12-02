@@ -621,7 +621,6 @@ def _encoder_command(
 
 
 def _reranker_for(
-    args: argparse.Namespace,
     setup: SetupConfig,
     archive: ArchiveSettings,
     policy: SearchServices,
@@ -675,7 +674,7 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
         if args.command == "build-lessons":
             return run_lessons(args, lessons, graph)
         retrieval = load_retrieval(args.retrieval_config)
-        reranker = _reranker_for(args, setup, archive, policy, retrieval)
+        reranker = _reranker_for(setup, archive, policy, retrieval)
         cards = selected_builder(args, setup, archive, graph)
         engine = MemoryEngine(
             graph,

@@ -118,3 +118,27 @@ def test_a_drop_needs_a_positive_integer_page_that_is_held(stack: Any) -> None:
         stack.drop("session-one", identity, 2)
     with pytest.raises(SetupError, match="is not held in this session"):
         stack.drop("session-one", "unknown-briefing")
+
+
+def test_a_page_edited_after_the_bundle_was_verified_is_not_delivered(
+    stack: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = bundle(stack)
+    real_read, real_bundle_read = stack.files.read, stack.bundles.read
+    verified: list[bool] = []
+
+    def bundle_then_mark(*args: Any) -> Any:
+        found = real_bundle_read(*args)
+        verified.append(True)
+        return found
+
+    def edited_meanwhile(path: Path, limit: int) -> bytes:
+        # The bundle check passed; then the page file changed before the delivery read it.
+        edit = b"\nan edit made after verification" if verified else b""
+        return real_read(path, limit) + edit
+
+    monkeypatch.setattr(stack.bundles, "read", bundle_then_mark)
+    monkeypatch.setattr(stack.files, "read", edited_meanwhile)
+    with pytest.raises(SetupError, match="changed after bundle verification"):
+        stack.deliver("session-one", identity)
+    assert not state_path(stack).exists()

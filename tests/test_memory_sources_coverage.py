@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from pymongo import MongoClient
+from pymongo.collection import Collection
 from test_archive_failures import archive_for, snapshot
 from test_graph import note
 
@@ -135,3 +136,19 @@ def test_a_note_and_its_retelling_open_without_a_source_reader(
     raw = lookup.open_note(graph, owner, "root", include_raw=True)
     assert raw["sources"][0]["source_line"] == record.source_line
     assert raw["occurrences"][0]["sources"] == [record.source]
+
+
+def test_a_store_that_returns_another_owners_source_is_refused(
+    disposable_mongo: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive, record = stored(disposable_mongo, tmp_path)
+    real_find = Collection.find
+
+    def ignoring_owner(self: Collection[Any], query: dict[str, Any], *args: Any, **kwargs: Any):
+        # A store that drops the owner condition: the lookup must still refuse the row.
+        return real_find(self, {"_id": query["_id"]}, *args, **kwargs)
+
+    monkeypatch.setattr(Collection, "find", ignoring_owner)
+    lookup = SourceLookup(archive, 2, 100000)
+    with pytest.raises(SetupError, match="ownership/identity differs"):
+        lookup.records("someone-else", (record.identity,))

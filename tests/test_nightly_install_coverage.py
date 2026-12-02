@@ -2,6 +2,8 @@
 
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -113,3 +115,20 @@ def test_the_timer_is_never_installed_as_root(
         installer.apply(root_bodies)
     assert not (tmp_path / "state").exists()
     assert not (tmp_path / "calls").exists()
+
+
+def test_a_receipt_removed_by_another_run_before_the_lock_removes_nothing(
+    installer: NightlyInstaller, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    installer.apply(_bodies(tmp_path))
+    real_locked = installer.files.locked
+
+    @contextmanager
+    def racing(path: Path) -> Iterator[None]:
+        # Another run finished the removal between the existence check and the lock.
+        installer.receipt.unlink()
+        with real_locked(path):
+            yield
+
+    monkeypatch.setattr(installer.files, "locked", racing)
+    assert installer.remove() == {"removed": 0}

@@ -17,12 +17,14 @@ def save_answers(path: Path, config: SetupConfig) -> None:
         files("anamnema").joinpath("config/wizard.json").read_text(encoding="utf-8")
     )
     path = path.expanduser()
-    temporary: Path | None = None
+    if path.exists() or path.is_symlink():
+        raise SetupError("answer file already exists; choose a new filename")
     try:
-        if path.exists() or path.is_symlink():
-            raise SetupError("answer file already exists; choose a new filename")
         descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=policy["temporary_prefix"])
-        temporary = Path(name)
+    except OSError as exc:
+        raise SetupError(f"answers could not be saved ({type(exc).__name__})") from exc
+    temporary = Path(name)
+    try:
         with os.fdopen(descriptor, "wb") as stream:
             os.fchmod(stream.fileno(), policy["answer_file_mode"])
             stream.write((config.model_dump_json(indent=2) + "\n").encode("utf-8"))
@@ -33,5 +35,4 @@ def save_answers(path: Path, config: SetupConfig) -> None:
     except OSError as exc:
         raise SetupError(f"answers could not be saved ({type(exc).__name__})") from exc
     finally:
-        if temporary is not None:
-            temporary.unlink()
+        temporary.unlink()

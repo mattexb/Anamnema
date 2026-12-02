@@ -179,7 +179,7 @@ class LessonGraph:
         if len(canonical(judgement.model_dump(mode="json"))) > settings.max_source_bytes:
             raise SetupError("lesson judgement exceeds configured byte bound")
         for item in judgement.lessons:
-            self._bounded(instance, item.lesson, item.revision)
+            self._bounded(item.lesson)
 
         def work(tx: ManagedTransaction) -> list[int]:
             sources = self._sources_in(tx, instance, judgement)
@@ -215,14 +215,11 @@ class LessonGraph:
         self._save(tx, instance, lesson, previous, content, history, version, evidence_tokens)
         return version
 
-    def _bounded(self, instance: str, lesson: LessonDocument, revision: int) -> None:
+    def _bounded(self, lesson: LessonDocument) -> None:
+        """One lesson's own bounds. The instance, the revision (``LessonWrite``) and the byte
+        size (part of the whole judgement) are checked before it by ``write_judgement``."""
         settings = self.store.settings
-        if not instance or type(revision) is not int or revision < 0:
-            raise SetupError("lesson requires an instance and nonnegative input revision")
         vector_check(lesson.embedding, settings)
-        values = lesson.model_dump(mode="json", exclude={"embedding"})
-        if len(canonical(values)) > settings.max_source_bytes:
-            raise SetupError("lesson payload exceeds configured byte bound")
         if any(
             len(items) > settings.max_items
             for items in (lesson.routes, lesson.episodes, lesson.concepts)

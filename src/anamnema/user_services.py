@@ -82,7 +82,7 @@ class UserServiceInstaller:
             if receipt is not None and unchanged and receipt.phase == "active":
                 self._command("is-active", "--quiet", *sorted(desired), inactive=True)
                 return {"active": True, "units": len(desired), "unchanged": True}
-            receipt = self._prepared_receipt(receipt, desired, unchanged)
+            receipt = self._prepared_receipt(receipt, desired)
             if receipt.phase == "prepared":
                 for name, body in desired.items():
                     self.files.save(self.config.units_directory / name, body.encode("utf-8"))
@@ -104,17 +104,18 @@ class UserServiceInstaller:
             raise SetupError("changing owned service names requires remove() before apply()")
 
     def _prepared_receipt(
-        self, receipt: ServiceReceipt | None, desired: dict[str, str], unchanged: bool
+        self, receipt: ServiceReceipt | None, desired: dict[str, str]
     ) -> ServiceReceipt:
-        if not unchanged:
-            if receipt is not None and receipt.phase != "active":
-                raise SetupError("finish the interrupted service plan or rollback() first")
-            previous = receipt.desired if receipt is not None else {}
-            receipt = self._receipt("prepared", previous, desired)
-            self._save(receipt)
-        if receipt is None:
-            raise SetupError("user service receipt was not prepared")
-        return receipt
+        """The receipt to resume: the stored one when it already plans these units, else a new
+        prepared one, refused while another plan is half done."""
+        if receipt is not None and receipt.desired == desired:
+            return receipt
+        if receipt is not None and receipt.phase != "active":
+            raise SetupError("finish the interrupted service plan or rollback() first")
+        previous = receipt.desired if receipt is not None else {}
+        prepared = self._receipt("prepared", previous, desired)
+        self._save(prepared)
+        return prepared
 
     def rollback(self) -> dict[str, bool | int]:
         """Abort a partial install or restore the last active bodies after a failed upgrade."""

@@ -103,3 +103,10 @@ def test_missing_reference_or_foreign_source_never_becomes_an_empty_success(arch
     operation.archive.database[operation.windows.policy.windows_collection].delete_many({})
     with pytest.raises(SetupError, match="reference is absent"):
         operation.load()
+
+
+def test_a_window_reference_that_reads_back_differently_is_refused(archived, monkeypatch):
+    operation, _ = archived
+    monkeypatch.setattr(operation.windows, "load", lambda *_scope: None)
+    with pytest.raises(SetupError, match="read-back differs; no automatic repair"):
+        operation.archive_input()
