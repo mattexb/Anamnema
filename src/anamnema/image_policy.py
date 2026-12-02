@@ -21,6 +21,15 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 FOLDER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 
+def _check_signature(ext: str, signature: tuple[tuple[int, str], ...]) -> None:
+    """A file type's signature must have at least one pair, and no empty offset or bytes."""
+    if not signature:
+        raise ValueError(f"images.formats.{ext} needs at least one [offset, hex] pair")
+    for offset, magic in signature:
+        if offset < 0 or not bytes.fromhex(magic):
+            raise ValueError(f"images.formats.{ext}: an offset or signature is empty")
+
+
 class ImagePolicy(StrictModel):
     """Where pictures are kept, which file types, and how they come back with notes."""
 
@@ -46,11 +55,7 @@ class ImagePolicy(StrictModel):
             if path is not None and not path.is_absolute():
                 raise ValueError("images: root and pending_dir must be absolute paths")
         for ext, signature in self.formats.items():
-            if not signature:
-                raise ValueError(f"images.formats.{ext} needs at least one [offset, hex] pair")
-            for offset, magic in signature:
-                if offset < 0 or not bytes.fromhex(magic):
-                    raise ValueError(f"images.formats.{ext}: an offset or signature is empty")
+            _check_signature(ext, signature)
         return self
 
     def kept_root(self) -> Path:

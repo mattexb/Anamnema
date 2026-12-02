@@ -31,6 +31,19 @@ class MergeResult:
     replayed: int = 0
 
 
+def _mergeable(old: dict[str, Any], note: MemoryNote) -> bool:
+    """An active, unflagged, not yet merged note of the same side: web with web, said with said."""
+    # A page's fact and something a person said are never one claim, either way
+    # (Vela's review W-1, 2026-11-29): web notes pair only with web notes.
+    same_kind = (old.get("kind") == WEB_KIND) == (note.kind == WEB_KIND)
+    return (
+        old.get("status", "active") == "active"
+        and not old.get("wrong_open")
+        and not old.get("repeat_of")
+        and same_kind
+    )
+
+
 class RepeatMerger:
     """Compare earlier in-run and stored active notes, then resolve repeat chains."""
 
@@ -39,6 +52,20 @@ class RepeatMerger:
             raise SetupError("repeat merge is disabled or candidate budget exceeds graph bound")
         self.store, self.policy, self.judge = store, policy, judge
         self.graph = MergeGraph(store)
+
+    def _earlier_or_stored(
+        self, earlier: dict[str, MemoryNote], note: MemoryNote, identity: str
+    ) -> dict[str, Any] | None:
+        """The candidate note from this run or the store; none when it vanished before judgment."""
+        try:
+            return (
+                earlier[identity].model_dump(mode="json")
+                if identity in earlier
+                else self.store.note(note.instance, identity)
+            )
+        except MemoryDenied:
+            LOGGER.info("repeat candidate disappeared before judgment")
+            return None
 
     def candidates(self, fresh: list[MemoryNote]) -> list[Pair]:
         """Cosine selects pairs only; wrong/outdated notes are never merge targets."""
@@ -61,24 +88,8 @@ class RepeatMerger:
             for identity, score in ranked[: self.policy.candidates]:
                 if score < self.policy.similarity:
                     continue
-                try:
-                    old = (
-                        earlier[identity].model_dump(mode="json")
-                        if identity in earlier
-                        else self.store.note(note.instance, identity)
-                    )
-                except MemoryDenied:
-                    LOGGER.info("repeat candidate disappeared before judgment")
-                    continue
-                # A page's fact and something a person said are never one claim, either way
-                # (Vela's review W-1, 2026-11-29): web notes pair only with web notes.
-                same_kind = (old.get("kind") == WEB_KIND) == (note.kind == WEB_KIND)
-                if (
-                    old.get("status", "active") == "active"
-                    and not old.get("wrong_open")
-                    and not old.get("repeat_of")
-                    and same_kind
-                ):
+                old = self._earlier_or_stored(earlier, note, identity)
+                if old is not None and _mergeable(old, note):
                     pairs.append(Pair(note, old, score))
             earlier[note.id] = note
         return pairs

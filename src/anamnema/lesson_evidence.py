@@ -35,47 +35,56 @@ class EventClass:
 def event_classes(episodes: list[Episode], lesson: str) -> list[EventClass]:
     """Shared records merge first; a same-label join across sources remains explicitly judged."""
     mine = [episode for episode in episodes if episode.lesson == lesson]
-    parent = list(range(len(mine)))
-    judged: set[int] = set()
-
-    def root(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    def join(a: int, b: int, by_judge: bool) -> None:
-        first, second = root(a), root(b)
-        if first != second:
-            parent[second] = first
-            if by_judge or second in judged:
-                judged.add(first)
-
+    joins = _Joins(len(mine))
     for index, episode in enumerate(mine):
         for other in range(index + 1, len(mine)):
             if set(episode.records) & set(mine[other].records):
-                join(index, other, False)
+                joins.join(index, other, False)
     for index, episode in enumerate(mine):
         for other in range(index + 1, len(mine)):
-            if episode.event == mine[other].event and root(index) != root(other):
-                join(index, other, True)
+            if episode.event == mine[other].event and joins.root(index) != joins.root(other):
+                joins.join(index, other, True)
     groups: dict[int, list[Episode]] = {}
     for index, episode in enumerate(mine):
-        groups.setdefault(root(index), []).append(episode)
+        groups.setdefault(joins.root(index), []).append(episode)
     result = [
-        EventClass(
-            lesson,
-            tuple(sorted({episode.note for episode in members})),
-            tuple(sorted({episode.evidence for episode in members})),
-            tuple(sorted({record for episode in members for record in episode.records})),
-            "judged" if head in judged else "source",
-            tuple(sorted({episode.event_reason for episode in members if episode.event_reason}))
-            if head in judged
-            else (),
-        )
-        for head, members in groups.items()
+        _event_class(lesson, members, head in joins.judged) for head, members in groups.items()
     ]
     return sorted(result, key=lambda event: event.notes)
+
+
+class _Joins:
+    """Episodes joined into events, each event marked when any join in it was a judgement."""
+
+    def __init__(self, size: int) -> None:
+        self.parent = list(range(size))
+        self.judged: set[int] = set()
+
+    def root(self, index: int) -> int:
+        while self.parent[index] != index:
+            self.parent[index] = self.parent[self.parent[index]]
+            index = self.parent[index]
+        return index
+
+    def join(self, a: int, b: int, by_judge: bool) -> None:
+        first, second = self.root(a), self.root(b)
+        if first != second:
+            self.parent[second] = first
+            if by_judge or second in self.judged:
+                self.judged.add(first)
+
+
+def _event_class(lesson: str, members: list[Episode], judged: bool) -> EventClass:
+    """One event from the episodes joined into it; only a judged one carries its reasons."""
+    reasons = {episode.event_reason for episode in members if episode.event_reason}
+    return EventClass(
+        lesson,
+        tuple(sorted({episode.note for episode in members})),
+        tuple(sorted({episode.evidence for episode in members})),
+        tuple(sorted({record for episode in members for record in episode.records})),
+        "judged" if judged else "source",
+        tuple(sorted(reasons)) if judged else (),
+    )
 
 
 def event_count(episodes: list[Episode], lesson: str, kinds: tuple[str, ...]) -> dict[str, int]:

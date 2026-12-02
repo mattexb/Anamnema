@@ -37,6 +37,23 @@ class SubstrateAdapter(ABC):
         except (OSError, UnicodeError) as exc:
             raise SetupError(f"transcript cannot be read ({type(exc).__name__})") from exc
 
+    def _classified(self, raw: bytes, number: int) -> tuple[dict[str, JsonValue], Kind | None]:
+        """The decoded source object of one line and its kind, None when it is bookkeeping."""
+        try:
+            source = JSON_OBJECT.validate_json(raw.decode(self.settings.reader.encoding))
+            canonical(source)
+            return source, self.classify(source)
+        except ValueError as exc:
+            raise SetupError(f"invalid transcript record at physical line {number}") from exc
+
+    def _record(
+        self, source: dict[str, JsonValue], kind: Kind, instance: str, session: str, number: int
+    ) -> Record:
+        timestamp = source.get(self.settings.reader.timestamp)
+        if not isinstance(timestamp, str) or not timestamp:
+            raise SetupError(f"missing source timestamp at physical line {number}")
+        return Record(instance, self.settings.substrate, session, kind, timestamp, number, source)
+
     def _read(self, path: Path, instance: str, session: str, closed: bool) -> Snapshot:
         records: list[Record] = []
         ignored = blanks = total = 0
@@ -54,43 +71,31 @@ class SubstrateAdapter(ABC):
                 if not raw.strip():
                     blanks += 1
                     continue
-                try:
-                    source = JSON_OBJECT.validate_json(raw.decode(self.settings.reader.encoding))
-                    canonical(source)
-                    kind = self.classify(source)
-                except ValueError as exc:
-                    raise SetupError(
-                        f"invalid transcript record at physical line {number}"
-                    ) from exc
+                source, kind = self._classified(raw, number)
                 if kind is None:
                     ignored += 1
                     continue
-                timestamp = source.get(self.settings.reader.timestamp)
-                if not isinstance(timestamp, str) or not timestamp:
-                    raise SetupError(f"missing source timestamp at physical line {number}")
-                records.append(
-                    Record(
-                        instance, self.settings.substrate, session, kind, timestamp, number, source
-                    )
-                )
+                records.append(self._record(source, kind, instance, session, number))
             after = os.fstat(stream.fileno())
             named = path.stat()
         if _stamp(before) != _stamp(after) or _stamp(named) != _stamp(after) or path.is_symlink():
             raise SetupError("transcript changed while being read; retry from a stable snapshot")
         if closed and records and records[-1].kind != "summary":
-            last = records[-1]
-            records.append(
-                Record(
-                    instance,
-                    last.substrate,
-                    session,
-                    "closing",
-                    last.timestamp,
-                    last.source_line,
-                    {"after": last.identity, "at": last.timestamp},
-                )
-            )
+            records.append(_closing(records[-1], instance, session))
         return Snapshot(path, hashed.hexdigest(), tuple(records), ignored, blanks, closed)
+
+
+def _closing(last: Record, instance: str, session: str) -> Record:
+    """The record that closes a session after its last one."""
+    return Record(
+        instance,
+        last.substrate,
+        session,
+        "closing",
+        last.timestamp,
+        last.source_line,
+        {"after": last.identity, "at": last.timestamp},
+    )
 
 
 def _stamp(value: os.stat_result) -> tuple[int, int, int, int]:

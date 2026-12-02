@@ -10,6 +10,47 @@ from pydantic import Field, ValidationError, model_validator
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
 
+WORKER_REQUIRED = {
+    "--permission-mode": "dontAsk",
+    "--tools": "Read",
+    "--output-format": "text",
+}
+WORKER_PAIRED = {*WORKER_REQUIRED, "--settings", "--setting-sources", "--effort"}
+WORKER_SWITCHES = {"--print", "--no-session-persistence", "--no-chrome"}
+
+
+def _check_worker_flags(arguments: tuple[str, ...]) -> None:
+    """Every worker flag is known, appears once, and a paired flag has its value."""
+    remaining = iter(arguments)
+    seen: set[str] = set()
+    for flag in remaining:
+        if flag in seen or flag not in WORKER_PAIRED | WORKER_SWITCHES:
+            raise ValueError("snapshot worker arguments repeat or add an unsafe option")
+        seen.add(flag)
+        if flag in WORKER_PAIRED:
+            value = next(remaining, None)
+            if value is None or value.startswith("--"):
+                raise ValueError("snapshot worker argument value is missing")
+
+
+def _check_worker_isolation(arguments: tuple[str, ...]) -> None:
+    """The worker is read-only, hookless, non-persistent and loads no project settings."""
+    try:
+        if any(
+            arguments.count(flag) != 1 or arguments[arguments.index(flag) + 1] != value
+            for flag, value in WORKER_REQUIRED.items()
+        ):
+            raise ValueError("snapshot worker must be isolated and read-only")
+        settings = json.loads(arguments[arguments.index("--settings") + 1])
+        if settings != {"disableAllHooks": True}:
+            raise ValueError("snapshot worker hooks must be disabled")
+        if not WORKER_SWITCHES.issubset(arguments):
+            raise ValueError("snapshot worker cannot persist or attach to a live session")
+        if arguments[arguments.index("--setting-sources") + 1] not in ("user", ""):
+            raise ValueError("snapshot worker cannot load project settings")
+    except (IndexError, json.JSONDecodeError) as exc:
+        raise ValueError("snapshot worker arguments are incomplete") from exc
+
 
 class SnapshotProducerPolicy(StrictModel):
     """Native keys and worker arguments are owned by this producer, not global hooks."""
@@ -39,39 +80,8 @@ class SnapshotProducerPolicy(StrictModel):
     @model_validator(mode="after")
     def isolated(self) -> Self:
         """Keep the fixed security floor even with an explicit policy override."""
-        arguments = self.worker_arguments
-        required = {
-            "--permission-mode": "dontAsk",
-            "--tools": "Read",
-            "--output-format": "text",
-        }
-        paired = {*required, "--settings", "--setting-sources", "--effort"}
-        switches = {"--print", "--no-session-persistence", "--no-chrome"}
-        remaining = iter(arguments)
-        seen: set[str] = set()
-        for flag in remaining:
-            if flag in seen or flag not in paired | switches:
-                raise ValueError("snapshot worker arguments repeat or add an unsafe option")
-            seen.add(flag)
-            if flag in paired:
-                value = next(remaining, None)
-                if value is None or value.startswith("--"):
-                    raise ValueError("snapshot worker argument value is missing")
-        try:
-            if any(
-                arguments.count(flag) != 1 or arguments[arguments.index(flag) + 1] != value
-                for flag, value in required.items()
-            ):
-                raise ValueError("snapshot worker must be isolated and read-only")
-            settings = json.loads(arguments[arguments.index("--settings") + 1])
-            if settings != {"disableAllHooks": True}:
-                raise ValueError("snapshot worker hooks must be disabled")
-            if not {"--print", "--no-session-persistence", "--no-chrome"}.issubset(arguments):
-                raise ValueError("snapshot worker cannot persist or attach to a live session")
-            if arguments[arguments.index("--setting-sources") + 1] not in ("user", ""):
-                raise ValueError("snapshot worker cannot load project settings")
-        except (IndexError, json.JSONDecodeError) as exc:
-            raise ValueError("snapshot worker arguments are incomplete") from exc
+        _check_worker_flags(self.worker_arguments)
+        _check_worker_isolation(self.worker_arguments)
         if (
             not self.required_headings
             or not self.allowed_triggers

@@ -75,6 +75,36 @@ def selected_builder(
     return CardBuilder(CardGraph(store, policy), CardWriter(provider, policy))
 
 
+def _run_entities(args: argparse.Namespace, store: GraphStore, graph: CardGraph) -> dict[str, Any]:
+    """The entities command: its questions, or one validated entity operation."""
+    if args.questions:
+        return EntityQuestions(store).questions(args.instance, args.limit)
+    operation, name = _entity_choice(args)
+    if operation != "status" and not args.reason:
+        raise SetupError("entity mutation requires --reason")
+    if operation == "create" and not args.entity_type:
+        raise SetupError("entity creation requires --type")
+    try:
+        request = EntityRequest(
+            operation=operation,
+            name=name,
+            kind=args.entity_type,
+            reason=args.reason,
+            note=args.link
+            or args.pin_note
+            or args.unpin_note
+            or args.unlink
+            or (args.settle[0] if args.settle else None),
+            pinned=True if args.pin else None,
+            spoken=args.settle[1] if args.settle else None,
+        )
+    except ValidationError as exc:
+        raise SetupError("entity operation has incompatible fields; see entities --help") from exc
+    if request.operation != "status":
+        store.ensure_schema()
+    return entity_operation(graph, args.instance, request)
+
+
 def run_cards(
     args: argparse.Namespace, setup: SetupConfig, archive: ArchiveSettings, store: GraphStore
 ) -> dict[str, Any]:
@@ -82,43 +112,11 @@ def run_cards(
     policy = card_policy(args.cards_config)
     graph = CardGraph(store, policy)
     if args.command == "entities":
-        if args.questions:
-            return EntityQuestions(store).questions(args.instance, args.limit)
-        operation, name = _entity_choice(args)
-        if operation != "status" and not args.reason:
-            raise SetupError("entity mutation requires --reason")
-        if operation == "create" and not args.entity_type:
-            raise SetupError("entity creation requires --type")
-        try:
-            request = EntityRequest(
-                operation=operation,
-                name=name,
-                kind=args.entity_type,
-                reason=args.reason,
-                note=args.link
-                or args.pin_note
-                or args.unpin_note
-                or args.unlink
-                or (args.settle[0] if args.settle else None),
-                pinned=True if args.pin else None,
-                spoken=args.settle[1] if args.settle else None,
-            )
-        except ValidationError as exc:
-            raise SetupError(
-                "entity operation has incompatible fields; see entities --help"
-            ) from exc
-        if request.operation != "status":
-            store.ensure_schema()
-        return entity_operation(graph, args.instance, request)
+        return _run_entities(args, store, graph)
     builder = selected_builder(args, setup, archive, store, policy)
     if args.page < 1:
         raise SetupError("card page must be positive")
-    operation = "read"
-    statement = None
-    for action, flag in (("promote", "promote"), ("demote", "demote"), ("forget", "forget_move")):
-        if getattr(args, flag, None) is not None:
-            operation = action
-            statement = getattr(args, flag)
+    operation, statement = _card_move(args)
     try:
         request = CardRequest.model_validate(
             {
@@ -133,6 +131,17 @@ def run_cards(
     except ValidationError as exc:
         raise SetupError("card move needs a reason and cannot use pagination/rebuild") from exc
     return card_operation(graph, builder, args.instance, request)
+
+
+def _card_move(args: argparse.Namespace) -> tuple[str, Any]:
+    """The card operation the flags ask for (the last one given wins) and its statement."""
+    operation = "read"
+    statement = None
+    for action, flag in (("promote", "promote"), ("demote", "demote"), ("forget", "forget_move")):
+        if getattr(args, flag, None) is not None:
+            operation = action
+            statement = getattr(args, flag)
+    return operation, statement
 
 
 def _entity_choice(args: argparse.Namespace) -> tuple[Any, str]:

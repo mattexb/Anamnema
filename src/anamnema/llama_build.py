@@ -50,6 +50,22 @@ class BuildReceipt(StrictModel):
     artifacts: dict[str, str]
 
 
+def _hash_artifact(path: Path, root: Path, config: LlamaBuild, size: int) -> tuple[str, int]:
+    """The SHA-256 of one artifact inside the output directory, and the running total of bytes
+    hashed so far, which may not pass the configured bound."""
+    target = path.resolve(strict=True)
+    if not target.is_relative_to(root) or not target.is_file():
+        raise SetupError("CPU build artifact leaves its owned output directory")
+    hashed = hashlib.sha256()
+    with target.open("rb") as stream:
+        while block := stream.read(config.hash_block_bytes):
+            size += len(block)
+            if size > config.max_artifact_bytes:
+                raise SetupError("CPU build artifacts exceed configured byte bound")
+            hashed.update(block)
+    return hashed.hexdigest(), size
+
+
 def _artifacts(config: LlamaBuild) -> dict[str, str]:
     root = config.binary.parent.resolve(strict=True)
     if not root.is_relative_to(config.root.resolve(strict=True)):
@@ -61,19 +77,8 @@ def _artifacts(config: LlamaBuild) -> dict[str, str]:
     for path in sorted(root.iterdir()):
         if len(result) >= config.max_artifacts:
             raise SetupError("CPU build artifact count exceeds configured bound")
-        target = path.resolve(strict=True)
-        if not target.is_relative_to(root) or not target.is_file():
-            raise SetupError("CPU build artifact leaves its owned output directory")
-        hashed = hashlib.sha256()
-        with target.open("rb") as stream:
-            while block := stream.read(config.hash_block_bytes):
-                size += len(block)
-                if size > config.max_artifact_bytes:
-                    raise SetupError("CPU build artifacts exceed configured byte bound")
-                hashed.update(block)
-        result[path.name] = digest(
-            [hashed.hexdigest(), os.readlink(path) if path.is_symlink() else None]
-        )
+        hexdigest, size = _hash_artifact(path, root, config, size)
+        result[path.name] = digest([hexdigest, os.readlink(path) if path.is_symlink() else None])
     if "llama-server" not in result:
         raise SetupError("CPU build did not produce llama-server")
     return result

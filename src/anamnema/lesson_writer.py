@@ -245,17 +245,10 @@ class LessonWriter:
             raise SetupError("lesson writer returned an invalid structured answer") from exc
         return Judgement(lessons, unresolved, proposals, rejected)
 
-    def _checked(
-        self,
-        instance: str,
-        answer: LessonAnswer,
-        notes: list[dict[str, Any]],
-        existing: list[dict[str, Any]],
-        call: str,
-        concepts: tuple[set[str], set[str], dict[str, str]],
-    ) -> tuple[list[JudgedLesson], list[str]]:
-        note_ids = {f"n{i}": note for i, note in enumerate(notes, 1)}
-        old = {f"E{i}": item for i, item in enumerate(existing, 1)}
+    def _check_labels(
+        self, answer: LessonAnswer, note_ids: dict[str, dict[str, Any]], old: dict[str, Any]
+    ) -> None:
+        """Refuse an answer whose notes, lesson count, labels or novelty claims do not hold."""
         if set(answer.notes) != set(note_ids):
             raise SetupError("lesson answer must address exactly the supplied note labels")
         if len(answer.lessons) > self.policy.max_lessons:
@@ -269,16 +262,15 @@ class LessonWriter:
             raise SetupError(
                 "a new lesson does not say how it differs from the nearest existing one"
             )
-        keys = {
-            label: str(old[label]["lesson_id"])
-            if label in old
-            else digest([instance, self.identity, call, label])
-            for label in answer.lessons
-        }
-        ids = {
-            **{label: str(note["note"]) for label, note in note_ids.items()},
-            **{label: str(item["lesson_id"]) for label, item in old.items()},
-        }
+
+    def _episodes(
+        self,
+        answer: LessonAnswer,
+        note_ids: dict[str, dict[str, Any]],
+        ids: dict[str, str],
+        call: str,
+    ) -> dict[str, list[LessonEpisode]]:
+        """The episodes each lesson label receives from the answer's placements."""
         episodes: dict[str, list[LessonEpisode]] = {label: [] for label in answer.lessons}
         for label, placements in answer.notes.items():
             if len({place.lesson for place in placements}) != len(placements):
@@ -297,6 +289,31 @@ class LessonWriter:
                         records=tuple(note_ids[label]["source_ids"]),
                     )
                 )
+        return episodes
+
+    def _checked(
+        self,
+        instance: str,
+        answer: LessonAnswer,
+        notes: list[dict[str, Any]],
+        existing: list[dict[str, Any]],
+        call: str,
+        concepts: tuple[set[str], set[str], dict[str, str]],
+    ) -> tuple[list[JudgedLesson], list[str]]:
+        note_ids = {f"n{i}": note for i, note in enumerate(notes, 1)}
+        old = {f"E{i}": item for i, item in enumerate(existing, 1)}
+        self._check_labels(answer, note_ids, old)
+        keys = {
+            label: str(old[label]["lesson_id"])
+            if label in old
+            else digest([instance, self.identity, call, label])
+            for label in answer.lessons
+        }
+        ids = {
+            **{label: str(note["note"]) for label, note in note_ids.items()},
+            **{label: str(item["lesson_id"]) for label, item in old.items()},
+        }
+        episodes = self._episodes(answer, note_ids, ids, call)
         allowed, refused, renamed = concepts
         result = [
             self._lesson(

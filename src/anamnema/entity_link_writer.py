@@ -73,24 +73,9 @@ class EntityLinkWriter:
         )
 
     def judge(self, notes: list[dict[str, Any]], roster: tuple[RosterEntity, ...]) -> EntityLinking:
-        if len(notes) > self.policy.batch or len({str(note["id"]) for note in notes}) != len(notes):
-            raise SetupError("entity-link batch exceeds bounds or repeats a note")
-        if len(roster) > self.policy.max_roster_entities or len(
-            {item.name for item in roster}
-        ) != len(roster):
-            raise SetupError("entity roster exceeds bounds or repeats a canonical name")
-        skipped: list[EntityLink] = []
-        eligible: list[dict[str, Any]] = []
-        problems: list[str] = []
-        for note in notes:
-            text = str(note["text"])
-            secret = bool(scrub(text, self.speech)[1]) or self.speech.secret_mask in text
-            if note.get("kind") in self.policy.unlinked_kinds or secret:
-                skipped.append(EntityLink(str(note["id"]), text, (), (), ()))
-                if secret:
-                    problems.append(str(note["id"]) + ": secret-shaped note excluded from linking")
-            else:
-                eligible.append(note)
+        self._require_bounded_notes(notes)
+        self._require_bounded_roster(roster)
+        skipped, eligible, problems = self._split_eligible(notes)
         if not eligible:
             return EntityLinking(tuple(skipped), (), tuple(problems), self.identity)
         selected = {
@@ -148,6 +133,83 @@ class EntityLinkWriter:
             raise SetupError("entity linker returned an invalid structured answer") from exc
         return self._checked(eligible, known, answer, tuple(skipped), problems)
 
+    def _require_bounded_notes(self, notes: list[dict[str, Any]]) -> None:
+        if len(notes) > self.policy.batch or len({str(note["id"]) for note in notes}) != len(notes):
+            raise SetupError("entity-link batch exceeds bounds or repeats a note")
+
+    def _require_bounded_roster(self, roster: tuple[RosterEntity, ...]) -> None:
+        if len(roster) > self.policy.max_roster_entities or len(
+            {item.name for item in roster}
+        ) != len(roster):
+            raise SetupError("entity roster exceeds bounds or repeats a canonical name")
+
+    def _split_eligible(
+        self, notes: list[dict[str, Any]]
+    ) -> tuple[list[EntityLink], list[dict[str, Any]], list[str]]:
+        skipped: list[EntityLink] = []
+        eligible: list[dict[str, Any]] = []
+        problems: list[str] = []
+        for note in notes:
+            text = str(note["text"])
+            secret = bool(scrub(text, self.speech)[1]) or self.speech.secret_mask in text
+            if note.get("kind") in self.policy.unlinked_kinds or secret:
+                skipped.append(EntityLink(str(note["id"]), text, (), (), ()))
+                if secret:
+                    problems.append(str(note["id"]) + ": secret-shaped note excluded from linking")
+            else:
+                eligible.append(note)
+        return skipped, eligible, problems
+
+    def _checked_ambiguities(
+        self, identity: str, item: NoteEntities, known: dict[str, str], problems: list[str]
+    ) -> list[EntityAmbiguity]:
+        ambiguous: list[EntityAmbiguity] = []
+        for case in item.ambiguous:
+            candidates = tuple(sorted({known[key] for key in case.candidates if key in known}))
+            name = " ".join(scrub(case.name, self.speech)[0].split())
+            if (
+                len(candidates) > 1
+                and name == case.name
+                and self.speech.secret_mask not in name
+                and len(name) <= self.policy.max_name_characters
+            ):
+                ambiguous.append(EntityAmbiguity(name=name, candidates=candidates))
+            else:
+                problems.append(identity + ": invalid ambiguity dropped")
+        return ambiguous
+
+    def _is_safe_proposal(self, name: str, proposal: EntityProposal) -> bool:
+        return bool(
+            name
+            and name == proposal.name
+            and self.speech.secret_mask not in name
+            and len(name) <= self.policy.max_name_characters
+            and proposal.type in self.policy.proposal_types
+        )
+
+    def _checked_proposals(
+        self,
+        identity: str,
+        item: NoteEntities,
+        known: dict[str, str],
+        entities: list[str],
+        proposals: dict[str, EntityProposal],
+        problems: list[str],
+    ) -> list[str]:
+        proposed: list[str] = []
+        for proposal in item.new:
+            name = " ".join(scrub(proposal.name, self.speech)[0].split())
+            if name in known.values():
+                entities.append(name)
+            elif self._is_safe_proposal(name, proposal):
+                if name in proposals and proposals[name].type != proposal.type:
+                    raise SetupError("entity proposals disagree on a canonical name's type")
+                proposals[name] = proposal
+                proposed.append(name)
+            else:
+                problems.append(identity + ": unsafe or unsupported entity proposal dropped")
+        return proposed
+
     def _checked(
         self,
         notes: list[dict[str, Any]],
@@ -170,37 +232,8 @@ class EntityLinkWriter:
             entities = [known[key] for key in item.entities if key in known]
             if any(key not in known for key in item.entities):
                 problems.append(identity + ": unknown roster label dropped")
-            ambiguous: list[EntityAmbiguity] = []
-            for case in item.ambiguous:
-                candidates = tuple(sorted({known[key] for key in case.candidates if key in known}))
-                name = " ".join(scrub(case.name, self.speech)[0].split())
-                if (
-                    len(candidates) > 1
-                    and name == case.name
-                    and self.speech.secret_mask not in name
-                    and len(name) <= self.policy.max_name_characters
-                ):
-                    ambiguous.append(EntityAmbiguity(name=name, candidates=candidates))
-                else:
-                    problems.append(identity + ": invalid ambiguity dropped")
-            proposed: list[str] = []
-            for proposal in item.new:
-                name = " ".join(scrub(proposal.name, self.speech)[0].split())
-                if name in known.values():
-                    entities.append(name)
-                elif (
-                    name
-                    and name == proposal.name
-                    and self.speech.secret_mask not in name
-                    and len(name) <= self.policy.max_name_characters
-                    and proposal.type in self.policy.proposal_types
-                ):
-                    if name in proposals and proposals[name].type != proposal.type:
-                        raise SetupError("entity proposals disagree on a canonical name's type")
-                    proposals[name] = proposal
-                    proposed.append(name)
-                else:
-                    problems.append(identity + ": unsafe or unsupported entity proposal dropped")
+            ambiguous = self._checked_ambiguities(identity, item, known, problems)
+            proposed = self._checked_proposals(identity, item, known, entities, proposals, problems)
             links.append(
                 EntityLink(
                     identity,

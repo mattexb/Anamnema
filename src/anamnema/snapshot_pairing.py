@@ -59,35 +59,39 @@ class SnapshotPairing:
             size += encoded
             if size > byte_limit:
                 raise SetupError("summary pairing bytes exceed configured bound; pairs unchanged")
-            settings = archive.settings.model_copy(update={"max_file_bytes": remaining})
-            try:
-                source = JSON_OBJECT.validate_python(decode_source(document, settings), strict=True)
-                line = document.get("source_line")
-                if type(line) is not int or line < 1:
-                    raise SetupError("summary archive source line is invalid")
-                row = Record(
-                    self.config.instance,
-                    archive.settings.substrate,
-                    session,
-                    "summary",
-                    document["timestamp"],
-                    line,
-                    source,
-                )
-                if canonical(row.core()) != canonical({k: document.get(k) for k in row.core()}):
-                    raise SetupError("summary archive identity or source differs; pairs unchanged")
-            except SetupError:
-                raise
-            except (KeyError, TypeError, ValidationError, ValueError) as exc:
-                raise SetupError(
-                    "summary archive source cannot be verified; pairs unchanged"
-                ) from exc
+            row = self._verified_summary(document, session, remaining)
             at = when(document.get("timestamp"))
             if at is None:
                 invalid.append({"summary_id": row.identity, "reason": "invalid_or_naive_timestamp"})
             else:
                 found.append({"id": row.identity, "at": at})
         return found, invalid
+
+    def _verified_summary(self, document: dict[str, Any], session: str, remaining: int) -> Record:
+        """The summary record its archived document says it is, or a refusal to pair."""
+        archive = self.archive.archive
+        settings = archive.settings.model_copy(update={"max_file_bytes": remaining})
+        try:
+            source = JSON_OBJECT.validate_python(decode_source(document, settings), strict=True)
+            line = document.get("source_line")
+            if type(line) is not int or line < 1:
+                raise SetupError("summary archive source line is invalid")
+            row = Record(
+                self.config.instance,
+                archive.settings.substrate,
+                session,
+                "summary",
+                document["timestamp"],
+                line,
+                source,
+            )
+            if canonical(row.core()) != canonical({k: document.get(k) for k in row.core()}):
+                raise SetupError("summary archive identity or source differs; pairs unchanged")
+        except SetupError:
+            raise
+        except (KeyError, TypeError, ValidationError, ValueError) as exc:
+            raise SetupError("summary archive source cannot be verified; pairs unchanged") from exc
+        return row
 
     def _pending(self, session: str) -> tuple[list[dict[str, Any]], bool, int]:
         collection = self.archive.archive.database[self.archive.policy.collection]

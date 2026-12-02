@@ -13,12 +13,12 @@ from anamnema.capture_queue import CaptureJob, new_capture_job
 from anamnema.capture_queue_config import CaptureDeployment, CaptureQueuePolicy
 from anamnema.capture_selection import pin_capture
 from anamnema.ingest_config import archive_settings
-from anamnema.marked_capture import capture_policy
+from anamnema.marked_capture import CapturePolicy, capture_policy
 from anamnema.memory_config import load_memory
 from anamnema.search_services import load_search_services
 from anamnema.setup_config import SetupError, load_config
 from anamnema.speech import marked_matches, scrub
-from anamnema.speech_policy import speech_policy
+from anamnema.speech_policy import SpeechPolicy, speech_policy
 from anamnema.substrates.claude import ClaudeAdapter
 
 NATIVE_OBJECT = TypeAdapter(dict[str, JsonValue])
@@ -51,6 +51,25 @@ def marker_hash(marker: str, text: str, entity: str) -> str:
     return digest([marker, text, entity])
 
 
+def _stop_expectations(
+    message: object, policy: CaptureQueuePolicy, capture: CapturePolicy, speech: SpeechPolicy
+) -> list[str]:
+    """The expectation hashes of every marked line in the final assistant message."""
+    if not isinstance(message, str) or len(message) > policy.max_message_characters:
+        raise SetupError("capture Stop requires bounded assistant message text")
+    expected: list[str] = []
+    for _, match in marked_matches(message, speech):
+        text = scrub(match["text"], speech)[0].strip()
+        if not text or len(text) > capture.max_text_characters:
+            raise SetupError("capture expectation text exceeds configured bound")
+        expected.append(
+            marker_hash(match["marker"], text, " ".join((match["entity"] or "").split()))
+        )
+        if len(expected) > capture.max_marks:
+            raise SetupError("capture expectation count exceeds configured bound")
+    return expected
+
+
 def request_from_event(
     payload: object,
     event: Literal["stop", "precompact", "end"],
@@ -79,18 +98,7 @@ def request_from_event(
     )
     capture.check(speech)
     if event == "stop":
-        message = data.get(fields["message"])
-        if not isinstance(message, str) or len(message) > policy.max_message_characters:
-            raise SetupError("capture Stop requires bounded assistant message text")
-        for _, match in marked_matches(message, speech):
-            text = scrub(match["text"], speech)[0].strip()
-            if not text or len(text) > capture.max_text_characters:
-                raise SetupError("capture expectation text exceeds configured bound")
-            expected.append(
-                marker_hash(match["marker"], text, " ".join((match["entity"] or "").split()))
-            )
-            if len(expected) > capture.max_marks:
-                raise SetupError("capture expectation count exceeds configured bound")
+        expected = _stop_expectations(data.get(fields["message"]), policy, capture, speech)
         if not expected:
             return None
     snapshot = ClaudeAdapter(archive_settings(deployment.archive_config)).read(

@@ -28,6 +28,19 @@ class BriefInputs:
     broad: bool
 
 
+def _add_block(
+    batches: list[BriefBatch], label: str, identity: str, block: str, policy: BriefingPolicy
+) -> None:
+    """The block joins the last batch if the batch byte limit allows, else opens a batch."""
+    if batches and len((batches[-1].text + "\n\n" + block).encode("utf-8")) <= policy.batch_bytes:
+        previous = batches.pop()
+        batches.append(
+            BriefBatch({**previous.labels, label: identity}, previous.text + "\n\n" + block)
+        )
+    else:
+        batches.append(BriefBatch({label: identity}, block))
+
+
 def prepare_briefing(
     notes: list[dict[str, Any]],
     sources: dict[str, list[str]],
@@ -58,16 +71,7 @@ def prepare_briefing(
             exhausted = True
             continue
         size += separator + weight
-        if (
-            batches
-            and len((batches[-1].text + "\n\n" + block).encode("utf-8")) <= policy.batch_bytes
-        ):
-            previous = batches.pop()
-            batches.append(
-                BriefBatch({**previous.labels, label: identity}, previous.text + "\n\n" + block)
-            )
-        else:
-            batches.append(BriefBatch({label: identity}, block))
+        _add_block(batches, label, identity, block, policy)
     return BriefInputs(
         tuple(batches),
         tuple(unread),

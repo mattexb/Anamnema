@@ -54,6 +54,22 @@ def record_delivery(
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def _prompt_row(line: str, message: int, window: int) -> dict[str, Any] | None:
+    """The log row of this prompt message and window, None for any other or unreadable line."""
+    try:
+        found = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(found, dict):
+        return None
+    row = cast(dict[str, Any], found)
+    if row.get("channel") != PROMPT_CHANNEL or row.get("message") != message:
+        return None
+    if row.get("window") != window:
+        return None
+    return row
+
+
 def turn_notes(state_path: Path, message: int, window: int) -> list[str]:
     """The notes the prompt delivered with this message of this window."""
     path = delivery_path(state_path)
@@ -63,18 +79,8 @@ def turn_notes(state_path: Path, message: int, window: int) -> list[str]:
         return []
     notes: list[str] = []
     for line in lines:
-        try:
-            found = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(found, dict):
-            continue
-        row = cast(dict[str, Any], found)
-        if row.get("channel") != PROMPT_CHANNEL or row.get("message") != message:
-            continue
-        if row.get("window") != window:
-            continue
-        for note in cast(list[object], row.get("notes") or []):
+        row = _prompt_row(line, message, window)
+        for note in cast(list[object], row.get("notes") or []) if row else []:
             if str(note) not in notes:
                 notes.append(str(note))
     return notes

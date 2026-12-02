@@ -78,6 +78,40 @@ def _feed(
     return offset
 
 
+def _open_input(
+    process: subprocess.Popen[bytes], selector: selectors.BaseSelector, input_data: bytes | None
+) -> IO[bytes] | None:
+    """Watch the worker's stdin for writing when there is input for it; close it when not."""
+    incoming = process.stdin
+    if incoming is not None:
+        if input_data:
+            os.set_blocking(incoming.fileno(), False)
+            selector.register(incoming, selectors.EVENT_WRITE, "input")
+        else:
+            incoming.close()
+    return incoming
+
+
+def _read_chunk(
+    key: selectors.SelectorKey,
+    selector: selectors.BaseSelector,
+    policy: WorkerBounds,
+    sink: bytearray,
+    total: int,
+    context: str,
+) -> int:
+    """Read one chunk of an output pipe into its sink; the new combined byte total."""
+    chunk = os.read(key.fd, min(policy.read_chunk_bytes, policy.max_output_bytes + 1))
+    total += len(chunk)
+    if total > policy.max_output_bytes:
+        raise SetupError(f"{context} output exceeds configured bound")
+    if chunk:
+        sink.extend(chunk)
+    else:
+        selector.unregister(key.fileobj)
+    return total
+
+
 def _collect(
     process: subprocess.Popen[bytes],
     policy: WorkerBounds,
@@ -97,13 +131,7 @@ def _collect(
     with selectors.DefaultSelector() as selector:
         for stream in (process.stdout, process.stderr):
             selector.register(stream, selectors.EVENT_READ)
-        incoming = process.stdin
-        if incoming is not None:
-            if input_data:
-                os.set_blocking(incoming.fileno(), False)
-                selector.register(incoming, selectors.EVENT_WRITE, "input")
-            else:
-                incoming.close()
+        incoming = _open_input(process, selector, input_data)
         while selector.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -113,15 +141,8 @@ def _collect(
                     if incoming is None or input_data is None:
                         raise SetupError(f"{context} input pipe is unavailable")
                     sent = _feed(incoming, selector, input_data, sent, policy.read_chunk_bytes)
-                    continue
-                chunk = os.read(key.fd, min(policy.read_chunk_bytes, policy.max_output_bytes + 1))
-                total += len(chunk)
-                if total > policy.max_output_bytes:
-                    raise SetupError(f"{context} output exceeds configured bound")
-                if chunk:
-                    output[key.fd].extend(chunk)
                 else:
-                    selector.unregister(key.fileobj)
+                    total = _read_chunk(key, selector, policy, output[key.fd], total, context)
         code = process.wait(timeout=max(0, deadline - time.monotonic()))
     return CommandResult(code, bytes(output[stdout]), bytes(output[process.stderr.fileno()]))
 

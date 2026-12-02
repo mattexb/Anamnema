@@ -135,6 +135,54 @@ def _ready(result: dict[str, Any]) -> tuple[str, list[str]] | None:
     return str(summary["briefing"]), [str(n) for n in cast(list[object], cited or [])]
 
 
+def _note_unmoved(group: list[str], changes: dict[str, Change], outcome: dict[str, Any]) -> None:
+    """Record each member of a group that did not move: behind with its reason, or unchanged."""
+    for name in group:
+        if changes[name].reason:
+            outcome["behind"][name] = changes[name].reason
+        else:
+            outcome["unchanged"].append(name)
+
+
+def _merge_group(
+    group: list[str],
+    members: dict[str, Member],
+    plans: dict[str, Plan],
+    build: Builder,
+    policy: RebuildPolicy,
+    outcome: dict[str, Any],
+) -> bool:
+    """Build one briefing for the whole group; True when it is ready and keeps every focus."""
+    origins = [o for name in group for o in members[name].origins]
+    asked = list(dict.fromkeys(str(o["subject"]) for o in origins))
+    focus = "\n".join(f"{i}. {q}" for i, q in enumerate(asked, start=1))
+    keys = list(dict.fromkeys(k for name in group for k in plans[name].keys))
+    result = build(policy.question.format(focus=focus), keys, "", origins)
+    outcome["stages"].append({**result, "stage": "briefing:" + "+".join(group)})
+    ready = _ready(result)
+    if ready and all(keeps_focus(plans[name].close, ready[1]) for name in group):
+        outcome["merged"] |= {name: ready[0] for name in group}
+        return True
+    return False
+
+
+def _rebuild_each(
+    group: list[str],
+    members: dict[str, Member],
+    plans: dict[str, Plan],
+    build: Builder,
+    outcome: dict[str, Any],
+) -> None:
+    """Build every member of the group alone; a ready bundle under another name replaces it."""
+    for name in group:
+        member = members[name]
+        result = build(member.subject, plans[name].keys, member.parent, list(member.origins))
+        outcome["stages"].append({**result, "stage": f"briefing:{name}"})
+        ready = _ready(result)
+        if ready and ready[0] != name:
+            outcome["replaced"][name] = ready[0]
+
+
 def rebuild_groups(
     members: dict[str, Member],
     plans: dict[str, Plan],
@@ -154,28 +202,9 @@ def rebuild_groups(
     for group in groups_of(members):
         outcome["groups"].append(group)
         if not any(changes[name].due(policy) for name in group):
-            for name in group:
-                if changes[name].reason:
-                    outcome["behind"][name] = changes[name].reason
-                else:
-                    outcome["unchanged"].append(name)
+            _note_unmoved(group, changes, outcome)
             continue
-        if len(group) > 1:
-            origins = [o for name in group for o in members[name].origins]
-            asked = list(dict.fromkeys(str(o["subject"]) for o in origins))
-            focus = "\n".join(f"{i}. {q}" for i, q in enumerate(asked, start=1))
-            keys = list(dict.fromkeys(k for name in group for k in plans[name].keys))
-            result = build(policy.question.format(focus=focus), keys, "", origins)
-            outcome["stages"].append({**result, "stage": "briefing:" + "+".join(group)})
-            ready = _ready(result)
-            if ready and all(keeps_focus(plans[name].close, ready[1]) for name in group):
-                outcome["merged"] |= {name: ready[0] for name in group}
-                continue
-        for name in group:
-            member = members[name]
-            result = build(member.subject, plans[name].keys, member.parent, list(member.origins))
-            outcome["stages"].append({**result, "stage": f"briefing:{name}"})
-            ready = _ready(result)
-            if ready and ready[0] != name:
-                outcome["replaced"][name] = ready[0]
+        if len(group) > 1 and _merge_group(group, members, plans, build, policy, outcome):
+            continue
+        _rebuild_each(group, members, plans, build, outcome)
     return outcome

@@ -115,19 +115,24 @@ def rebuild_marks(state_directory: Path | None, instance: str, session: str) -> 
         except OSError, ValueError:
             continue
         record = cast(dict[str, Any], found) if isinstance(found, dict) else {}
-        status = record.get("status")
-        held = len(cast(list[object], record.get("members") or []))
-        if status == "running":
-            mark = f"{_count(held, 'briefing')} rebuilding"
-        elif status == "done":
-            kept = len(cast(list[object], record.get("unchanged") or []))
-            mark = "rebuild done" + (f", {kept} kept as they were" if kept else "")
-        elif status == "failed":
-            mark = f"rebuild failed: {_count(held, 'briefing')} kept as before"
-        else:
-            continue
-        marks[f"rebuild:{record.get('generation')}:{status}"] = mark
+        mark = _rebuild_mark(record)
+        if mark is not None:
+            marks[f"rebuild:{record.get('generation')}:{record.get('status')}"] = mark
     return marks
+
+
+def _rebuild_mark(record: dict[str, Any]) -> str | None:
+    """What one rebuild record tells in its state; None for a state not told."""
+    status = record.get("status")
+    held = len(cast(list[object], record.get("members") or []))
+    if status == "running":
+        return f"{_count(held, 'briefing')} rebuilding"
+    if status == "done":
+        kept = len(cast(list[object], record.get("unchanged") or []))
+        return "rebuild done" + (f", {kept} kept as they were" if kept else "")
+    if status == "failed":
+        return f"rebuild failed: {_count(held, 'briefing')} kept as before"
+    return None
 
 
 def background(state: SessionState, now: dict[str, str]) -> tuple[tuple[str, ...], list[str]]:

@@ -130,6 +130,28 @@ class Retriever:
         similarity: dict[str, float],
         at: datetime | None,
     ) -> tuple[list[list[dict[str, Any]]], int]:
+        ordered = self._ordered_candidates(instance, pool, place, at)
+        types = entity_types(self.store, instance, [str(item[2]["id"]) for item in ordered])
+        pages: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        used = 0
+        budget = self.settings.header_tokens * self.settings.characters_per_token
+        for score, _, note in ordered:
+            header = self._header(note, score, similarity[note["id"]], types)
+            size = len(note["text"]) + self.settings.header_overhead_characters
+            if current and (len(current) == self.settings.page or used + size > budget):
+                pages.append(current)
+                current, used = [], 0
+            current.append(header)
+            used += size
+        if current:
+            pages.append(current)
+        return pages, len(ordered)
+
+    def _ordered_candidates(
+        self, instance: str, pool: list[str], place: dict[str, int], at: datetime | None
+    ) -> list[tuple[float, int, dict[str, Any]]]:
+        """The notes still worth bringing, one per text, by place, then priority."""
         now = datetime.now(UTC)
         kept: dict[str, tuple[float, int, dict[str, Any]]] = {}
         for identity in pool:
@@ -155,38 +177,28 @@ class Retriever:
                     note,
                 ),
             )
-        ordered = sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
-        types = entity_types(self.store, instance, [str(item[2]["id"]) for item in ordered])
-        pages: list[list[dict[str, Any]]] = []
-        current: list[dict[str, Any]] = []
-        used = 0
-        budget = self.settings.header_tokens * self.settings.characters_per_token
-        for score, _, note in ordered:
-            header = {
-                key: note.get(key)
-                for key in (
-                    "id",
-                    "text",
-                    "kind",
-                    "status",
-                    "superseded_by",
-                    "said_at",
-                    "source_ids",
-                )
-            }
-            header.update(web_header(note))
-            header.update(priority=score, similarity=similarity[note["id"]])
-            if faded(note, types.get(str(note["id"]), set()), self.usefulness):
-                header["faded"] = True  # the prompt hook leaves it out; a search still shows it
-            size = len(note["text"]) + self.settings.header_overhead_characters
-            if current and (len(current) == self.settings.page or used + size > budget):
-                pages.append(current)
-                current, used = [], 0
-            current.append(header)
-            used += size
-        if current:
-            pages.append(current)
-        return pages, len(ordered)
+        return sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
+
+    def _header(
+        self, note: dict[str, Any], score: float, similarity: float, types: dict[str, set[str]]
+    ) -> dict[str, Any]:
+        header = {
+            key: note.get(key)
+            for key in (
+                "id",
+                "text",
+                "kind",
+                "status",
+                "superseded_by",
+                "said_at",
+                "source_ids",
+            )
+        }
+        header.update(web_header(note))
+        header.update(priority=score, similarity=similarity)
+        if faded(note, types.get(str(note["id"]), set()), self.usefulness):
+            header["faded"] = True  # the prompt hook leaves it out; a search still shows it
+        return header
 
     def _rerank(
         self, question: str, pages: list[list[dict[str, Any]]], trace: SearchTrace

@@ -214,6 +214,24 @@ def record(graph: LoopGraph, state_dir: Path, span: Span) -> dict[str, Any]:
     return result
 
 
+def _trace_of(found: dict[str, Any], at: datetime, where: dict[str, Any]) -> dict[str, Any] | None:
+    """The trace of an active note made before it was delivered; none for any other note."""
+    checked = when(found.get("checked_at"))
+    if checked is None and found.get("kind") not in LESSON_KINDS:
+        return None
+    times = [t for t in (when(found.get("added_at")), checked) if t is not None]
+    made = max(times) if times else None
+    if made is None or made >= at:
+        return None
+    return {
+        **where,
+        "kind": found.get("kind"),
+        "text": str(found.get("text") or ""),
+        "made_at": made.isoformat(),
+        "judgement": PENDING,
+    }
+
+
 def _came_back(
     graph: LoopGraph, delivered: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -237,21 +255,9 @@ def _came_back(
                 state = {"status": found.get("status"), "wrong_open": bool(found.get("wrong_open"))}
                 misleading.append({**where, **state})
                 continue
-            checked = when(found.get("checked_at"))
-            if checked is None and found.get("kind") not in LESSON_KINDS:
-                continue
-            times = [t for t in (when(found.get("added_at")), checked) if t is not None]
-            made = max(times) if times else None
-            if made is not None and made < at:
-                traces.append(
-                    {
-                        **where,
-                        "kind": found.get("kind"),
-                        "text": str(found.get("text") or ""),
-                        "made_at": made.isoformat(),
-                        "judgement": PENDING,
-                    }
-                )
+            trace = _trace_of(found, at, where)
+            if trace is not None:
+                traces.append(trace)
     return traces, misleading
 
 

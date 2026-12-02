@@ -126,6 +126,14 @@ class NativeInstaller:
         self._inputs = self._fingerprints()
 
     def _validate(self) -> None:
+        self._validate_hooks()
+        if self.refresh.continuity_config != self.profile.continuity_file:
+            raise SetupError("briefing refresh uses a different continuity deployment")
+        self._validate_nightly()
+        self._validate_ports()
+        self._validate_registry()
+
+    def _validate_hooks(self) -> None:
         p, runtime = self.profile, self.profile.runtime.runtime
         if any(
             value != p.instance
@@ -156,8 +164,9 @@ class NativeInstaller:
             self.capture.extraction_config not in (None, p.runtime.extraction_file)
         ):
             raise SetupError("the capture's lesson step must use the installed notes model")
-        if self.refresh.continuity_config != p.continuity_file:
-            raise SetupError("briefing refresh uses a different continuity deployment")
+
+    def _validate_nightly(self) -> None:
+        p, runtime = self.profile, self.profile.runtime.runtime
         if self.nightly.executable != runtime.executable or any(
             path != p.runtime.notes_identity_file
             for path in (
@@ -174,6 +183,8 @@ class NativeInstaller:
             or self.nightly.search_config != runtime.search_file
         ):
             raise SetupError("nightly stages must use the installed execution and search policies")
+
+    def _validate_ports(self) -> None:
         if (
             len(
                 {
@@ -193,7 +204,6 @@ class NativeInstaller:
             != 6
         ):
             raise SetupError("memory service and runtime ports must be distinct")
-        self._validate_registry()
 
     def _validate_registry(self) -> None:
         registries = [self.continuity.registry, self.snapshot_worker.registry]

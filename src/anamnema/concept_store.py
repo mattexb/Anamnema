@@ -37,6 +37,23 @@ FIXABLE = ("definition", "aliases", "write_suffixes", "operators")
 MAX_ACTION_CHARACTERS = 300
 
 
+def _checked_review(
+    name: str, decision: str, changes: dict[str, Any], reason: str, known: set[str]
+) -> tuple[str, dict[str, Any]]:
+    """The merge target and the fixable changes of a review, or why the review is refused."""
+    if decision not in DECISIONS:
+        raise SetupError(f"unknown review decision {decision!r}")
+    if not reason.strip():
+        raise SetupError("a concept review needs a reason")
+    into = str(changes.get("into") or "") if decision == "merge" else ""
+    if decision == "merge" and (not into or into == name or into not in known):
+        raise SetupError("merge needs --into, a different concept that exists")
+    fix = {key: value for key, value in changes.items() if key in FIXABLE}
+    if decision == "fix" and (not fix or set(changes) - set(FIXABLE)):
+        raise SetupError(f"fix changes only {', '.join(FIXABLE)}")
+    return into, fix
+
+
 class ConceptStore:
     """One assistant's proposed concepts in the graph, keyed like the lessons' concept links."""
 
@@ -159,16 +176,7 @@ class ConceptStore:
         definition or recognition corrected, still unconfirmed; merge: its lessons move to
         ``changes["into"]``, which must be a concept in ``known``; drop: its lessons lose it.
         """
-        if decision not in DECISIONS:
-            raise SetupError(f"unknown review decision {decision!r}")
-        if not reason.strip():
-            raise SetupError("a concept review needs a reason")
-        into = str(changes.get("into") or "") if decision == "merge" else ""
-        if decision == "merge" and (not into or into == name or into not in known):
-            raise SetupError("merge needs --into, a different concept that exists")
-        fix = {key: value for key, value in changes.items() if key in FIXABLE}
-        if decision == "fix" and (not fix or set(changes) - set(FIXABLE)):
-            raise SetupError(f"fix changes only {', '.join(FIXABLE)}")
+        into, fix = _checked_review(name, decision, changes, reason, known)
         log = json.dumps(
             {"decision": decision, "reason": reason, "into": into, "changes": fix},
             ensure_ascii=False,
@@ -192,38 +200,51 @@ class ConceptStore:
                     f"{name} never fired on a live action: fix, merge or drop it, "
                     "confirm only after"
                 )
-            if decision == "confirm":
-                query(
-                    tx,
-                    f"MATCH (c:{s.concept_label} {{id:$id}}) SET c.status=$status, "
-                    "c.confirmed_at=datetime(), c.reviews=c.reviews + [$log]",
-                    id=key,
-                    status=CONFIRMED,
-                    log=log,
-                )
-            elif decision == "fix":
-                query(
-                    tx,
-                    f"MATCH (c:{s.concept_label} {{id:$id}}) SET c += $fix, "
-                    "c.reviews=c.reviews + [$log]",
-                    id=key,
-                    fix=fix,
-                    log=log,
-                )
-            else:
-                self._move(tx, instance, name, into)
-                query(
-                    tx,
-                    f"MATCH (c:{s.concept_label} {{id:$id}}) SET c.status=$status, "
-                    "c.merged_into=$into, c.reviews=c.reviews + [$log]",
-                    id=key,
-                    status="merged" if decision == "merge" else "dropped",
-                    into=into or None,
-                    log=log,
-                )
+            self._record_review(tx, (instance, name, key), decision, (into, fix, log))
 
         self.store.write(work)
         return {"concept": name, "decision": decision, **({"into": into} if into else {})}
+
+    def _record_review(
+        self,
+        tx: ManagedTransaction,
+        concept: tuple[str, str, str],
+        decision: str,
+        change: tuple[str, dict[str, Any], str],
+    ) -> None:
+        """Write one review decision on the concept: confirm, fix, or merge or drop it."""
+        instance, name, key = concept
+        into, fix, log = change
+        s = self.store.settings
+        if decision == "confirm":
+            query(
+                tx,
+                f"MATCH (c:{s.concept_label} {{id:$id}}) SET c.status=$status, "
+                "c.confirmed_at=datetime(), c.reviews=c.reviews + [$log]",
+                id=key,
+                status=CONFIRMED,
+                log=log,
+            )
+        elif decision == "fix":
+            query(
+                tx,
+                f"MATCH (c:{s.concept_label} {{id:$id}}) SET c += $fix, "
+                "c.reviews=c.reviews + [$log]",
+                id=key,
+                fix=fix,
+                log=log,
+            )
+        else:
+            self._move(tx, instance, name, into)
+            query(
+                tx,
+                f"MATCH (c:{s.concept_label} {{id:$id}}) SET c.status=$status, "
+                "c.merged_into=$into, c.reviews=c.reviews + [$log]",
+                id=key,
+                status="merged" if decision == "merge" else "dropped",
+                into=into or None,
+                log=log,
+            )
 
     def _move(self, tx: ManagedTransaction, instance: str, name: str, into: str) -> None:
         """Take the concept off its lessons, and put ``into`` on them when it is a merge."""

@@ -338,31 +338,37 @@ class CardGrowth:
         }
         counted: set[str] = set()
         for index, claim in enumerate(claims):
-            verdict = verdicts.get(index)
-            name = claim.entity
-            if verdict is None or not verdict.said:
-                outcomes.append({"note": claim.note, "entity": name, "outcome": NOT_SAID})
-                continue
-            renamed = bool(claim.short) and verdict.kind == SAME_PERSON
-            if renamed and not self._take_surname(claim):
-                outcomes.append({"note": claim.note, "entity": name, "outcome": NO_CARD})
-                continue
-            if not renamed and claim.new and not self._create(claim, verdict.kind):
-                outcomes.append({"note": claim.note, "entity": name, "outcome": NO_CARD})
-                continue
-            lines = claim.lines if renamed or not claim.new else []
-            same = labelled(lines, verdict.same)
-            if same is None:
-                outcomes.append(self._join(claim, turn, labelled(lines, verdict.clashes)))
-                continue
-            target = sound_note(same)
-            if target is not None and target not in counted:
-                counted.add(target)
-                if not self._repeat(claim, target, model):
-                    outcomes.append({"note": claim.note, "entity": name, "outcome": KEPT_PLAIN})
-                    continue
-            outcomes.append({"note": claim.note, "entity": name, "outcome": REPEATED})
+            outcomes.append(self._apply_claim(claim, verdicts.get(index), turn, model, counted))
         return outcomes
+
+    def _apply_claim(
+        self,
+        claim: Claim,
+        verdict: GrowthMark | None,
+        turn: Turn,
+        model: str,
+        counted: set[str],
+    ) -> dict[str, Any]:
+        """What became of one entity line, given the judge's verdict on it (None when it gave
+        none). ``counted`` holds the notes already given a repeat in this turn."""
+        name = claim.entity
+        if verdict is None or not verdict.said:
+            return {"note": claim.note, "entity": name, "outcome": NOT_SAID}
+        renamed = bool(claim.short) and verdict.kind == SAME_PERSON
+        if renamed and not self._take_surname(claim):
+            return {"note": claim.note, "entity": name, "outcome": NO_CARD}
+        if not renamed and claim.new and not self._create(claim, verdict.kind):
+            return {"note": claim.note, "entity": name, "outcome": NO_CARD}
+        lines = claim.lines if renamed or not claim.new else []
+        same = labelled(lines, verdict.same)
+        if same is None:
+            return self._join(claim, turn, labelled(lines, verdict.clashes))
+        target = sound_note(same)
+        if target is not None and target not in counted:
+            counted.add(target)
+            if not self._repeat(claim, target, model):
+                return {"note": claim.note, "entity": name, "outcome": KEPT_PLAIN}
+        return {"note": claim.note, "entity": name, "outcome": REPEATED}
 
 
 def grow(

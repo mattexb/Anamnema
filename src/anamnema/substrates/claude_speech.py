@@ -11,7 +11,19 @@ from anamnema.memhub_parsing import (
     text_content,
 )
 from anamnema.speech import Row
+from anamnema.speech_policy import ClaudeSpeech
 from anamnema.substrates.speech_base import SpeechReader
+
+
+def _owner_refusal(text: str, schema: ClaudeSpeech) -> str | None:
+    """Why a user-typed turn is not the owner's speech, or none when it is."""
+    if text.startswith(schema.injected_prefixes):
+        return "injected"
+    if is_harness_injection(text, schema.harness_scan_characters) or is_host_generated_user_turn(
+        text
+    ):
+        return "harness"
+    return None
 
 
 class ClaudeSpeechReader(SpeechReader):
@@ -38,13 +50,10 @@ class ClaudeSpeechReader(SpeechReader):
         if native_type == schema.assistant_type:
             speaker = "agent"
         elif native_type in schema.user_types:
+            refusal = _owner_refusal(text, schema)
+            if refusal is not None:
+                return refusal
             speaker = "owner"
-            if text.startswith(schema.injected_prefixes):
-                return "injected"
-            if is_harness_injection(
-                text, schema.harness_scan_characters
-            ) or is_host_generated_user_turn(text):
-                return "harness"
         else:
             return "unsupported_native_role"
         stripped = strip_host_wrappers(text)

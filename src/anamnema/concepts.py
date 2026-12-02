@@ -95,6 +95,46 @@ class Vocabulary:
 Reach = Callable[[Vocabulary, dict[str, Any]], set[str]]
 
 
+def _identity_problems(vocabulary: Vocabulary, concept: Concept) -> list[str]:
+    """A proposed concept needs a new slug id, a definition and a way to be recognised."""
+    problems: list[str] = []
+    if not CONCEPT_ID.fullmatch(concept.id):
+        problems.append(f"id {concept.id!r} is not a short lowercase slug")
+    if concept.id in vocabulary.concepts:
+        problems.append(f"id {concept.id!r} already exists")
+    if not concept.definition.strip():
+        problems.append("no definition")
+    if not (concept.aliases or concept.write_suffixes or concept.operators):
+        problems.append("no way to recognise the action")
+    return problems
+
+
+def _alias_problems(
+    vocabulary: Vocabulary, concept: Concept, alias_min_characters: int
+) -> list[str]:
+    """Aliases must be long enough and must not overlap another concept's alias."""
+    problems: list[str] = []
+    taken = {a: c.id for c in vocabulary.concepts.values() for a in c.aliases}
+    for alias in concept.aliases:
+        if len(alias) < alias_min_characters:
+            problems.append(f"alias {alias!r} shorter than {alias_min_characters} characters")
+        for other, owner in taken.items():
+            if whole(other).search(alias) or whole(alias).search(other):
+                problems.append(f"alias {alias!r} overlaps {owner}'s {other!r}")
+    return problems
+
+
+def _vocabulary_problems(concept: Concept) -> list[str]:
+    """Only real shell control operators and file types written as suffixes."""
+    problems: list[str] = []
+    unknown = set(concept.operators) - SHELL_OPERATORS
+    if unknown:
+        problems.append(f"not shell control operators: {sorted(unknown)}")
+    if any(not s.startswith(".") or len(s) < 2 for s in concept.write_suffixes):
+        problems.append("a file type is not a suffix like .py")
+    return problems
+
+
 def guard(
     vocabulary: Vocabulary,
     concept: Concept,
@@ -108,27 +148,11 @@ def guard(
     long enough and not overlapping another concept's; only real shell operators and file types;
     and its own example action must reach it while its counter-example must not.
     """
-    problems: list[str] = []
-    if not CONCEPT_ID.fullmatch(concept.id):
-        problems.append(f"id {concept.id!r} is not a short lowercase slug")
-    if concept.id in vocabulary.concepts:
-        problems.append(f"id {concept.id!r} already exists")
-    if not concept.definition.strip():
-        problems.append("no definition")
-    if not (concept.aliases or concept.write_suffixes or concept.operators):
-        problems.append("no way to recognise the action")
-    taken = {a: c.id for c in vocabulary.concepts.values() for a in c.aliases}
-    for alias in concept.aliases:
-        if len(alias) < alias_min_characters:
-            problems.append(f"alias {alias!r} shorter than {alias_min_characters} characters")
-        for other, owner in taken.items():
-            if whole(other).search(alias) or whole(alias).search(other):
-                problems.append(f"alias {alias!r} overlaps {owner}'s {other!r}")
-    unknown = set(concept.operators) - SHELL_OPERATORS
-    if unknown:
-        problems.append(f"not shell control operators: {sorted(unknown)}")
-    if any(not s.startswith(".") or len(s) < 2 for s in concept.write_suffixes):
-        problems.append("a file type is not a suffix like .py")
+    problems = [
+        *_identity_problems(vocabulary, concept),
+        *_alias_problems(vocabulary, concept, alias_min_characters),
+        *_vocabulary_problems(concept),
+    ]
     if problems:
         return problems
     trial = vocabulary.with_proposed([concept])

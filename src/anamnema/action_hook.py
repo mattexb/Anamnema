@@ -187,6 +187,57 @@ def _rest_file(
     return state_path(deployment.state_dir, data.get(policy.native_fields["session"]))
 
 
+def _tool_input(
+    data: dict[str, Any], policy: ActionHookPolicy
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The tool's input as given, and only the fields the policy lets through."""
+    raw_input = data.get(policy.native_fields["input"])
+    given = cast(dict[str, Any], raw_input) if isinstance(raw_input, dict) else {}
+    return given, {k: given[k] for k in policy.input_fields if k in given}
+
+
+def _advice_body(
+    action: str,
+    deployment: RecallDeployment,
+    call: tuple[str, dict[str, Any], str],
+    session: SessionState,
+    policy: ActionHookPolicy,
+) -> dict[str, Any]:
+    """What the advice service is asked: the action, the call, and what this session spent."""
+    tool, tool_input, key = call
+    return {
+        "action": action,
+        "cwd": str(deployment.cwd),
+        "tool": tool,
+        "tool_input": tool_input,
+        "new_target": key not in session.components,
+        "spent": sorted(c for c, n in session.advised.items() if n >= policy.action_concept_budget),
+    }
+
+
+def _advice_context(
+    ask: Fetch,
+    request: tuple[str, dict[str, Any], str],
+    state: tuple[Path | None, SessionState, str],
+    policy: ActionHookPolicy,
+) -> str:
+    """Ask the service for advice, record what was delivered, and return the context to show."""
+    url, body, bearer = request
+    rest, session, key = state
+    result = ask(url, body, bearer, policy)
+    context, shown = rendered(result, policy)
+    if rest is not None:
+        turn = (session.messages, session.windows)
+        record_delivery(rest, ACTION_CHANNEL, turn, [], lessons=shown)
+        record_action(
+            rest,
+            key if body["new_target"] else None,
+            _names(result.get("advised")),
+            _names(result.get("fired")),
+        )
+    return context
+
+
 def run_action(
     stream: TextIO,
     deployment: RecallDeployment,
@@ -204,9 +255,7 @@ def run_action(
             return {}
         data = cast(dict[str, Any], payload)
         tool = str(data.get(policy.native_fields["tool"]) or "")
-        raw_input = data.get(policy.native_fields["input"])
-        given = cast(dict[str, Any], raw_input) if isinstance(raw_input, dict) else {}
-        tool_input = {k: given[k] for k in policy.input_fields if k in given}
+        given, tool_input = _tool_input(data, policy)
         command = str(tool_input.get("command") or "") or None
         rest = _rest_file(payload, deployment, policy)
         session = load_session(rest) if rest is not None else SessionState()
@@ -230,28 +279,9 @@ def run_action(
             return _context(warning or "", policy)
         key = target_of(tool, tool_input, data.get(policy.native_fields["cwd"])).key()
         url = f"{base}{service.advice_path}"
-        body: dict[str, Any] = {
-            "action": action,
-            "cwd": str(deployment.cwd),
-            "tool": tool,
-            "tool_input": tool_input,
-            "new_target": key not in session.components,
-            "spent": sorted(
-                c for c, n in session.advised.items() if n >= policy.action_concept_budget
-            ),
-        }
+        body = _advice_body(action, deployment, (tool, tool_input, key), session, policy)
         try:
-            result = ask(url, body, bearer, policy)
-            context, shown = rendered(result, policy)
-            if rest is not None:
-                turn = (session.messages, session.windows)
-                record_delivery(rest, ACTION_CHANNEL, turn, [], lessons=shown)
-                record_action(
-                    rest,
-                    key if body["new_target"] else None,
-                    _names(result.get("advised")),
-                    _names(result.get("fired")),
-                )
+            context = _advice_context(ask, (url, body, bearer), (rest, session, key), policy)
             context = "\n\n".join(part for part in (warning, context, cards) if part)
         except SetupError as exc:
             if rest is not None:

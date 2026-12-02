@@ -29,24 +29,30 @@ class LessonRequest(StrictModel):
     @model_validator(mode="after")
     def coherent(self) -> Self:
         """A build takes note ids, a read/rebuild takes one lesson id, never both."""
+        self._require_target()
+        if self.historical and self.operation != "read":
+            raise ValueError("only a read accepts historical access")
+        if self.rejudge and self.operation != "build":
+            raise ValueError("only a build accepts explicit rejudging")
+        self._require_counterexample_fields()
+        if self.cwd is not None and self.operation != "read":
+            raise ValueError("only a read accepts activity scope")
+        return self
+
+    def _require_target(self) -> None:
         if self.operation == "build":
             if self.lesson is not None or not self.notes:
                 raise ValueError("lesson build requires notes and no lesson id")
         elif self.lesson is None or self.notes:
             raise ValueError("lesson read/rebuild requires a lesson id and no notes")
-        if self.historical and self.operation != "read":
-            raise ValueError("only a read accepts historical access")
-        if self.rejudge and self.operation != "build":
-            raise ValueError("only a build accepts explicit rejudging")
+
+    def _require_counterexample_fields(self) -> None:
         counter = (self.note, self.condition, self.reason)
         if self.operation == "against":
             if any(value is None for value in counter):
                 raise ValueError("counterexample needs note, condition and reason")
         elif any(value is not None for value in counter):
             raise ValueError("only a counterexample accepts note, condition and reason")
-        if self.cwd is not None and self.operation != "read":
-            raise ValueError("only a read accepts activity scope")
-        return self
 
 
 def lesson_operation(

@@ -6,7 +6,7 @@ import getpass
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from pydantic import ValidationError
 
@@ -60,6 +60,61 @@ class Questions:
                 return answer
 
 
+def _detected_user(questions: Questions, current_user: Callable[[], str]) -> str:
+    """The signed-in account name, or blank when it cannot be detected."""
+    try:
+        return current_user()
+    except OSError:
+        print("Cannot detect your account; enter its name below.", file=questions.output)
+        return ""
+
+
+def _accounts_for(
+    scope: str, application: str | None, previous: ServiceAccounts, questions: Questions
+) -> dict[str, str | None]:
+    """The service accounts: one for a user arrangement, asked for each service on a system one."""
+    if scope == "user":
+        return {
+            "application": application,
+            "models": previous.models or application,
+            "archive": previous.archive,
+            "graph": previous.graph,
+        }
+    return {
+        "application": application,
+        "models": questions.account(
+            "Account for model services", previous.models or application or ""
+        ),
+        "archive": questions.account(
+            "MongoDB account (blank leaves the native package default)",
+            previous.archive or "",
+            optional=True,
+        ),
+        "graph": questions.account(
+            "Neo4j account (blank leaves the native package default)",
+            previous.graph or "",
+            optional=True,
+        ),
+    }
+
+
+def _ask_folders(paths: dict[str, Any], questions: Questions) -> None:
+    """Ask for each folder until the answer is a valid absolute or home-relative path."""
+    for name, default in paths.items():
+        while True:
+            value = questions.text(f"Folder for {name}", default)
+            try:
+                Paths.model_validate(paths | {name: value})
+            except ValidationError:
+                print(
+                    "Use an absolute path or ~/path without parent traversal.",
+                    file=questions.output,
+                )
+            else:
+                paths[name] = value
+                break
+
+
 def collect(
     config: SetupConfig, questions: Questions, current_user: Callable[[], str] = getpass.getuser
 ) -> SetupConfig:
@@ -85,38 +140,9 @@ def collect(
         ("user", "system"),
         previous.service_scope or ("system" if logged_out else "user"),
     )
-    default_user = previous.accounts.application
-    if not default_user:
-        try:
-            default_user = current_user()
-        except OSError:
-            print("Cannot detect your account; enter its name below.", file=questions.output)
-            default_user = ""
+    default_user = previous.accounts.application or _detected_user(questions, current_user)
     application = questions.account("Account for the memory application", default_user)
-    if scope == "user":
-        accounts = {
-            "application": application,
-            "models": previous.accounts.models or application,
-            "archive": previous.accounts.archive,
-            "graph": previous.accounts.graph,
-        }
-    else:
-        accounts = {
-            "application": application,
-            "models": questions.account(
-                "Account for model services", previous.accounts.models or application or ""
-            ),
-            "archive": questions.account(
-                "MongoDB account (blank leaves the native package default)",
-                previous.accounts.archive or "",
-                optional=True,
-            ),
-            "graph": questions.account(
-                "Neo4j account (blank leaves the native package default)",
-                previous.accounts.graph or "",
-                optional=True,
-            ),
-        }
+    accounts = _accounts_for(scope, application, previous.accounts, questions)
     keyring = questions.choice(
         "Keyring setup: follow the manual guide or request guided configuration?",
         ("manual", "guided"),
@@ -133,19 +159,7 @@ def collect(
     )
     paths = config.paths.model_dump()
     if questions.yes("Change the proposed application folders?", False):
-        for name, default in paths.items():
-            while True:
-                value = questions.text(f"Folder for {name}", default)
-                try:
-                    Paths.model_validate(paths | {name: value})
-                except ValidationError:
-                    print(
-                        "Use an absolute path or ~/path without parent traversal.",
-                        file=questions.output,
-                    )
-                else:
-                    paths[name] = value
-                    break
+        _ask_folders(paths, questions)
     raw = config.model_dump(mode="json")
     raw.update(
         backend=backend,

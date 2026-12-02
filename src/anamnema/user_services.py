@@ -76,23 +76,13 @@ class UserServiceInstaller:
         self._unit_directory()
         with self.files.locked(self.config.state_directory / LOCK_NAME):
             receipt = self._load()
-            if receipt is not None and receipt.phase in {"rolling_back", "removing"}:
-                raise SetupError("finish explicit user service rollback or removal first")
-            if receipt is not None and set(receipt.desired) != set(desired):
-                raise SetupError("changing owned service names requires remove() before apply()")
+            self._refuse_unfinished_or_renamed(receipt, desired)
             self._verify_files(receipt, desired)
             unchanged = receipt is not None and receipt.desired == desired
             if receipt is not None and unchanged and receipt.phase == "active":
                 self._command("is-active", "--quiet", *sorted(desired), inactive=True)
                 return {"active": True, "units": len(desired), "unchanged": True}
-            if not unchanged:
-                if receipt is not None and receipt.phase != "active":
-                    raise SetupError("finish the interrupted service plan or rollback() first")
-                previous = receipt.desired if receipt is not None else {}
-                receipt = self._receipt("prepared", previous, desired)
-                self._save(receipt)
-            if receipt is None:
-                raise SetupError("user service receipt was not prepared")
+            receipt = self._prepared_receipt(receipt, desired, unchanged)
             if receipt.phase == "prepared":
                 for name, body in desired.items():
                     self.files.save(self.config.units_directory / name, body.encode("utf-8"))
@@ -104,6 +94,27 @@ class UserServiceInstaller:
             self._command("is-active", "--quiet", *sorted(desired))
             self._save(self._receipt("active", desired, desired))
             return {"active": True, "units": len(desired), "unchanged": False}
+
+    def _refuse_unfinished_or_renamed(
+        self, receipt: ServiceReceipt | None, desired: dict[str, str]
+    ) -> None:
+        if receipt is not None and receipt.phase in {"rolling_back", "removing"}:
+            raise SetupError("finish explicit user service rollback or removal first")
+        if receipt is not None and set(receipt.desired) != set(desired):
+            raise SetupError("changing owned service names requires remove() before apply()")
+
+    def _prepared_receipt(
+        self, receipt: ServiceReceipt | None, desired: dict[str, str], unchanged: bool
+    ) -> ServiceReceipt:
+        if not unchanged:
+            if receipt is not None and receipt.phase != "active":
+                raise SetupError("finish the interrupted service plan or rollback() first")
+            previous = receipt.desired if receipt is not None else {}
+            receipt = self._receipt("prepared", previous, desired)
+            self._save(receipt)
+        if receipt is None:
+            raise SetupError("user service receipt was not prepared")
+        return receipt
 
     def rollback(self) -> dict[str, bool | int]:
         """Abort a partial install or restore the last active bodies after a failed upgrade."""
@@ -223,6 +234,21 @@ class UserServiceInstaller:
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
             raise SetupError("user service directory must be owned and not publicly writable")
 
+    def _owned_body(self, receipt: ServiceReceipt, name: str) -> str | None:
+        """The text of an owned unit file, None when its absence is expected in this phase."""
+        try:
+            return self.files.read(
+                self.config.units_directory / name, self.config.max_state_bytes
+            ).decode("utf-8")
+        except FileNotFoundError:
+            if receipt.phase == "removing" or (
+                receipt.phase in {"prepared", "rolling_back"} and name not in receipt.previous
+            ):
+                return None
+            raise SetupError("owned user service file is missing") from None
+        except UnicodeError as exc:
+            raise SetupError("owned user service file cannot be decoded") from exc
+
     def _verify_files(self, receipt: ServiceReceipt | None, planned: dict[str, str]) -> None:
         desired = receipt.desired if receipt is not None else {}
         if receipt is None:
@@ -230,18 +256,9 @@ class UserServiceInstaller:
                 raise SetupError("unowned user service already exists; refusing adoption")
             return
         for name, body in desired.items():
-            try:
-                actual = self.files.read(
-                    self.config.units_directory / name, self.config.max_state_bytes
-                ).decode("utf-8")
-            except FileNotFoundError:
-                if receipt.phase == "removing" or (
-                    receipt.phase in {"prepared", "rolling_back"} and name not in receipt.previous
-                ):
-                    continue
-                raise SetupError("owned user service file is missing") from None
-            except UnicodeError as exc:
-                raise SetupError("owned user service file cannot be decoded") from exc
+            actual = self._owned_body(receipt, name)
+            if actual is None:
+                continue
             allowed = {body}
             if receipt.phase in {"prepared", "rolling_back"} and name in receipt.previous:
                 allowed.add(receipt.previous[name])

@@ -107,19 +107,8 @@ class CardWindow:
     room: int | None = None
 
 
-def mention_cards(text: str, roster: Roster, card_of: CardOf, window: CardWindow) -> str | None:
-    """The cards of entities first named in this window, and the shared names to ask about.
-
-    None when there is nothing new, the store cannot answer, or the window's room is spent. A
-    store failure brings no cards and never breaks the hook (the source project).
-    """
-    if not text or text.startswith(COMMAND_PREFIXES):
-        return None
-    try:
-        sure, shared = mentioned(text, roster())
-    except Exception:
-        LOGGER.warning("entity cards skipped: the roster did not come", exc_info=True)
-        return None
+def _bring_cards(sure: list[str], card_of: CardOf, window: CardWindow) -> list[str] | None:
+    """The card lines of the sure names not yet brought, within the room; None if a card fails."""
     lines: list[str] = []
     for name in sure:
         if name in window.brought or (window.room is not None and window.room <= 0):
@@ -135,6 +124,25 @@ def mention_cards(text: str, roster: Roster, card_of: CardOf, window: CardWindow
         if card:
             window.room = None if window.room is None else window.room - 1
             lines.extend(card_lines(name, card))
+    return lines
+
+
+def mention_cards(text: str, roster: Roster, card_of: CardOf, window: CardWindow) -> str | None:
+    """The cards of entities first named in this window, and the shared names to ask about.
+
+    None when there is nothing new, the store cannot answer, or the window's room is spent. A
+    store failure brings no cards and never breaks the hook (the source project).
+    """
+    if not text or text.startswith(COMMAND_PREFIXES):
+        return None
+    try:
+        sure, shared = mentioned(text, roster())
+    except Exception:
+        LOGGER.warning("entity cards skipped: the roster did not come", exc_info=True)
+        return None
+    lines = _bring_cards(sure, card_of, window)
+    if lines is None:
+        return None
     if any(line.endswith(CARD_HEADER_END) for line in lines):
         lines.append(CARD_FOOTER)
     for spoken, names in shared.items():

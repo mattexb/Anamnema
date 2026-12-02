@@ -20,11 +20,55 @@ from anamnema.lesson_models import (
     LessonJudgement,
     LessonWrite,
 )
+from anamnema.memory_config import MemorySettings
 from anamnema.setup_config import SetupError
 
 
 class LessonPending(SetupError):
     """A correction invalidated this lesson; history remains available but is not current."""
+
+
+def _check_against_bounds(s: MemorySettings, nomination: LessonAgainst) -> None:
+    """A counterexample's condition, reason and judge are present and within the note bound."""
+    if any(
+        not text.strip() or len(text) > s.max_note_characters
+        for text in (nomination.condition, nomination.reason, nomination.judged_by)
+    ):
+        raise SetupError("counterexample requires bounded condition, reason and judge")
+
+
+def _check_against_note(note: dict[str, Any], nomination: LessonAgainst, source_token: str) -> None:
+    """The source note is unchanged since judgement, eligible and exactly the cited records."""
+    if digest({field: note[field] for field in NOTE_FIELDS}) != source_token:
+        raise MemoryConflict("counterexample source changed during judgement")
+    if note["wrong_open"] or note["status"] != "active" or not nomination.records:
+        raise MemoryDenied("counterexample needs eligible source-backed evidence")
+    if set(nomination.records) != set(note["source_ids"]):
+        raise MemoryDenied("counterexample records differ from its actual source note")
+
+
+def _check_against_lesson(previous: dict[str, Any], revision: int) -> None:
+    """The target lesson exists and is still at the revision the judgement saw."""
+    if previous["version"] == 0:
+        raise MemoryDenied("counterexample target lesson is absent")
+    if previous["revision"] != revision:
+        raise MemoryConflict("counterexample lesson changed during judgement")
+
+
+def _against_history(
+    s: MemorySettings,
+    previous: dict[str, Any],
+    nomination: LessonAgainst,
+    payload: dict[str, Any],
+) -> dict[str, str]:
+    """The lesson's counterexamples by note with this one added, within the graph bounds."""
+    kept = {json.loads(item)["note"]: item for item in previous.get("against", [])}
+    kept[nomination.note] = canonical(payload).decode("utf-8")
+    if len(kept) > s.max_items:
+        raise SetupError("counterexample history exceeds configured graph bound")
+    if len(canonical(list(kept.values()))) > s.max_source_bytes:
+        raise SetupError("counterexample history exceeds configured byte bound")
+    return kept
 
 
 class LessonGraph:
@@ -375,11 +419,7 @@ class LessonGraph:
         s = self.store.settings
         if not instance or type(revision) is not int or revision < 1:
             raise SetupError("counterexample requires an owned lesson revision")
-        if any(
-            not text.strip() or len(text) > s.max_note_characters
-            for text in (nomination.condition, nomination.reason, nomination.judged_by)
-        ):
-            raise SetupError("counterexample requires bounded condition, reason and judge")
+        _check_against_bounds(s, nomination)
 
         def work(tx: ManagedTransaction) -> None:
             rows = query(
@@ -392,28 +432,15 @@ class LessonGraph:
             if not rows:
                 raise MemoryDenied("counterexample needs an owned source note")
             note = rows[0]["note"]
-            if digest({field: note[field] for field in NOTE_FIELDS}) != source_token:
-                raise MemoryConflict("counterexample source changed during judgement")
-            if note["wrong_open"] or note["status"] != "active" or not nomination.records:
-                raise MemoryDenied("counterexample needs eligible source-backed evidence")
-            if set(nomination.records) != set(note["source_ids"]):
-                raise MemoryDenied("counterexample records differ from its actual source note")
+            _check_against_note(note, nomination, source_token)
             previous = self._locked(tx, instance, identity)
-            if previous["version"] == 0:
-                raise MemoryDenied("counterexample target lesson is absent")
-            if previous["revision"] != revision:
-                raise MemoryConflict("counterexample lesson changed during judgement")
-            kept = {json.loads(item)["note"]: item for item in previous.get("against", [])}
+            _check_against_lesson(previous, revision)
             payload = {
                 **nomination.model_dump(mode="json"),
                 "source_token": source_token,
                 "content_token": digest({field: note[field] for field in NOTE_CONTENT_FIELDS}),
             }
-            kept[nomination.note] = canonical(payload).decode("utf-8")
-            if len(kept) > s.max_items:
-                raise SetupError("counterexample history exceeds configured graph bound")
-            if len(canonical(list(kept.values()))) > s.max_source_bytes:
-                raise SetupError("counterexample history exceeds configured byte bound")
+            kept = _against_history(s, previous, nomination, payload)
             query(
                 tx,
                 f"MATCH (l:{s.lesson_label} {{id:$id}}),"
