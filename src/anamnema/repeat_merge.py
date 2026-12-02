@@ -109,33 +109,44 @@ class RepeatMerger:
         audit: list[dict[str, Any]] = []
         for start in range(0, len(pairs), self.policy.batch_pairs):
             part = pairs[start : start + self.policy.batch_pairs]
-            found: dict[int, tuple[Verdict, str]] = {}
-            failure = "repeat judge gave no valid verdict for this pair"
-            try:
-                found = self.judge.judged(part)
-            except SetupError as exc:
-                LOGGER.warning("repeat judgment deferred: %s", exc)
-                failure = str(exc)
-            for index, pair in enumerate(part):
-                verdict, adds = found.get(index, (None, ""))
-                if verdict is None:
-                    deferred[pair.new.id] = failure
-                else:
-                    done.append((pair, verdict, adds))
-                audit.append(
-                    {
-                        "new": pair.new.id,
-                        "old": pair.old["id"],
-                        "score": pair.score,
-                        "verdict": verdict.value if verdict else "deferred",
-                        "model": self.judge.identity,
-                        **({"adds": adds} if adds else {}),
-                    }
-                )
+            audit.extend(self._judge_part(part, done, deferred))
         self.graph.audit(instance, audit)
         result = self._resolve(remaining, done, deferred)
         result.judged, result.replayed = len(pairs), len(fresh) - len(remaining)
         return result
+
+    def _judge_part(
+        self,
+        part: list[Pair],
+        done: list[tuple[Pair, Verdict, str]],
+        deferred: dict[str, str],
+    ) -> list[dict[str, Any]]:
+        """Judge one batch of pairs; a failed call defers every pair in it."""
+        found: dict[int, tuple[Verdict, str]] = {}
+        failure = "repeat judge gave no valid verdict for this pair"
+        try:
+            found = self.judge.judged(part)
+        except SetupError as exc:
+            LOGGER.warning("repeat judgment deferred: %s", exc)
+            failure = str(exc)
+        audit: list[dict[str, Any]] = []
+        for index, pair in enumerate(part):
+            verdict, adds = found.get(index, (None, ""))
+            if verdict is None:
+                deferred[pair.new.id] = failure
+            else:
+                done.append((pair, verdict, adds))
+            audit.append(
+                {
+                    "new": pair.new.id,
+                    "old": pair.old["id"],
+                    "score": pair.score,
+                    "verdict": verdict.value if verdict else "deferred",
+                    "model": self.judge.identity,
+                    **({"adds": adds} if adds else {}),
+                }
+            )
+        return audit
 
     def _resolve(
         self,

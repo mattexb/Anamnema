@@ -1183,7 +1183,7 @@
       ],
       "difference": "neutralized-topic-placement",
       "public": "src/anamnema/repeat_merge.py",
-      "public_sha256": "9b9436b7ef9d220bb2cbf39ae00c5f79776ec02f8ab915b8554dc4ab0a8e0c6b",
+      "public_sha256": "d5e5cdc794939197d9cdc739f7a0ed51957935f91e3d734ec42f8f5bb69b16c7",
       "reason": "Adapt source four-verdict candidate/chain processing to strict public MemoryNote proposals. Preserve active/wrong target exclusion, deferred judgments, source-key replay and changes links. Durable scoped graph audit replaces the private decisions file. Candidate search uses the reviewed 0.7.15 shared owner-budget helper, not fixed oversampling or test-store cleanup. Alignment feature 11 (KinTools 7b8d1c9, 2026-11-28): upkeep. The cleanup pass over stored notes (note_clean.py, graph_clean.py, note_clean_settings.py, cli/clean.py): plan with its reading shown, --apply judges with the store-time merge judge, a repeat is marked repeat_of and left out of search and the store-time merge (briefings and the turn review already left it out), handwritten notes only listed unless a long word-for-word copy, undo and list. lessons-stopped (cli/lessons.py run_lessons_stopped) over Anamnema's own vote. merge-lessons (merging.py, graph_lessons absorb_lessons and flag_discrepancies, cli/lessons.py run_merge_lessons): groups by the index score, the lesson model judges with notes and source rows, the survivor is rewritten through LessonGraph's own source and revision guards with every joined episode, the absorbed stay marked merged. Differences: verdicts, undos and pass records live in the store (decision_label, the new clean_pass_label), not in two files; a subject is a typed selector until briefings by subject (feature 12) resolve words; a handwritten note is one with a capture origin; the judges run on the local model with a JSON schema instead of claude -p; the lesson merge allows the joined lessons' own concepts besides the packaged list; a route whose notes all fall outside the merge is dropped and reported rather than kept empty.",
       "source": "src/kin_tools/consolidate/note_merge.py",
       "source_revision": "17983623cb164594d8b8fffe21705339225b8c68",
@@ -4925,13 +4925,13 @@
     {
       "difference": "project-owned-quality",
       "public": "tests/test_reword.py",
-      "public_sha256": "790d5c29efb20e509cc78e5c4824ed18ce10e1e9e2213b46bb31fb5c4a916971",
+      "public_sha256": "f0c6da6a7bad9274367d65fc4152ace392ef9149c399ab526d8a5f5a47932020",
       "reason": "Quality pass (Matteo, 2026-12-01, task #164 and the SonarQube review): tests to 100% lines and branches where reachable, no suppression comments (Alexandria DEBT_PASS: the rule is none), two approved exceptions keyed by path (docs/APPROVED_EXCEPTIONS.md: naming_cli S311, process_start S603/S606), SonarQube findings fixed (service URL scheme from config with bracketed IPv6, explicit regex groups, redundant exception classes, comprehensions, ASCII character classes), bugs found by the new tests fixed (unparseable stored archive URI, settings path that is a directory, non-object web.json, swallowed cut-mark messages). Anamnema-only: KinTools has its own lint ratchets and process layout."
     },
     {
       "difference": "project-owned-quality",
       "public": "tests/test_web_review.py",
-      "public_sha256": "53f8a4bc9416fbec0ab74bf76391c30a019a8f2f9d7a49c74cd5aae3c007ee35",
+      "public_sha256": "d304f0a824bfa92ca53b34cb19b745385332490f18102b3dde9f00f0c5a06a28",
       "reason": "Quality pass (Matteo, 2026-12-01, task #164 and the SonarQube review): tests to 100% lines and branches where reachable, no suppression comments (Alexandria DEBT_PASS: the rule is none), two approved exceptions keyed by path (docs/APPROVED_EXCEPTIONS.md: naming_cli S311, process_start S603/S606), SonarQube findings fixed (service URL scheme from config with bracketed IPv6, explicit regex groups, redundant exception classes, comprehensions, ASCII character classes), bugs found by the new tests fixed (unparseable stored archive URI, settings path that is a directory, non-object web.json, swallowed cut-mark messages). Anamnema-only: KinTools has its own lint ratchets and process layout."
     }
   ],
