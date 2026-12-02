@@ -14,6 +14,17 @@ from anamnema.memory_rating import evidence
 from anamnema.setup_config import SetupError
 
 
+def check_fingerprint(check: Correction) -> str:
+    """The check's content hash, which makes a resend with other content a conflict.
+
+    The weighing joins it only when given, so a check written before the
+    weighing existed keeps its fingerprint when it is sent again.
+    """
+    absent = {name for name in ("case_for", "risks") if getattr(check, name) is None}
+    payload: dict[str, JsonValue] = {"check": check.model_dump(mode="json", exclude=absent)}
+    return digest(payload)
+
+
 def correct(
     store: GraphStore, instance: str, check: Correction, rewritten: Rewrite | None = None
 ) -> bool:
@@ -43,8 +54,7 @@ def _apply(
 ) -> bool:
     settings = store.settings
     check_key = digest([instance, check.id])
-    payload: dict[str, JsonValue] = {"check": check.model_dump(mode="json")}
-    fingerprint = digest(payload)
+    fingerprint = check_fingerprint(check)
     existing = query(
         tx,
         f"MATCH (c:{settings.check_label} {{id:$id}}) RETURN c.fingerprint AS hash",

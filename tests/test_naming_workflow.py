@@ -76,6 +76,7 @@ def test_rewrite_during_judgement_skips_stale_result(naming_workflow):
                 id="naming-rewrite",
                 note=identity,
                 outcome=Outcome.PARTLY,
+                risks=("the source says otherwise",),
                 reason="Compared the original",
                 against=(original.identity,),
                 rewrite="Retention is fourteen days.",

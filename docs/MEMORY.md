@@ -208,6 +208,11 @@ otherwise the finishing chain does. A failure or principle joins a lesson at onc
 marked one from a capture is placed by the capture worker right after the capture; without the
 model, or when the step cannot run, it waits for the finishing chain. A text holding a secret is refused, and nothing is written before every name is known.
 
+`anamnema decide --instance ASSISTANT --decision TEXT --for TEXT --risk TEXT [--risk TEXT]...
+--verdict TEXT --holds 0.0-1.0` keeps a challenged decision as one note of kind `decision`: the decision, the strongest case for it, each risk found against it,
+the verdict and how well it holds, written at once and stored through the same path as
+`remember`. A blank part, no risk, or `--holds` outside 0 to 1 is refused.
+
 ### Web searches into memory
 
 Ported from the source project (web memory, 2026-11-29). What the assistant reads on the web becomes
@@ -363,9 +368,15 @@ explicit deletion. A minimal partly-wrong check is:
   "outcome": "partly",
   "reason": "The original conversation says fourteen, not seven.",
   "against": ["SOURCE_ID"],
+  "risks": ["The original conversation says fourteen days."],
   "rewrite": "Retention is fourteen days."
 }
 ```
+
+A check is weighed like a decision: `case_for` names what in the source
+supports the note, with any outcome; `risks` lists what in the source speaks against it, one
+point each, and a `partly` or `wrong` check needs at least one. Both are kept on the check
+only when given, and a check written before they existed keeps its fingerprint when sent again.
 
 Replaying an identical check does not vote twice or re-embed a completed rewrite.
 Reusing its id for different content is a conflict. Explicit deletion keeps the

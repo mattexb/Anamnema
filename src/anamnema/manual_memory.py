@@ -41,6 +41,8 @@ from anamnema.speech_policy import SpeechPolicy
 MANUAL_KINDS = ("fact", "failure", "principle")
 # The hand-written kinds a lesson is made of, placed at once when a lesson model is given.
 ADVICE_KINDS = ("failure", "principle")
+# What ``remember`` stores: the hand-written kinds, and the decision ``decide`` writes.
+ENTRY_KINDS = (*MANUAL_KINDS, "decision")
 MANUAL_SUBSTRATE = "manual"
 MANUAL_RUN = "manual"
 MANUAL_MARKER = "remember"
@@ -126,8 +128,8 @@ def remember(
     """Archive the entry, store it as a note, place it, and add it to the named cards."""
     store, archive, sources, encoder = services
     text = entry.text.strip()
-    if entry.kind not in MANUAL_KINDS:
-        raise SetupError(f"a manual entry is one of {', '.join(MANUAL_KINDS)}")
+    if entry.kind not in ENTRY_KINDS:
+        raise SetupError(f"a manual entry is one of {', '.join(ENTRY_KINDS)}")
     if not text or len(text) > store.settings.max_note_characters:
         raise SetupError("a manual entry needs its text, within the note bound")
     if scrub(text, speech)[1]:

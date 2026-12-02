@@ -149,6 +149,7 @@ def test_loader_interruption_corrected_pending_note_and_model_free_replay(
         id="pending-rewrite",
         note=corrected,
         outcome=Outcome.PARTLY,
+        risks=("the source says otherwise",),
         rewrite="Retention is fourteen days.",
         reason="Compared original.",
         against=(original.identity,),
@@ -251,6 +252,7 @@ def test_store_find_source_correct_and_replay(memory_workflow):
                 "outcome": "partly",
                 "reason": "Original says fourteen.",
                 "against": [original.identity],
+                "risks": ["The original says fourteen days, not seven."],
                 "rewrite": "Retention is fourteen days.",
             }
         )
@@ -308,6 +310,7 @@ def test_http_ownership_flags_and_source(memory_workflow):
         "outcome": "wrong",
         "reason": "synthetic",
         "against": [original.identity],
+        "risks": ["synthetic"],
     }
     for flag in ("delete", "useful"):
         for value in ("false", "true", "", 0, 1, [], {}):
