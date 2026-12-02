@@ -2,11 +2,12 @@
 
 import json
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from anamnema.native_judge import Judgement
-from anamnema.setup_config import SetupError
+from anamnema.setup_config import SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
 from anamnema.web_capture import WebCall, WebCapture, web_capture_policy
 from anamnema.web_extract import WebExtractor, WebFact, WebFacts, WebFolders, web_extract_policy
@@ -19,6 +20,7 @@ RESULT = "A patch lets the importer read CSV files that have a header row {x}."
 GENERAL = {"text": "The importer reads CSV files.", "source": "a patch", "basis": "search answer"}
 EMPTY = {**GENERAL, "text": "A blog has an example of the importer."}
 KEPT = {**GENERAL, "text": "The importer issue is open."}
+type Verdict = Literal["keep", "condition", "drop"]
 SCOPED = "A patch lets the importer read CSV files that have a header row."
 
 
@@ -29,14 +31,13 @@ class ScriptedJudge:
         self.facts, self.checks = facts, checks
         self.prompts: list[str] = []
 
-    def judge(self, prompt, schema):
+    def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
         self.prompts.append(prompt)
-        if schema is WebFacts:
-            return Judgement(WebFacts(facts=self.facts), ("model",), "id")
-        return Judgement(WebChecks(checks=self.checks), ("model",), "id")
+        answer = WebFacts(facts=self.facts) if schema is WebFacts else WebChecks(checks=self.checks)
+        return Judgement(schema.model_validate(answer.model_dump()), ("model",), "id")
 
 
-def check(fact: str, verdict: str, text: str = "") -> WebCheck:
+def check(fact: str, verdict: Verdict, text: str = "") -> WebCheck:
     return WebCheck(fact=fact, verdict=verdict, text=text)
 
 
@@ -91,8 +92,9 @@ def test_no_facts_ask_the_judge_nothing() -> None:
 def test_a_review_that_does_not_judge_every_fact_once_is_refused(
     checks: tuple[WebCheck, ...], reason: str
 ) -> None:
+    judge = ScriptedJudge((), checks)
     with pytest.raises(SetupError, match=reason):
-        reviewed([GENERAL, KEPT], "{facts}", ScriptedJudge((), checks), SPEECH)
+        reviewed([GENERAL, KEPT], "{facts}", judge, SPEECH)
 
 
 def test_the_extractor_reviews_the_split_facts_with_the_whole_answer(tmp_path: Path) -> None:
