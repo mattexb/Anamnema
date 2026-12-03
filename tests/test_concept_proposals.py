@@ -336,6 +336,13 @@ def test_the_page_step_empties_fired_even_with_no_page(tmp_path: Path, bearer: N
     path = state_path(tmp_path / "s", "s1")
     assert path is not None
     save_session(path, SessionState(fired=(NAME,)))
-    policy = turn_review.turn_review_policy().model_copy(update={"review_every_turns": 1})
+    policy = turn_review.turn_review_policy().model_copy(
+        update={"review_every_turns": 1, "oddity_report": False}
+    )
     assert turn_review.run_review(_event(tmp_path), _deployment(tmp_path), None, policy, ask) == {}
     assert load_session(path).fired == ()
+    # With the oddity report on (KinTools #198), the same empty review asks that one question.
+    save_session(path, SessionState(fired=(NAME,)))
+    asking = policy.model_copy(update={"oddity_report": True})
+    answer = turn_review.run_review(_event(tmp_path), _deployment(tmp_path), None, asking, ask)
+    assert "name anything the memory did oddly" in str(answer)

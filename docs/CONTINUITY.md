@@ -371,6 +371,14 @@ their sources. Each page holds the turn open once, with a pointer to its file an
 housekeeping line; a turn already held open is never held again. `anamnema flag
 --deployment FILE --note ID --reason TEXT` queues a suspect note, and `--defer` sets
 its open entries aside with a reason when its source cannot be read now.
+With `oddity_report` on (the packaged default; KinTools 0.13.0, task #198), a review stop
+also asks what the memory did oddly since the last one: an outdated note delivered, a card
+about the wrong person, a concept firing on the wrong action, a briefing missing the
+obvious. `anamnema oddity --deployment FILE --kind KIND --what TEXT [--note ID]` appends
+each as one JSON line to `oddity_log_file` in the deployment's state folder (append-only:
+nothing written is rewritten), and the oddity is named in one line of the reply; nothing
+odd stays silent. `anamnema oddities --deployment FILE` counts them by kind and ISO week,
+newest first, so a pattern shows over time. Kinds are an open list.
 At a review stop, when an unconfirmed proposed concept fired since the last review,
 a page lists every unconfirmed proposal (the fired ones first with the action that
 fired them, at most `concept_review_limit`); the fired ones shown are owed a decision,
