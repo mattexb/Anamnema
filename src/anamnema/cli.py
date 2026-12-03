@@ -22,6 +22,12 @@ from anamnema.install_cli import add_install, run_install
 from anamnema.keyring_cli import add_keyring, run_keyring
 from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
 from anamnema.nightly import add_nightly, run_nightly
+from anamnema.oddities import (
+    add_oddities_arguments,
+    add_oddity_arguments,
+    run_oddities,
+    run_oddity,
+)
 from anamnema.process_cli import run_process
 from anamnema.recall_hook import add_recall_hook, run_recall_hook
 from anamnema.result_hook import add_result_hook, run_result_hook
@@ -96,6 +102,10 @@ def _parser() -> argparse.ArgumentParser:
         commands.add_parser("review-hook", help="Stop: memory checks to settle; JSON on stdin")
     )
     add_flag(commands.add_parser("flag", help="queue a suspect note, or defer its check"))
+    add_oddity_arguments(commands.add_parser("oddity", help="log one thing the memory did oddly"))
+    add_oddities_arguments(
+        commands.add_parser("oddities", help="count the logged oddities by kind and week")
+    )
     add_briefing_refresh(
         commands.add_parser(
             "briefing-refresh", help="UserPromptSubmit rebuilt-briefing delivery; JSON on stdin"
@@ -256,6 +266,10 @@ def _route_session_commands(args: argparse.Namespace) -> _Outcome | None:
         return run_windows(args), 2, 0
     if args.command == "flag":
         return run_flag(args), None, 0
+    if args.command == "oddity":
+        return run_oddity(args), None, 0
+    if args.command == "oddities":
+        return run_oddities(args), None, 0
     if args.command == "install":
         return run_install(args), None, 0
     if args.command == "briefing-refresh":

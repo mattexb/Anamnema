@@ -30,5 +30,8 @@
   "stale_rejudge_hours": 24,
   "stale_id_characters": 8,
   "stale_named_rejudge_minutes": 10,
-  "concept_review_limit": 10
+  "concept_review_limit": 10,
+  "oddity_report": true,
+  "oddity_log_file": "oddities.jsonl",
+  "oddity_session_env": "CLAUDE_CODE_SESSION_ID"
 }

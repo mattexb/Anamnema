@@ -34,7 +34,7 @@ from typing import Any, Self, TextIO, cast
 
 from pydantic import Field, JsonValue, ValidationError, model_validator
 
-from anamnema import check_queue, concept_review, recall_hook, review_pace
+from anamnema import check_queue, concept_review, oddities, recall_hook, review_pace
 from anamnema.archive_models import digest
 from anamnema.briefing_files import brief_file_policy
 from anamnema.briefing_refresh import RefreshDeployment
@@ -103,6 +103,10 @@ class TurnReviewPolicy(StrictModel):
     stale_named_rejudge_minutes: float = Field(ge=0)
     # The concept review page shows at most this many proposals (the source project).
     concept_review_limit: int = Field(gt=0)
+    # The oddity report at the review stop and its log in the state folder.
+    oddity_report: bool = False
+    oddity_log_file: Nonempty = "oddities.jsonl"
+    oddity_session_env: str = ""
     # The picture policy whose pending_dir keeps pasted pictures; None reads the packaged one,
     # which names no folder, so nothing is saved until the operator names one.
     images_policy: Path | None = None
@@ -388,7 +392,9 @@ def turn_end(
     entities = (
         entity_review(store.entity_questions, deployment.instance, state_dir) if due else None
     )
-    asked = "\n".join(part for part in (stale, checks, concepts, entities, pasted) if part)
+    # The oddity question comes at a review stop when the policy turns it on.
+    oddity = oddities.prompt() if due and policy.oddity_report else None
+    asked = "\n".join(part for part in (stale, checks, concepts, entities, oddity, pasted) if part)
     if not asked:
         return None
     return "\n".join(part for part in (asked, policy.housekeeping_reply) if part)
