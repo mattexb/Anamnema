@@ -7,6 +7,11 @@ from pydantic import Field, model_validator
 from anamnema.setup_config import Nonempty, StrictModel
 
 CONTENT_FIELDS = ("statement", "mechanism", "routes", "severity", "status", "conflict")
+# A lesson is delivered only when reviewed. One in conflict waits for the review stop; one
+# retired by hand is wrong and never comes again (Matteo, 2026-12-04; KinTools 0.14.0, #197).
+REVIEWED = "reviewed"
+CONFLICT = "conflict"
+RETIRED = "retired"
 SNAPSHOT_FIELDS = ("version", *CONTENT_FIELDS, "model", "judged_at")
 NOTE_FIELDS = ("text", "source_ids", "wrong_open", "status", "trust_positive", "trust_negative")
 NOTE_CONTENT_FIELDS = ("text", "source_ids")

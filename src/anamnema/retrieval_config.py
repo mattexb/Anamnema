@@ -40,6 +40,9 @@ class RetrievalSettings(StrictModel):
     record_searches: bool
     searches: str
     search_question_characters: Count
+    # How much of a replaced note's text its one line keeps; optional, so an operator file
+    # written before it still loads (KinTools 0.14.0, task #197).
+    replaced_characters: Count = 160
 
     @property
     def searches_folder(self) -> Path:

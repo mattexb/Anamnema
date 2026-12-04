@@ -59,8 +59,10 @@ from anamnema.lesson_cli import (
     run_against,
     run_lessons,
     run_lessons_stopped,
+    run_retire,
     run_reword,
     run_rules,
+    run_settle,
     selected_lessons,
 )
 from anamnema.lesson_graph import LessonGraph
@@ -169,6 +171,8 @@ def add_memory_commands(commands: CommandParsers) -> None:
         "build-lessons": "aggregate source-backed notes or rebuild an existing lesson",
         "lesson-against": "nominate a source-backed counterexample without counting delivery",
         "reword-lesson": "reword an owned lesson's routes by hand, as a new version",
+        "retire-lesson": "retire a wrong lesson (its rule changed, or a task now done)",
+        "settle-lesson": "settle a lesson in conflict by the owner's words, as a new version",
         "lesson-rules": "set the match rules that bring an owned lesson before an action",
         "concept": "review the memory's proposed activity concepts, one decision per call",
         "remember": "write a fact, failure or principle by hand, kept as its own original",
@@ -630,6 +634,10 @@ def _encoder_command(
         return run_merge_lessons(args, (setup, archive), graph, encoder, sources)
     if args.command == "reword-lesson":
         return run_reword(args, graph, encoder)
+    if args.command == "retire-lesson":
+        return run_retire(args, graph, encoder)
+    if args.command == "settle-lesson":
+        return run_settle(args, graph, encoder)
     return None
 
 

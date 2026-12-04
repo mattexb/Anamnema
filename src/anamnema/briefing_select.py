@@ -88,7 +88,9 @@ def _notes(
         "RETURN n,'concept:'+c.name AS via UNION "
         f"MATCH (n:{s.note_label} {{instance:$instance}}) WHERE n.note_id IN $ids "
         "RETURN n,'note:'+n.note_id AS via } "
+        # A briefing speaks for now: a note no longer active is not read (task #197).
         "WITH n,collect(DISTINCT via) AS via WHERE n.repeat_of IS NULL "
+        "AND coalesce(n.status,'active')='active' "
         "RETURN n {.*,id:n.note_id,query_vector:null,passage_vector:null,subject_vector:null,"
         "created_at:toString(n.created_at),checked_at:toString(n.checked_at),"
         "rewritten_at:toString(n.rewritten_at),subject_at:toString(n.subject_at)} AS note,via "

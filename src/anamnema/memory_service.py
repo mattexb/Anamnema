@@ -20,6 +20,7 @@ from anamnema.graph_corrections import history
 from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_operations import LessonRequest, lesson_operation
+from anamnema.lesson_roads import LessonRoads
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_models import Correction, Facet
 from anamnema.mention_cards import CardWindow, mention_cards
@@ -293,5 +294,13 @@ def create_memory_app(
         QuestionsRequest,
         lambda instance, body: EntityQuestions(engine.store).questions(instance, body.limit),
         "Open entity ambiguities, proposed entities and unsettled card moves.",
+    )
+    service.post(
+        settings.lesson_conflicts_path,
+        QuestionsRequest,
+        lambda instance, body: {
+            "conflicts": LessonRoads(engine.store).conflicts(instance, body.limit)
+        },
+        "Lessons in conflict, held back until the review stop settles them (task #197).",
     )
     return service.app

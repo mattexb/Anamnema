@@ -32,6 +32,14 @@ class LessonPolicy(StrictModel):
     propose_instructions: str = ""
     proposal_alias_min_characters: Annotated[int, Field(gt=0)]
     model_options: dict[str, JsonValue]
+    # A note of these kinds (the owner's rulings) also meets up to ``concept_candidates``
+    # lessons sharing its activity, beyond the nearest (KinTools 0.14.0, task #197). Optional,
+    # so an operator file written before still loads; 0 turns it off.
+    ruling_kinds: tuple[Nonempty, ...] = ("rule", "decision")
+    concept_candidates: Annotated[int, Field(ge=0)] = 10
+    # An activity with at most this many live lessons is given whole; a larger one only its
+    # ``concept_candidates`` closest (Matteo, 2026-12-04: never flood the writer).
+    concept_all_up_to: Annotated[int, Field(ge=0)] = 30
 
     @model_validator(mode="after")
     def coherent(self) -> Self:

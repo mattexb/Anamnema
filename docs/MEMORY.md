@@ -75,6 +75,13 @@ its sources and reason. Strict boolean inputs follow the source 0.7.10 fix.
 A correction must invalidate dependent summaries/cards rather than deliver
 stale derived text. Archived conversation records are never deleted by it.
 
+A note no longer active (outdated, replaced) never reaches a session unasked
+(KinTools 0.14.0, task #197). A search about now returns only current notes and
+names a replaced one in one line under `replaced` (`replaced <date> by <id>: <its
+start> [<id>]`, `replaced_characters` of its text, `retrieval.json`); every hook
+searches about now, so none pushes it. A search with a past instant reads it whole.
+Cards hold it back like wrong evidence, and briefings do not read it.
+
 ## Acceptance
 
 ### Repeat And Retelling Contract
@@ -485,6 +492,20 @@ the lesson's history, each episode note's source token is checked again, and the
 passage embedding is computed from the new text. A condition too narrow for the
 action it names (only "the full gate", never a scoped gate run) keeps a fitting
 lesson away; this is how it is widened without a model rebuild.
+
+A lesson is delivered only when reviewed (KinTools 0.14.0, task #197). One in
+conflict, two notes asking for opposite actions in the same situation, waits for
+the turn end's review: the turn review lists the owned lessons in conflict once per
+new set (`/v1/lessons/conflicts`, a page in the state folder), and the match-rule
+road holds them back too. `retire-lesson --lesson LESSON --reason REASON` retires a
+wrong lesson, one whose rule the owner changed or that was a one-time task now done:
+it keeps its notes and history and is never delivered, offered to the lesson writer
+or written again. `settle-lesson --lesson LESSON [--statement TEXT] --reason REASON`
+settles a conflict by the owner's own words, reviewed again with the conflict
+cleared, optionally reworded; both are new versions through the same guarded write
+as a reword. A note of `ruling_kinds` (`rule`, `decision`) also meets up to
+`concept_candidates` lessons sharing an activity with it, beyond the nearest in
+meaning, so a rule the owner changed puts each lesson it contradicts in conflict.
 
 The configured `/v1/lessons` route accepts strict `read`, `build`, `rebuild` or
 `against` operations under the service's own bearer. Historical access is a JSON

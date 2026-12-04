@@ -65,7 +65,6 @@ class CardWriter:
                     "text": str(note["text"]),
                     "said_at": note.get("said_at"),
                     "pinned": bool(note.get("pinned")),
-                    "historical": note.get("status", "active") != "active",
                 }
                 for index, note in enumerate(notes, 1)
             ],

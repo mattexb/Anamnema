@@ -268,3 +268,20 @@ def test_actual_cli_entity_card_build_and_correction_refresh(
         main(["reword", "--note", root, "--text", reworded, "--reason", "one voice", *options]) == 0
     )
     assert json.loads(capsys.readouterr().out)["text"] == reworded
+
+
+def test_an_outdated_note_is_held_back_so_no_card_line_rests_on_it(linked_card):
+    # KinTools 0.14.0, task #197: a card line is pushed, so a replaced note never reaches one.
+    instance, original, engine, _, root, _ = linked_card
+    result = engine.check(
+        instance,
+        Correction(
+            id="outdated-card-evidence",
+            note=root,
+            outcome=Outcome.OUTDATED,
+            against=(original.identity,),
+            reason="A later decision replaced it",
+        ),
+    )
+    assert result["cards"][0]["held_back"] == [root]
+    assert engine.card_graph.card(instance, "example")["statements"] == []

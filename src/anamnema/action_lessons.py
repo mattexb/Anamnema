@@ -24,6 +24,7 @@ from anamnema.concepts import UNCONFIRMED, Vocabulary, command_operators, load_v
 from anamnema.condition_judge import ConditionCheck
 from anamnema.graph_store import GraphStore
 from anamnema.lesson_graph import LessonGraph, LessonPending
+from anamnema.lesson_models import REVIEWED
 from anamnema.lesson_policy import LessonPolicy
 from anamnema.lesson_read import LessonReader
 from anamnema.lesson_roads import LessonRoads
@@ -214,6 +215,10 @@ class ActionLessons:
             try:
                 lesson = self.reader.read(instance, identity, cwd=cwd)
             except LessonPending:
+                continue
+            if lesson.get("status") != REVIEWED:
+                # A lesson in conflict waits for the review stop and a retired one never comes:
+                # a wrong lesson misleads action (Matteo, 2026-12-04; KinTools 0.14.0, #197).
                 continue
             item = _shown(lesson, 1.0)
             item["routes"] = [r for i, r in enumerate(item["routes"]) if i in fits[identity]]

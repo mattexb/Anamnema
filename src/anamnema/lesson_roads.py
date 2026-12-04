@@ -35,7 +35,7 @@ class LessonRoads:
         label = self.store.settings.lesson_label
         rows = self.store.read(
             f"MATCH (l:{label} {{instance:$instance}}) "
-            "WHERE l.valid=true AND coalesce(l.status,'') <> 'merged' "
+            "WHERE l.valid=true AND NOT coalesce(l.status,'') IN ['merged','retired'] "
             "AND any(c IN coalesce(l.concepts, []) WHERE c IN $names) "
             "AND l.passage_vector IS NOT NULL "
             "WITH l, vector.similarity.cosine(l.passage_vector, $vector) AS score "
@@ -47,13 +47,61 @@ class LessonRoads:
         )
         return [(str(row["id"]), float(row["score"])) for row in rows]
 
+    def on_activity(
+        self, instance: str, notes: list[str], all_up_to: int, limit: int
+    ) -> tuple[list[str], int]:
+        """Owned live lessons sharing an activity with these notes, and how many were left out.
+
+        An activity with at most ``all_up_to`` live lessons gives all of them; a larger one only
+        its ``limit`` closest in meaning, so a ruling meets every lesson of a narrow activity
+        without flooding the writer with a broad one (KinTools 0.14.0, task #197).
+        """
+        if not notes or limit <= 0:
+            return [], 0
+        s = self.store.settings
+        rows = self.store.read(
+            f"MATCH (n:{s.note_label} {{instance:$instance}})-[:APPLIES_WHEN]->(c)"
+            f"<-[:APPLIES_WHEN]-(l:{s.lesson_label} {{instance:$instance}}) "
+            "WHERE n.note_id IN $notes AND l.valid=true "
+            "AND NOT coalesce(l.status,'') IN ['merged','retired'] "
+            "AND l.passage_vector IS NOT NULL AND n.passage_vector IS NOT NULL "
+            "WITH c, l, max(vector.similarity.cosine(n.passage_vector, l.passage_vector)) AS score "
+            "ORDER BY score DESC, l.lesson_id "
+            "WITH c, collect({id: l.lesson_id, score: score}) AS found "
+            "RETURN size(found) AS found, "
+            "CASE WHEN size(found) <= $all_up_to THEN found ELSE found[0..$limit] END AS taken",
+            instance=instance,
+            notes=notes,
+            all_up_to=all_up_to,
+            limit=limit,
+        )
+        best: dict[str, float] = {}
+        left = 0
+        for row in rows:
+            left += int(row["found"]) - len(row["taken"])
+            for hit in row["taken"]:
+                best[str(hit["id"])] = max(best.get(str(hit["id"]), -1.0), float(hit["score"]))
+        return sorted(best, key=lambda identity: (-best[identity], identity)), left
+
+    def conflicts(self, instance: str, limit: int) -> list[dict[str, Any]]:
+        """The owned lessons in conflict, held back until the review stop settles them."""
+        rows = self.store.read(
+            f"MATCH (l:{self.store.settings.lesson_label} {{instance:$instance}}) "
+            "WHERE l.valid=true AND l.status='conflict' "
+            "RETURN l.lesson_id AS id, l.statement AS statement, "
+            "coalesce(l.conflict,'') AS conflict ORDER BY l.lesson_id LIMIT $limit",
+            instance=instance,
+            limit=limit,
+        )
+        return [dict(row) for row in rows]
+
     def rule_lessons(self, instance: str) -> list[dict[str, Any]]:
         """Every owned valid lesson that carries match rules: id and rules only."""
         label = self.store.settings.lesson_label
         rows = self.store.read(
             f"MATCH (l:{label} {{instance:$instance}}) "
             "WHERE l.match_rules IS NOT NULL AND l.valid=true "
-            "AND coalesce(l.status,'') <> 'merged' "
+            "AND NOT coalesce(l.status,'') IN ['merged','retired'] "
             "RETURN l.lesson_id AS id, l.match_rules AS match_rules",
             instance=instance,
         )

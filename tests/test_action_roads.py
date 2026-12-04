@@ -242,3 +242,29 @@ def test_a_card_command_is_not_taken_for_a_read() -> None:
         assert not only_reads("Bash", command, (), policy.read_commands, policy.write_words), (
             command
         )
+
+
+def test_a_ruling_meets_every_live_lesson_on_its_activity(lessons: Any) -> None:
+    # KinTools 0.14.0, task #197: on 2026-11-30 a changed rule met only the one of its three
+    # lessons that was among the nearest in meaning; the others kept telling the old rule.
+    owner, graph = lessons
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    save(owner, graph, "lesson-other", ("commit-changes",))
+    store = graph.store
+    s = store.settings
+
+    def link(tx: Any) -> None:
+        tx.run(
+            f"MATCH (l:{s.lesson_label} {{instance:$owner, lesson_id:'lesson-gate'}})"
+            "-[:APPLIES_WHEN]->(c) "
+            f"MATCH (n:{s.note_label} {{instance:$owner, note_id:'note-one'}}) "
+            "MERGE (n)-[:APPLIES_WHEN]->(c)",
+            owner=owner,
+        ).consume()
+
+    store.write(link)
+    roads = LessonRoads(store)
+    assert roads.on_activity(owner, ["note-one"], 30, 10) == (["lesson-gate"], 0)
+    assert roads.on_activity(owner, ["note-one"], 0, 1) == (["lesson-gate"], 0)
+    assert roads.on_activity(owner, ["note-one"], 30, 0) == ([], 0)
+    assert roads.on_activity(owner, [], 30, 10) == ([], 0)

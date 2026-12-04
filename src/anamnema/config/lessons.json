@@ -1,6 +1,9 @@
 {
   "batch": 40,
   "candidates": 20,
+  "ruling_kinds": ["rule", "decision"],
+  "concept_candidates": 10,
+  "concept_all_up_to": 30,
   "source_rows": 6,
   "row_characters": 500,
   "answer_tokens": 4096,

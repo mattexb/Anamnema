@@ -149,3 +149,24 @@ def test_an_unwritable_search_folder_is_logged_not_raised(tmp_path, caplog):
     blocked.write_text("not a folder", encoding="utf-8")
     write_search(blocked, {"question": "q"})
     assert "search record not written" in caplog.text
+
+
+def test_about_now_a_replaced_note_is_one_line_and_a_past_date_reads_it_whole(graph):
+    # KinTools 0.14.0, task #197 (Matteo, 2026-12-03): the current note comes first; the
+    # replaced one is only named, so no hook pushes it, and a past date still reads it.
+    instance = "replaced-" + uuid.uuid4().hex
+    old = note(instance, "note-one", text="Retention is seven days. " + "x" * 300)
+    new = note(instance, "note-two", text="Retention is fourteen days.")
+    graph.put(instance, (old, new))
+    outdated = check(outcome=Outcome.OUTDATED, superseded_by="note-two")
+    correct(graph, instance, outdated)
+    retrieval = Retriever(graph, load_retrieval().model_copy(update={"rerank_enabled": False}))
+    now = retrieval.recall(instance, "retention", (1.0, 0.0, 0.0, 0.0))
+    assert [row["id"] for row in now["notes"]] == ["note-two"]
+    (line,) = now["replaced"]
+    assert line.startswith("replaced 20") and " by note-two: Retention is seven days. x" in line
+    assert line.endswith("… [note-one]") and len(line) < len(old.text)
+    later = datetime.now(UTC)
+    past = retrieval.recall(instance, "retention", (1.0, 0.0, 0.0, 0.0), at=later)
+    assert {row["id"] for row in past["notes"]} == {"note-one", "note-two"}
+    assert "replaced" not in past

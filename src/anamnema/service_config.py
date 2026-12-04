@@ -52,6 +52,8 @@ class ServiceSettings(StrictModel):
     entity_questions_path: Route
     embed_path: Route
     usefulness_path: Route
+    # Optional, so a service file written before it still loads (KinTools 0.14.0, task #197).
+    lesson_conflicts_path: Route = "/v1/lessons/conflicts"
     max_request_bytes: Annotated[int, Field(gt=0)]
     max_response_bytes: Annotated[int, Field(gt=0)]
     body_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -82,6 +84,7 @@ class ServiceSettings(StrictModel):
             self.entity_questions_path,
             self.embed_path,
             self.usefulness_path,
+            self.lesson_conflicts_path,
         ]
         if len(set(routes)) != len(routes):
             raise ValueError("service routes must be distinct")

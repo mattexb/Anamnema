@@ -8,6 +8,7 @@ from anamnema.concepts import concept_of
 from anamnema.graph_store import MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite
+from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_search import LessonSearch
 from anamnema.lesson_writer import JudgedLesson, Judgement, LessonWriter
 from anamnema.memory_sources import SourceLookup
@@ -25,11 +26,16 @@ class LessonBuilder:
     ) -> None:
         self.graph, self.writer, self.encoder, self.sources = graph, writer, encoder, sources
         if (
-            max(writer.policy.batch, writer.policy.candidates, writer.policy.max_lessons)
+            max(
+                writer.policy.batch,
+                writer.policy.candidates + writer.policy.concept_all_up_to,
+                writer.policy.max_lessons,
+            )
             > graph.store.settings.max_items
         ):
             raise SetupError("lesson policy counts exceed configured graph batch bounds")
         self.search = LessonSearch(graph.store)
+        self.roads = LessonRoads(graph.store)
         self.concepts = ConceptStore(graph.store)
 
     def build(
@@ -58,6 +64,12 @@ class LessonBuilder:
             for key in self.search.candidates(instance, vector, self.writer.policy.candidates):
                 if key not in existing and len(existing) < self.writer.policy.candidates:
                     existing[key] = self.graph.get(instance, key)
+        on_activity, left_out = self._on_activity(instance, notes)
+        for key in on_activity:
+            if key not in existing:
+                existing[key] = self.graph.get(instance, key)
+        if left_out:
+            LOGGER.info("lessons on a ruling's broad activities left out: %d", left_out)
         judged = self._judged(instance, notes, list(existing.values()))
         written = self._write(instance, judged.lessons, notes, pending_only=not rejudge)
         return {
@@ -166,6 +178,25 @@ class LessonBuilder:
                 ),
             },
         }
+
+    def _on_activity(self, instance: str, notes: list[dict[str, Any]]) -> tuple[list[str], int]:
+        """The lessons sharing an activity with the batch's rulings, beyond the nearest.
+
+        A ruling meets every lesson on its activity, so a rule the owner changed puts each lesson
+        it contradicts in conflict (KinTools 0.14.0, task #197: a changed rule on chaining shell
+        commands had met one of its three lessons).
+        """
+        policy = self.writer.policy
+        if policy.concept_candidates == 0:
+            return [], 0
+        rulings = [
+            str(note["note"])
+            for note in notes
+            if self.graph.store.note(instance, str(note["note"])).get("kind") in policy.ruling_kinds
+        ]
+        return self.roads.on_activity(
+            instance, rulings, policy.concept_all_up_to, policy.concept_candidates
+        )
 
     def _inputs(
         self, instance: str, identities: tuple[str, ...], *, retained: bool = False

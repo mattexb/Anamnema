@@ -16,7 +16,7 @@ from anamnema.lesson_models import LessonRoute
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.lesson_policy import lesson_policy
 from anamnema.lesson_read import LessonReader
-from anamnema.lesson_reword import reword_routes
+from anamnema.lesson_reword import retire_lesson, reword_routes, settle_lesson
 from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
 from anamnema.local_model import local_model
@@ -25,7 +25,15 @@ from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupConfig, SetupError
 
 ROUTES = TypeAdapter(tuple[LessonRoute, ...])
-LESSON_COMMANDS = ("lesson", "build-lessons", "lesson-against", "reword-lesson", "lesson-rules")
+LESSON_COMMANDS = (
+    "lesson",
+    "build-lessons",
+    "lesson-against",
+    "reword-lesson",
+    "retire-lesson",
+    "settle-lesson",
+    "lesson-rules",
+)
 
 
 def add_lesson_arguments(name: str, parser: argparse.ArgumentParser) -> None:
@@ -48,6 +56,15 @@ def add_lesson_arguments(name: str, parser: argparse.ArgumentParser) -> None:
             help="JSON list of {condition, correction, notes, exception}",
         )
         parser.add_argument("--reason", required=True, help="why the routes change")
+    elif name == "retire-lesson":
+        parser.add_argument("--lesson", required=True)
+        parser.add_argument(
+            "--reason", required=True, help="what made it wrong: the rule changed, a task done"
+        )
+    elif name == "settle-lesson":
+        parser.add_argument("--lesson", required=True)
+        parser.add_argument("--statement", help="the lesson reworded in the same new version")
+        parser.add_argument("--reason", required=True, help="the owner's words that settle it")
     elif name == "lesson":
         parser.add_argument("--lesson", required=True)
         parser.add_argument("--historical", action="store_true")
@@ -125,6 +142,20 @@ def run_reword(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder)
     graph.ensure_schema()
     return reword_routes(
         LessonGraph(graph), encoder, args.instance, args.lesson, routes, args.reason
+    )
+
+
+def run_retire(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
+    """Retire one owned wrong lesson: never delivered again, its notes kept (task #197)."""
+    graph.ensure_schema()
+    return retire_lesson(LessonGraph(graph), encoder, args.instance, args.lesson, args.reason)
+
+
+def run_settle(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
+    """Settle one owned lesson's conflict by hand, optionally reworded (task #197)."""
+    graph.ensure_schema()
+    return settle_lesson(
+        LessonGraph(graph), encoder, args.instance, args.lesson, args.reason, args.statement
     )
 
 

@@ -45,6 +45,7 @@ from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import load_session, record_session, state_path
 from anamnema.image_policy import image_policy
 from anamnema.images_capture import stop_line
+from anamnema.lesson_review import lesson_review
 from anamnema.private_files import PrivateFiles
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.retrieval_config import load_retrieval
@@ -178,6 +179,7 @@ class ServiceNotes:
         self.url, self.bearer, self.ask, self.policy = url, bearer, ask, policy
         self.concepts_url = concepts_url
         self.questions_url: str | None = None
+        self.conflicts_url: str | None = None
         self.usefulness_url: str | None = None
         self._read: dict[str, dict[str, Any] | None] = {}
         self._calls = 0
@@ -193,6 +195,14 @@ class ServiceNotes:
             kind: cast(list[dict[str, Any]], found.get(kind) or [])
             for kind in ("ambiguous", "unconfirmed", "moves")
         }
+
+    def lesson_conflicts(self) -> list[dict[str, Any]]:
+        """The lessons in conflict, at most ``concept_review_limit`` (KinTools 0.14.0, #197)."""
+        if self.conflicts_url is None:
+            raise SetupError("the lesson review needs the service's conflicts route")
+        body: dict[str, JsonValue] = {"limit": self.policy.concept_review_limit}
+        found = self.ask(self.conflicts_url, body, self.bearer, self.policy)
+        return cast(list[dict[str, Any]], found.get("conflicts") or [])
 
     def usefulness(self, answer: str, notes: list[str], first: bool) -> dict[str, Any]:
         """Judge one message's prompt notes against its answer, through the service."""
@@ -392,9 +402,14 @@ def turn_end(
     entities = (
         entity_review(store.entity_questions, deployment.instance, state_dir) if due else None
     )
+    # The lessons in conflict, held back until settled, once per new set (KinTools #197).
+    conflicts = (
+        lesson_review(store.lesson_conflicts, deployment.instance, state_dir) if due else None
+    )
     # The oddity question comes at a review stop when the policy turns it on (KinTools #198).
     oddity = oddities.prompt() if due and policy.oddity_report else None
-    asked = "\n".join(part for part in (stale, checks, concepts, entities, oddity, pasted) if part)
+    parts = (stale, checks, concepts, entities, conflicts, oddity, pasted)
+    asked = "\n".join(part for part in parts if part)
     if not asked:
         return None
     return "\n".join(part for part in (asked, policy.housekeeping_reply) if part)
@@ -453,6 +468,7 @@ def run_review(
         store = ServiceNotes(url, bearer, ask, policy, concepts)
         base = service.bind.url()
         store.questions_url = f"{base}{service.entity_questions_path}"
+        store.conflicts_url = f"{base}{service.lesson_conflicts_path}"
         store.usefulness_url = f"{base}{service.usefulness_path}"
         reason = turn_end(cast(dict[str, Any], payload), deployment, refresh, policy, store)
         told = turn_told(cast(dict[str, Any], payload), deployment, refresh)
