@@ -144,3 +144,9 @@ def test_a_looser_log_already_there_is_tightened_and_a_symlink_is_refused(tmp_pa
     with pytest.raises(SetupError, match="the oddity was not logged"):
         run_oddity(odd(path, kind="k", what="w"))
     assert target.read_text(encoding="utf-8") == ""
+
+
+def test_the_question_reads_as_sentences() -> None:
+    asked = oddities.prompt()
+    assert "housekeeping). Say what happened" in asked
+    assert ".Say" not in asked

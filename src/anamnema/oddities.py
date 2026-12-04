@@ -111,7 +111,7 @@ def prompt() -> str:
         + EXAMPLES
         + '): one `anamnema oddity --deployment FILE --kind <kind> --what "..." [--note <id>]` '
         "per oddity, and say each in one line of the reply (this is the one review answer that "
-        "is not housekeeping)."
+        "is not housekeeping). "
         "Say what happened in a few words and name the note by its id; never copy a "
         "note's text. Nothing odd: write nothing about it, and never invent one."
     )
