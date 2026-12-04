@@ -2,16 +2,26 @@
 
 import json
 from argparse import Namespace
+from importlib.resources import files
 
 import pytest
+from fastapi.testclient import TestClient
+from test_action_lessons import Encoder as ActionEncoder
+from test_action_lessons import Engine
 from test_lesson_graph import document, tokens
 from test_lesson_graph import lessons as lessons
 
 from anamnema.graph_store import MemoryDenied
-from anamnema.lesson_cli import run_reword
+from anamnema.lesson_cli import run_retire, run_reword, run_settle
 from anamnema.lesson_models import LessonRoute
-from anamnema.lesson_reword import HAND, reword_routes
+from anamnema.lesson_policy import lesson_policy
+from anamnema.lesson_reword import HAND, retire_lesson, reword_routes, settle_lesson
+from anamnema.lesson_roads import LessonRoads
+from anamnema.lesson_search import LessonSearch
+from anamnema.memory_service import create_memory_app
+from anamnema.retrieval_config import load_retrieval
 from anamnema.search_services import CPUEncoder
+from anamnema.service_config import load_service
 from anamnema.setup_config import SetupError
 
 WIDER = LessonRoute(
@@ -76,3 +86,100 @@ def test_the_command_reads_a_checked_routes_file(lessons, tmp_path):
     route_encoder = Encoder()
     with pytest.raises(SetupError, match="routes file is invalid"):
         run_reword(args, graph.store, route_encoder)
+
+
+def test_a_wrong_lesson_is_retired_once_with_its_history_kept(lessons):
+    # the source project 0.14.0, a task (Matteo, 2026-12-04): a lesson whose rule the owner changed is
+    # wrong; retired, it keeps its notes and history and is never written again.
+    owner, graph = lessons
+    graph.write(owner, document(), 0, tokens(owner, graph))
+    answer = retire_lesson(graph, Encoder(), owner, "lesson-one", "the rule changed")
+    assert answer == {"lesson": "lesson-one", "version": 2, "status": "retired"}
+    stored = graph.get(owner, "lesson-one")
+    assert stored["status"] == "retired" and stored["model"] == f"{HAND}: the rule changed"
+    assert stored["history"][0]["status"] == "reviewed"
+    with pytest.raises(SetupError, match="is retired"):
+        retire_lesson(graph, Encoder(), owner, "lesson-one", "again")
+    with pytest.raises(SetupError, match="needs a reason"):
+        retire_lesson(graph, Encoder(), owner, "lesson-one", " ")
+    args = Namespace(instance=owner, lesson="lesson-one", reason="r", statement=None)
+    with pytest.raises(SetupError, match="is retired"):
+        run_retire(args, graph.store, Encoder())
+
+
+def test_a_conflict_is_listed_then_settled_by_hand_and_reworded(lessons):
+    owner, graph = lessons
+    disputed = document(status="conflict", conflict="n1 forbids chaining; n2 allows it")
+    graph.write(owner, disputed, 0, tokens(owner, graph))
+    roads = LessonRoads(graph.store)
+    assert roads.conflicts(owner, 5) == [
+        {
+            "id": "lesson-one",
+            "statement": disputed.statement,
+            "conflict": "n1 forbids chaining; n2 allows it",
+        }
+    ]
+    args = Namespace(
+        instance=owner, lesson="lesson-one", reason="Matteo, 2026-11-30", statement="Reworded."
+    )
+    assert run_settle(args, graph.store, Encoder()) == {
+        "lesson": "lesson-one",
+        "version": 2,
+        "status": "reviewed",
+    }
+    stored = graph.get(owner, "lesson-one")
+    assert (stored["status"], stored["conflict"], stored["statement"]) == (
+        "reviewed",
+        "",
+        "Reworded.",
+    )
+    assert roads.conflicts(owner, 5) == []
+    with pytest.raises(SetupError, match="needs a reason"):
+        settle_lesson(graph, Encoder(), owner, "lesson-one", "")
+    assert run_retire(args, graph.store, Encoder())["status"] == "retired"
+
+
+def test_http_conflicts_route_lists_only_the_bearers_own(lessons):
+    owner, graph = lessons
+    graph.write(owner, document(status="conflict", conflict="two rules"), 0, tokens(owner, graph))
+    engine = Engine(graph.store, ActionEncoder(), lesson_policy())
+    settings = load_service()
+    client = TestClient(
+        create_memory_app(engine, settings, {owner: "own-token", "other": "other-token"})
+    )
+    path = settings.lesson_conflicts_path
+    assert client.post(path, json={"limit": 5}).status_code == 401
+    own = client.post(path, json={"limit": 5}, headers={"Authorization": "Bearer own-token"})
+    assert own.status_code == 200, own.text
+    assert [item["id"] for item in own.json()["conflicts"]] == ["lesson-one"]
+    other = client.post(path, json={"limit": 5}, headers={"Authorization": "Bearer other-token"})
+    assert other.json() == {"conflicts": []}
+
+
+def test_files_written_before_the_new_keys_still_load(tmp_path):
+    # the source project 0.14.0 adds three optional keys; an operator file without them loads.
+    for name, loader, key in (
+        ("retrieval.json", load_retrieval, "replaced_characters"),
+        ("memory_service.json", load_service, "lesson_conflicts_path"),
+        ("lessons.json", lesson_policy, "concept_candidates"),
+    ):
+        raw = json.loads(files("anamnema").joinpath(f"config/{name}").read_text("utf-8"))
+        packaged = loader()
+        raw.pop(key)
+        raw.pop("ruling_kinds", None)
+        path = tmp_path / name
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        assert getattr(loader(path), key) == getattr(packaged, key)
+
+
+def test_retired_is_final_in_the_guarded_write_and_merge_pairing(lessons):
+    # Elian, 2026-12-04: retired must hold in the storage write, not only in the reads.
+    owner, graph = lessons
+    graph.write(owner, document(), 0, tokens(owner, graph))
+    retire_lesson(graph, Encoder(), owner, "lesson-one", "the rule changed")
+    revision = graph.get(owner, "lesson-one")["revision"]
+    stale = document(statement="Brought back by a stale judgement.")
+    with pytest.raises(SetupError, match="lesson-one is retired"):
+        graph.write(owner, stale, revision, tokens(owner, graph))
+    assert graph.get(owner, "lesson-one")["status"] == "retired"
+    assert LessonSearch(graph.store).pairs(owner, 5, 0.0) == []

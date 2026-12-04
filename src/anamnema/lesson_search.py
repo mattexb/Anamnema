@@ -24,7 +24,8 @@ class LessonSearch:
                     f"CYPHER 25 MATCH (l:{label}) "
                     f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
                     "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true AS mine"
+                    "l.instance=$instance AND l.valid=true "
+                    "AND coalesce(l.status,'')<>'retired' AS mine"
                 ),
                 vector=list(vector),
                 budget=budget,
@@ -48,7 +49,8 @@ class LessonSearch:
                     f"CYPHER 25 MATCH (l:{label}) "
                     f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
                     "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true AS mine"
+                    "l.instance=$instance AND l.valid=true "
+                    "AND coalesce(l.status,'')<>'retired' AS mine"
                 ),
                 vector=list(vector),
                 budget=budget,
@@ -67,7 +69,8 @@ class LessonSearch:
         label = self.store.settings.lesson_label
         rows = self.store.read(
             f"MATCH (l:{label} {{instance:$instance,valid:true}}) "
-            "WHERE l.passage_vector IS NOT NULL RETURN l.lesson_id AS id,"
+            "WHERE l.passage_vector IS NOT NULL AND coalesce(l.status,'')<>'retired' "
+            "RETURN l.lesson_id AS id,"
             "l.passage_vector AS vector ORDER BY l.lesson_id LIMIT $limit",
             instance=instance,
             limit=self.store.settings.max_items + 1,
@@ -91,7 +94,8 @@ class LessonSearch:
                     f"CYPHER 25 MATCH (l:{label}) "
                     f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
                     "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true AND l.lesson_id<>$id AS mine"
+                    "l.instance=$instance AND l.valid=true AND l.lesson_id<>$id "
+                    "AND coalesce(l.status,'')<>'retired' AS mine"
                 ),
                 vector=row["vector"],
                 budget=budget,

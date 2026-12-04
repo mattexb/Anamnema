@@ -19,5 +19,6 @@
   "rerank_keep_within": 1.5,
   "record_searches": false,
   "searches": "~/.local/state/anamnema/searches",
-  "search_question_characters": 500
+  "search_question_characters": 500,
+  "replaced_characters": 160
 }

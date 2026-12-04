@@ -8,10 +8,12 @@ from test_action_lessons import Encoder, Holding
 from test_action_roads import GATE, RULE, save
 from test_lesson_graph import document, tokens
 from test_lesson_graph import lessons as lessons
+from test_lesson_reword import Encoder as RewordEncoder
 
 from anamnema.action_lessons import ActionLessons, action_policy
 from anamnema.lesson_graph import LessonPending
 from anamnema.lesson_policy import lesson_policy
+from anamnema.lesson_reword import retire_lesson
 from anamnema.lesson_roads import LessonRoads
 from anamnema.setup_config import SetupError
 
@@ -87,3 +89,37 @@ def test_the_condition_check_also_narrows_the_concept_road(lessons: Any) -> None
     finder = ActionLessons(graph.store, Encoder(), lesson_policy(), check=check)
     found = finder.fitting(owner, ACTION, None, "Bash", GATE)["lessons"]
     assert [item["id"] for item in found] == ["lesson-gate"]
+
+
+def test_a_retired_lesson_never_comes_by_any_road(lessons: Any) -> None:
+    # the source project 0.14.0, a task (Matteo, 2026-12-04): the rule road skipped admission, so a
+    # wrong lesson with a proven rule still came before every matching action.
+    owner, graph = lessons
+    save(owner, graph, "lesson-wrong", ("code-quality-gate",))
+    LessonRoads(graph.store).set_rules(owner, "lesson-wrong", [{**RULE, "proven_by": ["c001"]}])
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    before = finder.fitting(owner, ACTION, None, "Bash", GATE)
+    assert [item["id"] for item in before["always"]] == ["lesson-wrong"]
+    retire_lesson(graph, RewordEncoder(), owner, "lesson-wrong", "the owner changed the rule")
+    after = finder.fitting(owner, ACTION, None, "Bash", GATE)
+    assert after["lessons"] == [] and after["always"] == []
+
+
+def test_a_lesson_in_conflict_waits_even_when_its_rule_fits(lessons: Any) -> None:
+    owner, graph = lessons
+    disputed = document(
+        id="lesson-disputed",
+        statement="lesson-disputed statement",
+        embedding=NEAR,
+        status="conflict",
+        conflict="two notes ask for opposite actions",
+    )
+    disputed = disputed.model_copy(
+        update={"episodes": (disputed.episodes[0].model_copy(update={"evidence": "ruling"}),)}
+    )
+    graph.write(owner, disputed, 0, tokens(owner, graph))
+    LessonRoads(graph.store).set_rules(owner, "lesson-disputed", [{**RULE, "proven_by": ["c001"]}])
+    found = ActionLessons(graph.store, Encoder(), lesson_policy()).fitting(
+        owner, ACTION, None, "Bash", GATE
+    )
+    assert found["always"] == [] and found["lessons"] == []

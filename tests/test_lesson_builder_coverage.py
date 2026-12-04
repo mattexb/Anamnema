@@ -13,6 +13,7 @@ from anamnema.concept_store import ConceptStore
 from anamnema.concepts import MEMORY_ORIGIN, UNCONFIRMED, Concept
 from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.lesson_builder import LessonBuilder
+from anamnema.lesson_search import LessonSearch
 from anamnema.lesson_writer import Judgement, LessonWriter, Proposal
 from anamnema.memory_models import Correction, Outcome
 from anamnema.memory_sources import SourceLookup
@@ -205,3 +206,46 @@ def test_a_candidate_lesson_offered_twice_is_given_to_the_writer_once(lesson_wor
     answer(model, "E1", "Verify retention against the source, every time.")
     again = builder.build(owner, (root,), rejudge=True)
     assert again["lessons"][0]["lesson"] == first
+
+
+class _NoneNear(LessonSearch):
+    """No lesson is near in meaning."""
+
+    def candidates(self, instance: str, vector: tuple[float, ...], count: int) -> list[str]:
+        return []
+
+
+class _Activity:
+    """The concept road of a builder, recorded."""
+
+    def __init__(self, found: list[str]) -> None:
+        self.found = found
+        self.asked: list[tuple[list[str], int, int]] = []
+
+    def on_activity(
+        self, instance: str, notes: list[str], all_up_to: int, limit: int
+    ) -> tuple[list[str], int]:
+        self.asked.append((notes, all_up_to, limit))
+        return self.found, 3
+
+
+def test_a_ruling_also_meets_the_lessons_on_its_activity(lesson_workflow):
+    # the source project 0.14.0, a task: a decision note meets every lesson sharing its activity.
+    owner, _, _, root, model, builder = lesson_workflow
+    answer(model)
+    first = builder.build(owner, (root,))["lessons"][0]["lesson"]
+    activity = _Activity([first])
+    builder.roads = activity
+    near = builder.search
+    builder.search = _NoneNear(near.store)  # only the activity road offers it now
+    answer(model, "E1", "Verify retention against the source, every time.")
+    again = builder.build(owner, (root,), rejudge=True)
+    policy = builder.writer.policy
+    assert activity.asked == [([root], policy.concept_all_up_to, policy.concept_candidates)]
+    assert again["lessons"][0]["lesson"] == first
+    off = builder.writer.policy.model_copy(update={"concept_candidates": 0})
+    builder.writer = LessonWriter(builder.writer.provider, off)
+    builder.search = near
+    answer(model, "E1", "Verify retention against the source, every time.")
+    builder.build(owner, (root,), rejudge=True)
+    assert len(activity.asked) == 1

@@ -14,6 +14,7 @@ from anamnema.lesson_models import (
     CONTENT_FIELDS,
     NOTE_CONTENT_FIELDS,
     NOTE_FIELDS,
+    RETIRED,
     SNAPSHOT_FIELDS,
     LessonAgainst,
     LessonDocument,
@@ -198,6 +199,10 @@ class LessonGraph:
         lesson = item.lesson
         evidence_tokens = self._evidence(lesson, sources)
         previous = self._locked(tx, instance, lesson.id)
+        # Retired is final: no judgement, rebuild or stale write brings a wrong lesson back
+        # (Elian, 2026-12-04; the source project 0.14.0, a task).
+        if previous.get("status") == RETIRED:
+            raise SetupError(f"lesson {lesson.id} is retired")
         if previous["revision"] != item.revision:
             raise MemoryConflict("lesson inputs changed during generation; rebuild pending")
         content = lesson.model_dump(mode="json", exclude={"embedding", "episodes", "concepts"})

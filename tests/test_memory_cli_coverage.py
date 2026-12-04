@@ -140,6 +140,10 @@ def test_lesson_commands_refuse_what_cannot_be_applied(
     code, _, error = run([*args, "--reason", "Better words", *options], capsys)
     assert code == 2
     assert "routes file is invalid" in error
+    for command in (["retire-lesson"], ["settle-lesson", "--statement", "Reworded."]):
+        args = [*command, "--lesson", "lesson-gone", "--reason", "the rule changed"]
+        code, _, error = run([*args, *options], capsys)
+        assert code == 2, error
     code, shown, error = run(["lessons-stopped", *options], capsys)
     assert code == 0, error
     assert shown == {"voted": 0, "stopped": 0, "lessons": []}, error

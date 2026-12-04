@@ -17,6 +17,7 @@
   "concepts_path": "/v1/concepts",
   "mentions_path": "/v1/mentions",
   "entity_questions_path": "/v1/entities/questions",
+  "lesson_conflicts_path": "/v1/lessons/conflicts",
   "embed_path": "/v1/embed",
   "usefulness_path": "/v1/usefulness",
   "max_request_bytes": 131072,

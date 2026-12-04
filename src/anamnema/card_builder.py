@@ -9,6 +9,7 @@ from anamnema.card_rating import CardRanker
 from anamnema.card_writer import CardWriter
 from anamnema.memory_rating import NoteRating, effective_trust
 from anamnema.setup_config import SetupError
+from anamnema.web_notes import ACTIVE
 
 LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +61,13 @@ class CardBuilder:
             None,
         )
         settings = self.graph.store.settings.rating
-        return not rating.wrong_open and effective_trust(rating, settings) >= settings.floor
+        # A card rests on current notes only: a note no longer active (outdated, replaced) is
+        # held back, so no card line pushes it.
+        return (
+            rating.status == ACTIVE
+            and not rating.wrong_open
+            and effective_trust(rating, settings) >= settings.floor
+        )
 
     def refresh_for_check(self, instance: str, check: str) -> list[dict[str, Any]]:
         """Retry also runs for replayed checks, without counting the correction twice."""

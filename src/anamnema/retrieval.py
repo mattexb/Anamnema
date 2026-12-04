@@ -14,7 +14,7 @@ from anamnema.retrieval_config import RetrievalSettings
 from anamnema.search_log import SearchTrace, search_record, write_search
 from anamnema.setup_config import SetupError
 from anamnema.usefulness import entity_types, faded, usefulness_policy
-from anamnema.web_notes import web_header
+from anamnema.web_notes import ACTIVE, web_header
 
 
 class Ranker(Protocol):
@@ -97,7 +97,7 @@ class Retriever:
         pool = sorted(
             set(ranked[: s.pool]) | set(closest), key=lambda identity: (place[identity], identity)
         )
-        pages, readable = self._pages(instance, pool, place, similarity, at)
+        pages, readable, replaced = self._pages(instance, pool, place, similarity, at)
         trace = SearchTrace(
             instance,
             question,
@@ -106,7 +106,7 @@ class Retriever:
             [str(header["id"]) for header in pages[0]] if pages else [],
         )
         rerank = self._rerank(question, pages, trace)
-        result = {
+        result: dict[str, Any] = {
             "page": page,
             "more": page < len(pages),
             "candidates": len(pool),
@@ -117,6 +117,8 @@ class Retriever:
             if readable
             else "no adequate index answer; the archive itself was not searched",
         }
+        if replaced and page == 1:
+            result["replaced"] = replaced[: s.page]
         if s.record_searches:
             record = search_record(trace, s.search_question_characters, result)
             write_search(s.searches_folder, record)
@@ -129,8 +131,8 @@ class Retriever:
         place: dict[str, int],
         similarity: dict[str, float],
         at: datetime | None,
-    ) -> tuple[list[list[dict[str, Any]]], int]:
-        ordered = self._ordered_candidates(instance, pool, place, at)
+    ) -> tuple[list[list[dict[str, Any]]], int, list[str]]:
+        ordered, replaced = self._ordered_candidates(instance, pool, place, at)
         types = entity_types(self.store, instance, [str(item[2]["id"]) for item in ordered])
         pages: list[list[dict[str, Any]]] = []
         current: list[dict[str, Any]] = []
@@ -146,14 +148,20 @@ class Retriever:
             used += size
         if current:
             pages.append(current)
-        return pages, len(ordered)
+        return pages, len(ordered), replaced
 
     def _ordered_candidates(
         self, instance: str, pool: list[str], place: dict[str, int], at: datetime | None
-    ) -> list[tuple[float, int, dict[str, Any]]]:
-        """The notes still worth bringing, one per text, by place, then priority."""
+    ) -> tuple[list[tuple[float, int, dict[str, Any]]], list[str]]:
+        """The notes still worth bringing, one per text, by place, then priority.
+
+        A question about now gets the current notes; one no longer active (outdated, replaced) is
+        only named, in one line after them, and a question about a past date still reads it whole
+       . The hooks search about now, so none of them pushes it.
+        """
         now = datetime.now(UTC)
         kept: dict[str, tuple[float, int, dict[str, Any]]] = {}
+        replaced: list[str] = []
         for identity in pool:
             note = self.store.note(instance, identity)
             if note.get("repeat_of"):
@@ -168,6 +176,9 @@ class Retriever:
                 < self.store.settings.rating.floor
             ):
                 continue
+            if at is None and str(note.get("status") or ACTIVE) != ACTIVE:
+                replaced.append(replaced_line(note, self.settings.replaced_characters))
+                continue
             text_key = " ".join(note["text"].split()).lower()
             kept.setdefault(
                 text_key,
@@ -177,7 +188,8 @@ class Retriever:
                     note,
                 ),
             )
-        return sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
+        ordered = sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
+        return ordered, replaced
 
     def _header(
         self, note: dict[str, Any], score: float, similarity: float, types: dict[str, set[str]]
@@ -238,3 +250,12 @@ def rating_of(note: dict[str, Any]) -> NoteRating:
         not_useful=int(note["not_useful"]),
         event_time=datetime.fromisoformat(note["event_time"]) if note.get("event_time") else None,
     )
+
+
+def replaced_line(note: dict[str, Any], characters: int) -> str:
+    """One line naming a note no longer active: when it was replaced, by what, how it began."""
+    when = str(note.get("checked_at") or "undated")[:10]
+    by = note.get("superseded_by")
+    text = " ".join(str(note.get("text") or "").split())
+    cut = text if len(text) <= characters else text[: characters - 1].rstrip() + "…"
+    return f"replaced {when}{f' by {by}' if by else ''}: {cut} [{note['id']}]"
