@@ -47,7 +47,7 @@ Log in to the desktop and unlock the login keyring (`secret-tool store` and
 ### 2. Install Anamnema
 
 ```sh
-uv tool install --python 3.14 "anamnema[reranker] @ git+https://github.com/mattexb/Anamnema@v0.2.0"
+uv tool install --python 3.14 "anamnema[reranker] @ git+https://github.com/mattexb/Anamnema@v0.3.0"
 anamnema setup --dry-run --backend cpu
 ```
 
