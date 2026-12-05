@@ -221,14 +221,17 @@ def test_a_resource_that_shrinks_while_it_is_verified_is_refused(
 
 
 @pytest.mark.parametrize("expired_at", [1, 2])
-def test_a_transfer_past_its_time_budget_is_discarded(
+def test_a_transfer_past_its_time_budget_keeps_only_private_progress(
     downloads: ResourceDownloads,
     resource: PinnedResource,
     monkeypatch: pytest.MonkeyPatch,
     expired_at: int,
 ):
+    from anamnema import resource_transfer
+
     class Response(io.BytesIO):
         status = 200
+        headers = HTTPMessage()
 
     class Opener:
         def open(self, request, timeout):
@@ -243,9 +246,15 @@ def test_a_transfer_past_its_time_budget_is_discarded(
     def clock() -> float:
         return next(readings, 10_000.0)
 
-    monkeypatch.setattr(resource_download.time, "monotonic", clock)
+    monkeypatch.setattr(resource_transfer.time, "monotonic", clock)
     with pytest.raises(SetupError, match="time budget"):
         downloads.fetch(resource)
     assert not (downloads.root / resource.filename).exists()
-    assert not list(downloads.root.glob("*.part"))
+    partials = list(downloads.root.glob("*.part"))
+    if expired_at == 1:
+        assert partials == []
+    else:
+        assert len(partials) == 1
+        assert partials[0].read_bytes() == b"synt"
+        assert partials[0].stat().st_mode & 0o777 == 0o600
     assert hashlib.sha256(b"synthetic weights").hexdigest() == resource.sha256

@@ -49,6 +49,7 @@ def response(monkeypatch, raw=b"synthetic weights", status=200):
 
     data = Response(raw)
     data.status = status
+    data.headers = HTTPMessage()
 
     class Opener:
         def open(self, request, timeout):
@@ -77,7 +78,7 @@ def test_verified_publication_replays_without_network(downloads, resource, monke
     assert not list(downloads.root.glob("*.part"))
 
 
-@pytest.mark.parametrize("raw", [b"short", b"synthetic weightX", b"synthetic weights plus"])
+@pytest.mark.parametrize("raw", [b"synthetic weightX", b"synthetic weights plus"])
 def test_bad_transfer_never_publishes_or_leaves_partial(downloads, resource, monkeypatch, raw):
     response(monkeypatch, raw)
     with pytest.raises(SetupError, match="pin|checksum"):
@@ -142,7 +143,7 @@ def test_resource_pins_refuse_credential_and_plaintext_urls(resource, url):
         PinnedResource.model_validate_json(dumps)
 
 
-def test_interrupted_transfer_is_discarded_on_retry(downloads, resource, monkeypatch):
+def test_a_server_ignoring_range_restarts_without_appending(downloads, resource, monkeypatch):
     from anamnema.archive_models import digest
 
     downloads.files.directory(downloads.root)

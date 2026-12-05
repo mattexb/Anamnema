@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import time
 import urllib.request
 from http.client import HTTPMessage
 from importlib.resources import files
@@ -13,6 +12,7 @@ from pydantic import Field, HttpUrl, ValidationError, model_validator
 
 from anamnema.archive_models import digest
 from anamnema.private_files import PrivateFiles
+from anamnema.resource_transfer import DownloadInterrupted, DownloadRejected, resume_transfer
 from anamnema.setup_config import SetupError, StrictModel
 
 
@@ -117,65 +117,29 @@ class ResourceDownloads:
                 return self.inspect(resource), True
             key = digest(resource.model_dump(mode="json"))
             partial = self.root / (".download-" + key + ".part")
-            if os.path.lexists(partial):
-                descriptor = os.open(partial, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                try:
-                    self.files.check_file(descriptor)
-                finally:
-                    os.close(descriptor)
-                partial.unlink()
             try:
                 self._transfer(resource, partial)
                 os.link(partial, path, follow_symlinks=False)
                 partial.unlink()
                 self._sync()
                 return self.inspect(resource), False
+            except DownloadInterrupted:
+                if partial.stat().st_size == 0:
+                    partial.unlink()
+                raise
+            except DownloadRejected:
+                partial.unlink(missing_ok=True)
+                raise
             except (OSError, ValueError) as exc:
                 if isinstance(exc, SetupError):
                     raise
-                raise SetupError("resource transfer failed; no partial artifact accepted") from exc
-            finally:
-                partial.unlink(missing_ok=True)
+                raise SetupError(
+                    f"resource transfer failed ({type(exc).__name__}); no partial artifact accepted"
+                ) from exc
 
     def _transfer(self, resource: PinnedResource, partial: Path) -> None:
-        deadline = time.monotonic() + self.policy.transfer_seconds
         opener = urllib.request.build_opener(HTTPSOnlyRedirect())
-        # The pin is validated HTTPS (``PinnedResource``); the scheme is written here, so no other
-        # scheme can reach the opener even if that validation changed.
-        address = str(resource.url).removeprefix("https://")
-        request = urllib.request.Request(
-            f"https://{address}", headers={"Accept-Encoding": "identity"}
-        )
-        checksum = hashlib.sha256()
-        received = 0
-        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with (
-            os.fdopen(descriptor, "wb") as output,
-            opener.open(
-                request, timeout=min(self.policy.idle_seconds, self.policy.transfer_seconds)
-            ) as response,
-        ):
-            if response.status != 200:
-                raise SetupError("resource server did not return a complete artifact")
-            while True:
-                if time.monotonic() >= deadline:
-                    raise SetupError("resource transfer exceeded its time budget")
-                block = response.read(
-                    min(self.policy.chunk_bytes, resource.size_bytes - received + 1)
-                )
-                if time.monotonic() >= deadline:
-                    raise SetupError("resource transfer exceeded its time budget")
-                if not block:
-                    break
-                received += len(block)
-                if received > resource.size_bytes:
-                    raise SetupError("resource transfer exceeds its pinned size")
-                checksum.update(block)
-                output.write(block)
-            if received != resource.size_bytes or checksum.hexdigest() != resource.sha256:
-                raise SetupError("resource transfer size or checksum differs from its pin")
-            output.flush()
-            os.fsync(output.fileno())
+        resume_transfer(resource, partial, self.policy, self.files, opener)
 
     def _sync(self) -> None:
         descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
