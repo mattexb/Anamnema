@@ -27,11 +27,11 @@ def test_a_timer_calendar_over_two_lines_is_refused() -> None:
 
 
 def test_a_policy_file_that_is_missing_or_invalid_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(SetupError, match="invalid nightly timer policy"):
+    with pytest.raises(SetupError, match="invalid finishing-chain timer policy"):
         nightly_timer_policy(tmp_path / "absent.json")
     invalid = tmp_path / "policy.json"
     invalid.write_text("{}", encoding="utf-8")
-    with pytest.raises(SetupError, match="invalid nightly timer policy"):
+    with pytest.raises(SetupError, match="invalid finishing-chain timer policy"):
         nightly_timer_policy(invalid)
     data = json.loads(nightly_timer_policy().model_dump_json())
     invalid.write_text(json.dumps({**data, "command_seconds": 5.0}), encoding="utf-8")
@@ -49,7 +49,7 @@ def test_relative_installer_paths_are_refused(tmp_path: Path) -> None:
             NightlyInstaller(units, state, manager, timer_policy)
 
 
-def test_an_unfinished_removal_blocks_a_new_apply(
+def test_a_new_apply_finishes_an_interrupted_removal_first(
     installer: NightlyInstaller, tmp_path: Path
 ) -> None:
     bodies = _bodies(tmp_path)
@@ -58,17 +58,33 @@ def test_an_unfinished_removal_blocks_a_new_apply(
     with pytest.raises(SetupError, match="refused"):
         installer.remove()
     assert json.loads(installer.receipt.read_text(encoding="utf-8"))["phase"] == "removing"
-    with pytest.raises(SetupError, match="finish nightly remove"):
-        installer.apply(bodies)
+    (tmp_path / "fail").unlink()
+    before = len(_calls(tmp_path))
+    assert installer.apply(bodies)["changed"] is True
+    calls = _calls(tmp_path)[before:]
+    assert calls[0] == ["--user", "disable", "--now", "anamnema-finish.timer"]
+    assert calls[-1] == ["--user", "enable", "--now", "anamnema-finish.timer"]
+    assert json.loads(installer.receipt.read_text(encoding="utf-8"))["phase"] == "active"
 
 
-def test_a_change_of_unit_names_needs_a_removal_first(
+def test_renamed_units_retire_the_old_timer_before_the_new_one_starts(
     installer: NightlyInstaller, tmp_path: Path
 ) -> None:
-    installer.apply(_bodies(tmp_path))
-    renamed = {"anamnema-other.service": "[Service]\n", "anamnema-other.timer": "[Timer]\n"}
-    with pytest.raises(SetupError, match="unit names changed"):
-        installer.apply(renamed)
+    """0.2.0 installed anamnema-nightly.*; the next apply disables and deletes those first."""
+    old = {"anamnema-nightly.service": "[Service]\n", "anamnema-nightly.timer": "[Timer]\n"}
+    installer.apply(old)
+    before = len(_calls(tmp_path))
+    renamed = _bodies(tmp_path)
+    assert installer.apply(renamed) == {"changed": True, "units": sorted(renamed)}
+    calls = _calls(tmp_path)[before:]
+    assert calls[0] == ["--user", "disable", "--now", "anamnema-nightly.timer"]
+    assert calls[1] == ["--user", "stop", "anamnema-nightly.service"]
+    assert calls[-1] == ["--user", "enable", "--now", "anamnema-finish.timer"]
+    assert not (tmp_path / "units" / "anamnema-nightly.timer").exists()
+    assert not (tmp_path / "units" / "anamnema-nightly.service").exists()
+    assert sorted(json.loads(installer.receipt.read_text(encoding="utf-8"))["units"]) == sorted(
+        renamed
+    )
 
 
 def test_removal_skips_the_manager_for_units_already_deleted_by_hand(
@@ -132,3 +148,17 @@ def test_a_receipt_removed_by_another_run_before_the_lock_removes_nothing(
 
     monkeypatch.setattr(installer.files, "locked", racing)
     assert installer.remove() == {"removed": 0}
+
+
+def test_a_foreign_unit_under_the_new_name_is_refused_while_the_old_chain_still_works(
+    installer: NightlyInstaller, tmp_path: Path
+) -> None:
+    old = {"anamnema-nightly.service": "[Service]\n", "anamnema-nightly.timer": "[Timer]\n"}
+    installer.apply(old)
+    (tmp_path / "units" / "anamnema-finish.timer").write_text("[Timer]\nforeign\n")
+    before = len(_calls(tmp_path))
+    with pytest.raises(SetupError, match="did not write"):
+        installer.apply(_bodies(tmp_path))
+    assert len(_calls(tmp_path)) == before
+    assert (tmp_path / "units" / "anamnema-nightly.timer").exists()
+    assert json.loads(installer.receipt.read_text(encoding="utf-8"))["phase"] == "active"

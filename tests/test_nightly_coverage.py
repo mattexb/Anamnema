@@ -24,7 +24,7 @@ def test_a_nightly_configuration_that_cannot_be_read_is_refused(tmp_path: Path, 
     path = tmp_path / "nightly.json"
     if content is not None:
         path.write_bytes(content)
-    with pytest.raises(SetupError, match="invalid nightly configuration"):
+    with pytest.raises(SetupError, match="invalid finishing-chain configuration"):
         nightly_config(path)
 
 
@@ -113,7 +113,7 @@ def test_the_command_runs_the_chain_with_real_child_processes(
     config = _config(tmp_path, instance, executable=child, lesson_model_file=child)
     path = tmp_path / "nightly.json"
     path.write_text(config.model_dump_json(), encoding="utf-8")
-    assert main(["nightly", "--nightly-config", str(path), *kept]) == 0
+    assert main(["nightly", "--finish-config", str(path), *kept]) == 0
     record = json.loads(capsys.readouterr().out)
     assert record["failed"] == []
     assert any(stage["stage"] == "links" for stage in record["stages"])

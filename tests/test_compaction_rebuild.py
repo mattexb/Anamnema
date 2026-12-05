@@ -103,7 +103,7 @@ def test_the_window_hook_starts_the_rebuild_detached(
         cwd=tmp_path,
         config=tmp_path / "setup.json",
         state_dir=tmp_path / "s",
-        nightly_config=config_path,
+        finish_config=config_path,
     )
     payload = {
         "hook_event_name": "SessionStart",
@@ -117,7 +117,7 @@ def test_the_window_hook_starts_the_rebuild_detached(
     assert started
     assert started[0][1:6] == [
         "rebuild-session",
-        "--nightly-config",
+        "--finish-config",
         str(config_path),
         "--session",
         "s1",
@@ -141,7 +141,7 @@ def test_the_job_records_what_became_of_each_member(
     changes = {"b1": Change("2 added", 2, 100), "b2": Change("", 0, 100)}
     _job(monkeypatch, Graph, changes, [])
     args = argparse.Namespace(
-        nightly_config=config_path,
+        finish_config=config_path,
         session="s1",
         generation="100",
         config=None,
@@ -208,7 +208,7 @@ def test_a_moved_group_is_merged_and_published_for_its_session_only(
     built: list[dict[str, Any]] = []
     _job(monkeypatch, Graph, {"b1": Change("9 added", 9, 10), "b2": Change("", 0, 10)}, built)
     args = argparse.Namespace(
-        nightly_config=config_path,
+        finish_config=config_path,
         session="s1",
         generation="100",
         config=None,

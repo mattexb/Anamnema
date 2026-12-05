@@ -173,6 +173,11 @@ class RuntimeInstaller:
             private.save(tunnel.known_hosts_file, expected)
 
     def _credentials(self) -> None:
+        for entry, field in sorted(self.credentials()):
+            self.secrets.lookup(entry, field)
+
+    def credentials(self) -> set[tuple[str, str]]:
+        """The keyring items the model runtimes and the memory service read (entry, field)."""
         refs = {
             (
                 self.config.runtime.encoder.credential.entry,
@@ -182,8 +187,7 @@ class RuntimeInstaller:
         refs.update((entry.entry, entry.field) for entry in self.service.access)
         if self.execution.model_keyring_entry and self.execution.model_keyring_field:
             refs.add((self.execution.model_keyring_entry, self.execution.model_keyring_field))
-        for entry, field in refs:
-            self.secrets.lookup(entry, field)
+        return refs
 
     def verify(self) -> dict[str, object]:
         """Synthetic health inputs only; no notes, archive or private conversation is sent."""

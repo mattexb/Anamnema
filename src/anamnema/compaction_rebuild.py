@@ -101,7 +101,7 @@ def begin(config: NightlyConfig, session: str, generation: str) -> dict[str, Any
 def start(config_path: Path, session: str, transcript: Path) -> bool:
     """At a compaction: record and launch the session's rebuild, detached; False when there is
     nothing to rebuild."""
-    # The nightly chain loads the store driver; only a compaction start needs its config.
+    # The finishing chain loads the store driver; only a compaction start needs its config.
     from anamnema.nightly import nightly_config
 
     config = nightly_config(config_path)
@@ -109,7 +109,7 @@ def start(config_path: Path, session: str, transcript: Path) -> bool:
     if begin(config, session, generation) is None:
         return False
     path = record_path(config.state_directory, config.instance, session, generation)
-    command = [str(config.executable), "rebuild-session", "--nightly-config", str(config_path)]
+    command = [str(config.executable), "rebuild-session", "--finish-config", str(config_path)]
     command += ["--session", session, "--generation", generation, *config.common]
     with path.with_suffix(".log").open("wb") as out:
         os.chmod(out.name, 0o600)

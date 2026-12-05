@@ -48,7 +48,7 @@ STEPS = (
     Step("models", "Set up the tested notes, encoder and reranker models or reviewed API route"),
     Step("application", "Install the complete Anamnema memory application"),
     Step("claude", "Merge reviewed Claude hooks without replacing existing settings"),
-    Step("schedule", "Register the ordered local nightly workflow"),
+    Step("schedule", "Register the finishing chain's timer"),
     Step("verification", "Prove the installed conversation-to-correction workflow"),
 )
 

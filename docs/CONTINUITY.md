@@ -254,7 +254,7 @@ left. A source-verified briefing was built, delivered and acknowledged. The
 native judge's answer contained no instruction-file marker. With the registry
 configured, the worker was killed together with its parent and the next
 SessionStart removed its input folder and recovery record; no worker, record or
-temporary directory remained. The nightly replacement briefing was delivered by
+temporary directory remained. The finishing chain's replacement briefing was delivered by
 the `briefing-refresh` hook, with no reads left owed.
 
 ### Registered Worker Recovery

@@ -40,6 +40,6 @@ notes in its batch. Each apply attempt rotates its notes behind fresh pending
 notes, including missing answers; source failures cannot starve the store. Pending
 selection excludes inactive and wrong notes. Model/encoder errors remain visible
 and leave naming pending. `--sample N` with `--pending` names a seeded random draw of the
-pending notes (the same `--seed` draws the same notes), at most one batch. `anamnema nightly` runs `name-notes --pending` for up
+pending notes (the same `--seed` draws the same notes), at most one batch. `anamnema finish` runs `name-notes --pending` for up
 to `naming_rounds` batches, after entity linking and card rebuilds. Writes lock
 the note before comparing its judged text and source identities.

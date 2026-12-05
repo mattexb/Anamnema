@@ -257,7 +257,7 @@ notes of kind `web`, in three steps that never run inside the conversation:
 
 No step waits for a hand: after each new save the capture hook starts `anamnema web-run`
 detached, with the facts folder, the judge and the memory arguments the installer wrote on the
-hook (the judge is the nightly briefings' judge; the merge model is the installed notes model).
+hook (the judge is the finishing chain's briefings judge; the merge model is the installed notes model).
 The run extracts and stores `chain_batch` per round until nothing waits; one run at a time holds
 `worker_lock` in the capture folder, and a round with a failed extraction or store ends it, so a
 model that is down leaves the captures waiting for the next save. With no judge configured, each
@@ -774,7 +774,7 @@ weights are bundled.
 The graph implements notes, explicit identifier groups, retryable topics,
 repeat/retelling occurrences and bounded entity-card rebuilding with accountable
 manual entity lifecycle/link decisions and atomic manual card move commands.
-Entity-link persistence, subject-name search, the nightly finishing chain and
+Entity-link persistence, subject-name search, the finishing chain and
 the native installer are implemented and exercised. Source context retains the source algorithm's speaker-turn and citation-first text
 budgets, with an additional bounded raw-record scan and explicit partial status.
 

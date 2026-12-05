@@ -86,7 +86,7 @@ An interrupted run may leave a partial set of records. It does not earn a
 completed receipt; rerunning the same source verifies existing rows and completes
 the rest without duplicates. Keep original transcripts: no source/pending data
 is deleted by this module. A corrupt existing row is reported, not overwritten.
-The importer does not repair a graph, generate notes or register nightly jobs.
+The importer does not repair a graph, generate notes or register finishing-chain jobs.
 
 ## Verification
 

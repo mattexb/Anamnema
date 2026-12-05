@@ -97,7 +97,7 @@ snapshot is regenerated only past the rebuild threshold (KinTools task 113,
 `config/rebuild.json`): more than `min_changed_notes` notes, or more than
 `min_changed_share` of the notes it was built from, added, gone, or added, checked or
 rewritten after its build started (each build records when it started). Below the
-threshold the bundle stands and the result says what changed (`behind`); the nightly
+threshold the bundle stands and the result says what changed (`behind`); the finishing chain
 pass records it, and the next prompt in each session holding it says once that it is
 behind, with the count. A different briefing, speech or judge policy, a record that
 cannot show what it was built from, and a failed or partial build always rebuild; old
@@ -109,18 +109,18 @@ no page. When the same subject is asked again (`brief-ask` with the same words, 
 notes all within what it was given), the tail is read by a briefing built under it, with
 its question; a tail note a held build under it already took is not given twice.
 
-`anamnema nightly` rebuilds every bundle a session still holds; a changed ready
+`anamnema finish` rebuilds every bundle a session still holds; a changed ready
 rebuild is recorded as that bundle's replacement (`briefing_refresh.py`). On the
 next prompt the `briefing-refresh` UserPromptSubmit hook delivers the replacement
 page through `BriefStack.deliver` (a new required read) and drops the old page.
 It runs on UserPromptSubmit because SessionStart and Stop already hold the
 continuity lock; a failure is a visible notice and never blocks the prompt.
 `anamnema install` registers that hook and the finishing chain's timer (every three
-hours, day and night, `nightly_timer.json`); `anamnema nightly --nightly-config FILE` runs the same
+hours, day and night, `finish_timer.json`); `anamnema finish --finish-config FILE` runs the same
 chain by hand.
 
 A compaction rebuilds the held briefings at once (KinTools memory plan step 10). When the
-recall deployment names its `nightly_config`, the `window-hook` at the compaction's
+recall deployment names its `finish_config`, the `window-hook` at the compaction's
 SessionStart records the session's held set under a generation named by the transcript's size
 (a second start for the same compaction starts nothing; an earlier rebuild of the session still
 running is marked replaced) and launches `anamnema rebuild-session` detached. Under the finishing

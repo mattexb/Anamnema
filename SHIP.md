@@ -69,6 +69,12 @@ silence does not accept a finding.
 - Scan files before committing with `gitleaks dir --no-banner .`; scan the
   resulting commit with `gitleaks git --no-banner --log-opts=-1 .`. Missing tools
   or scan failures are reported and block completion, not silently skipped.
+- Check every name a user sees or types (commands, units, timers, config files and
+  keys, result fields) says what the thing does. A misleading name found after a
+  release makes users remove what they installed to get the right one.
+- Check everything the change makes the installer put on a machine is documented:
+  what it is, how to stop it, change it, run it by hand and remove it, and that
+  `anamnema uninstall` removes it.
 
 ### Documentation
 
@@ -137,7 +143,7 @@ Before `staging` is merged into `main`, demonstrate on `staging`:
    original source -> correction -> updated card/briefing, retaining the trace.
 2. Failure, interruption, replay, malformed replies, unavailable dependencies
    and mixed-assistant access with isolated data; not only mocked success.
-3. Native Claude continuity and complete operation/nightly commands.
+3. Native Claude continuity and complete operation/finishing-chain commands.
 4. End-to-end single-machine Linux setup, including the reviewed clean-VM local
    notes-model test. Only tested backend/platform paths count as supported.
 5. Full application gates, inspected wheel/archive contents, and installation

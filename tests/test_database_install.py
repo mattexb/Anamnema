@@ -94,6 +94,9 @@ class Vault:
         self.values[(entry, field)] = value
         self.order.append(f"{entry}:{field}")
 
+    def clear(self, entry: str, field: str) -> bool:
+        return self.values.pop((entry, field), None) is not None
+
 
 GRAPH_CREDENTIAL_FIELD = "password"  # the keyring field that holds the graph login
 TARGETS = DatabaseTargets(
@@ -362,3 +365,117 @@ def test_timing_bounds_are_not_bound_inputs(setup, tmp_path):
     slower = installer.policy.model_copy(update={"ready_wait_seconds": 999.0})
     other = DatabaseInstaller(slower, TARGETS, host, host, vault, tmp_path / "y")
     assert other.inputs == installer.inputs
+
+
+def test_remove_stops_the_database_and_deletes_its_files_credentials_and_receipt(setup):
+    installer, host, vault = setup
+    installer.apply("mongodb")
+    host.installed.add(installer.policy.mongodb.package_probe)
+    before = len(host.calls)
+    result = installer.remove("mongodb")
+    assert result == {"database": "mongodb", "removed": True, "credentials_cleared": 2}
+    removal = [" ".join(c["argv"][2:]) for c in host.calls[before:]]
+    assert removal[:2] == [
+        "systemctl disable --now mongod.service",
+        "systemctl unmask mongod.service",
+    ]
+    policy = installer.policy.mongodb
+    assert removal[2] == " ".join(
+        [
+            "rm -rf --one-file-system --",
+            str(policy.data_directory),
+            str(policy.config_file),
+            str(policy.keyring),
+            str(policy.source_file),
+        ]
+    )
+    assert vault.values == {}
+    assert not (installer.state / "mongodb.json").exists()
+    assert installer.remove("mongodb") == {"database": "mongodb", "removed": False}
+
+
+def test_remove_without_a_receipt_or_state_touches_nothing(setup):
+    installer, host, _vault = setup
+    assert installer.remove("neo4j") == {"database": "neo4j", "removed": False}
+    installer.state.mkdir(mode=0o700)
+    assert installer.remove("neo4j") == {"database": "neo4j", "removed": False}
+    assert host.calls == []
+
+
+def test_a_failed_file_removal_keeps_the_receipt_for_a_rerun(setup):
+    installer, host, vault = setup
+    installer.apply("neo4j")
+    host.fail = {"rm -rf"}
+    with pytest.raises(SetupError, match="neo4j file removal failed"):
+        installer.remove("neo4j")
+    assert installer.plan()["neo4j"]["state"] == "managed"
+    assert vault.values
+    host.fail = set()
+    assert installer.remove("neo4j")["removed"] is True
+
+
+def test_remove_refuses_paths_too_shallow_to_delete_as_root(setup):
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    shallow = installer.policy.mongodb.model_copy(update={"data_directory": Path("/var")})
+    installer.policy = installer.policy.model_copy(update={"mongodb": shallow})
+    before = len(host.calls)
+    with pytest.raises(SetupError, match="too shallow"):
+        installer.remove("mongodb")
+    assert len(host.calls) == before
+
+
+def test_remove_refuses_a_receipt_made_for_other_settings(setup):
+    installer, host, vault = setup
+    installer.apply("mongodb")
+    receipt = installer.state / "mongodb.json"
+    data = Receipt.model_validate_json(receipt.read_text()).model_copy(update={"inputs": "other"})
+    receipt.write_text(data.model_dump_json())
+    before = len(host.calls)
+    with pytest.raises(SetupError, match="made for other settings; nothing removed"):
+        installer.remove("mongodb")
+    assert len(host.calls) == before
+    assert vault.values
+
+
+def test_a_failed_stop_keeps_the_data_and_the_receipt(setup):
+    installer, host, vault = setup
+    installer.apply("mongodb")
+    host.installed.add(installer.policy.mongodb.package_probe)
+    host.fail = {"disable --now"}
+    with pytest.raises(SetupError, match="mongodb stop failed"):
+        installer.remove("mongodb")
+    assert not any("rm -rf" in " ".join(c["argv"]) for c in host.calls)
+    assert (installer.state / "mongodb.json").exists()
+    assert vault.values
+
+
+def test_a_database_whose_package_is_gone_is_not_stopped(setup):
+    installer, host, _vault = setup
+    installer.apply("neo4j")
+    host.installed.discard(installer.policy.neo4j.package_probe)
+    before = len(host.calls)
+    assert installer.remove("neo4j")["removed"] is True
+    removal = [" ".join(c["argv"][2:]) for c in host.calls[before:]]
+    assert not any(step.startswith("systemctl disable") for step in removal)
+
+
+class Intents:
+    def __init__(self) -> None:
+        self.requests: list[str] = []
+
+    def intend(self, request: str) -> list[str]:
+        self.requests.append(request)
+        return ["-o", f"Anamnema::Operation=anamnema-{request}"]
+
+
+def test_each_database_install_saves_its_intent_before_apt_runs(setup):
+    installer, host, _vault = setup
+    intents = Intents()
+    installer.packages = intents
+    installer.apply("mongodb")
+    installer.apply("neo4j")
+    assert intents.requests == ["mongodb", "neo4j"]
+    installs = [c["argv"] for c in host.calls if "DEBIAN_FRONTEND=noninteractive" in c["argv"]]
+    assert "Anamnema::Operation=anamnema-mongodb" in installs[0]
+    assert "Anamnema::Operation=anamnema-neo4j" in installs[1]

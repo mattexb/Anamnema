@@ -53,7 +53,9 @@ ERROR_CHARACTERS = 300
 
 def add_rebuild_session(parser: argparse.ArgumentParser) -> None:
     """``anamnema rebuild-session --nightly-config FILE --session ID --generation G``."""
-    parser.add_argument("--nightly-config", type=Path, required=True)
+    parser.add_argument(
+        "--finish-config", "--nightly-config", dest="finish_config", type=Path, required=True
+    )
     parser.add_argument("--session", required=True)
     parser.add_argument("--generation", required=True)
     for option in ("config", "archive-config", "memory-config"):
@@ -78,7 +80,7 @@ def resolver_for(
 
 def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
     """Rebuild the recorded members by groups, recording what became of each."""
-    config = nightly_config(args.nightly_config)
+    config = nightly_config(args.finish_config)
     path = record_path(config.state_directory, config.instance, args.session, args.generation)
     record = update(path, pid=os.getpid())
     names = [str(m) for m in cast(list[object], record.get("members") or [])]

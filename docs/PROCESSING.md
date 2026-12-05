@@ -162,7 +162,7 @@ model call on this failure or on any dry-run.
 Extraction apply implements model calls, structural output/source checks and
 incremental verified notes. Separate memory commands implement topic placement,
 repeat decisions, lessons and manual cards; they are not implied by successful
-extraction. The separate `nightly` command chains entity links, stale cards,
+extraction. The separate `finish` command chains entity links, stale cards,
 naming, lessons and held-briefing rebuilding; see [OPERATIONS.md](OPERATIONS.md).
 A completed three-stage window is not, by itself, a completed finishing chain.
 

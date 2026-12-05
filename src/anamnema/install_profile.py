@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import AliasChoices, Field, ValidationError, model_validator
 
 from anamnema.native_commands import NativeCommandPolicy
 from anamnema.runtime_install import RuntimeInstallation
@@ -18,6 +18,9 @@ class InstallProfile(StrictModel):
     runtime: RuntimeInstallation
     native_commands: NativeCommandPolicy
     dpkg_query: Path
+    # apt's transaction history: uninstall purges what the installer's own transactions added.
+    apt_history: Path = Path("/var/log/apt")
+    apt_history_max_bytes: int = Field(default=16777216, gt=0)
     prerequisite_packages: tuple[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9+.-]*$")], ...] = (
         "ca-certificates",
         "curl",
@@ -39,11 +42,17 @@ class InstallProfile(StrictModel):
     capture_policy_file: Path
     recall_deployment_file: Path
     refresh_deployment_file: Path
-    nightly_file: Path
+    # The finishing chain's file; profiles written for 0.2.0 still name it nightly_file.
+    finish_file: Path = Field(validation_alias=AliasChoices("finish_file", "nightly_file"))
     claude_settings: Path
     worker_policy_file: Path | None = None
-    nightly_policy_file: Path | None = None
+    finish_policy_file: Path | None = Field(
+        default=None, validation_alias=AliasChoices("finish_policy_file", "nightly_policy_file")
+    )
     hook_policy_file: Path | None = None
+    # The folders the operator made for this installation (configuration, data, state):
+    # `anamnema uninstall --apply` deletes them whole, after everything it removes by receipt.
+    owned_roots: tuple[Path, ...] = ()
     max_profile_bytes: int = Field(default=1048576, gt=0, le=1048576)
 
     @model_validator(mode="after")
@@ -54,6 +63,7 @@ class InstallProfile(StrictModel):
                 self.state_root,
                 self.database_state,
                 self.dpkg_query,
+                self.apt_history,
                 self.memory_file,
                 self.database_policy_file,
                 self.memory_service_file,
@@ -63,10 +73,10 @@ class InstallProfile(StrictModel):
                 self.capture_policy_file,
                 self.recall_deployment_file,
                 self.refresh_deployment_file,
-                self.nightly_file,
+                self.finish_file,
                 self.claude_settings,
                 self.worker_policy_file,
-                self.nightly_policy_file,
+                self.finish_policy_file,
                 self.hook_policy_file,
             )
             if value is not None
@@ -77,6 +87,20 @@ class InstallProfile(StrictModel):
             raise ValueError("installation owner and absolute deployment paths must agree")
         if self.state_root == self.state_root.parent:
             raise ValueError("installation state must not be a filesystem root")
+        home = Path.home()
+        for root in self.owned_roots:
+            if (
+                not root.is_absolute()
+                or ".." in root.parts
+                or root == root.parent
+                or root == home
+                or root in home.parents
+                or self.claude_settings.is_relative_to(root)
+            ):
+                raise ValueError(
+                    "owned roots must be absolute folders, never a filesystem root, home, a "
+                    "parent of home or one holding the Claude settings"
+                )
         return self
 
 

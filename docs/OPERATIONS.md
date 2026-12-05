@@ -1,7 +1,7 @@
 # Operations Contract
 
 The installed `anamnema` command owns import, processing, storage, review,
-correction and recovery. `batch-window` owns archive/extract/store; `nightly`
+correction and recovery. `batch-window` owns archive/extract/store; `finish`
 owns the separate finishing chain. A single successful stage does not mean the
 whole memory batch is finished.
 
@@ -39,8 +39,8 @@ handle cannot advance state. Attempt/metric/state/input limits are configured.
 the actual archive, extraction and storage engines. The `batch-window` command
 can prepare closed windows, run/resume those three stages and inspect their
 journals without a live model or input file. Finishing stages and the complete
-nightly command are separate from that window journal. A completed window job explicitly reports
-`nightly_complete: false`.
+`finish` command are separate from that window journal. A completed window job explicitly reports
+`finish_complete: false`.
 
 ### Prepared Window Inputs
 
@@ -122,10 +122,10 @@ existing published files are never silently replaced. Transport errors report
 their category and retained progress; invalid ranges and corrupt pins are
 rejected. See [download recovery](RESOURCE_RECOVERY.md) for the contract and tests.
 
-## Nightly Finishing
+## The Finishing Chain
 
 ```sh
-anamnema nightly --nightly-config FILE --config SETUP --archive-config ARCHIVE --memory-config MEMORY
+anamnema finish --finish-config FILE --config SETUP --archive-config ARCHIVE --memory-config MEMORY
 ```
 
 The configured installed command runs entity linking, stale-card rebuilding,
@@ -139,20 +139,55 @@ saved and returned `failed` list.
 Failed child diagnostics are bounded and retained only in the private run file;
 the returned/printed record reports `diagnostic_kept`, not the diagnostic text.
 Replacements are delivered through the briefing-refresh prompt hook and retain
-required-read debt. The installer sets up the timer `anamnema-nightly.timer`:
+required-read debt. The installer sets up the timer `anamnema-finish.timer`:
 every three hours, day and night (00:20, 03:20, 06:20 and so on, up to 10 minutes of
-random delay), catching up after the machine was off (`nightly_timer.json`). No work
+random delay), catching up after the machine was off (`finish_timer.json`). No work
 waits for a night the machine may not be on, and a capture's own advice notes do not wait
 for the chain at all: the capture worker places them in lessons right after the capture.
-The command keeps the name `nightly` so existing installs keep their units. Check it with
-`systemctl --user list-timers anamnema-nightly.timer`. The chain does not automatically plan new transcript windows:
-`batch-window` remains an explicit operation over closed, prepared inputs.
+The chain does not automatically plan new transcript windows: `batch-window` remains an
+explicit operation over closed, prepared inputs.
+
+Versions up to 0.2.0 called the chain `nightly`: the command `anamnema nightly`, the option
+`--nightly-config`, the timer `anamnema-nightly.timer` and the profile fields `nightly_file`
+and `nightly_policy_file`. The old command, option and fields are still accepted. The next
+`anamnema install --apply` disables and removes the old timer and its service, then installs
+`anamnema-finish.timer`, so the two never run together.
+
+### Check, stop, change and run it
+
+With the worked example's folders (`$C` is `~/.config/anamnema`):
+
+```sh
+systemctl --user list-timers anamnema-finish.timer     # when it ran and runs next
+journalctl --user -u anamnema-finish.service -n 50     # what the last runs printed
+systemctl --user stop anamnema-finish.timer            # stop it until the next login
+systemctl --user disable --now anamnema-finish.timer   # stop it for good
+systemctl --user enable --now anamnema-finish.timer    # start it again
+systemctl --user start anamnema-finish.service         # run it once now, as the timer does
+```
+
+Running it by hand outside systemd takes the same arguments the timer passes:
+
+```sh
+anamnema finish --finish-config "$C/finish.json" --config "$C/setup.json" \
+  --archive-config "$C/archive.json" --memory-config "$C/memory.json"
+```
+
+To change the schedule, copy the packaged `finish_timer.json` next to your configuration,
+edit it and name the copy in the profile's `finish_policy_file`, then run `anamnema install
+--apply` again. Its fields: `unit_name` (the unit's name without `.timer`), `on_calendar` (a
+systemd calendar expression; the default `*-*-* 00/3:20:00` is every three hours at twenty
+past), `randomized_delay_seconds` (a random wait added to each start, so machines do not all
+start at once), `persistent` (`true` runs a start missed while the machine was off as soon
+as it is on again), `timeout_start_seconds` (a run longer than this is stopped),
+`command_seconds` and `max_state_bytes` (the installer's own bounds). `anamnema uninstall`
+removes the timer and its service with everything else.
 
 ## Verification
 
 `anamnema install --apply` ends with its `verify` stage: databases, models,
 services, authenticated health, hooks and timer. On a clean Debian 13 machine the
-installed system passed ordered processing, replay after interruption, nightly
+installed system passed ordered processing, replay after interruption, finishing-chain
 registration, the real-model finishing run, a source-backed correction and the
 card and briefing refresh. Nothing here changes a live service without a
 configuration file and an explicit `--apply`.

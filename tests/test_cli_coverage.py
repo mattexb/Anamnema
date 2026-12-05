@@ -33,7 +33,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
         "link-entities": ["link-entities", "--instance", "fixture"],
         "rebuild-session": [
             "rebuild-session",
-            "--nightly-config",
+            "--finish-config",
             config,
             "--generation",
             "7",
@@ -52,7 +52,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
             "--judge-config",
             config,
         ],
-        "nightly": ["nightly", "--nightly-config", config],
+        "nightly": ["nightly", "--finish-config", config],
         "briefing-refresh": ["briefing-refresh", "--deployment", deployment],
         "web-capture": ["web-capture", "--web-dir", str(folder / "web")],
     }

@@ -20,7 +20,7 @@ from anamnema.substrates.claude_speech import ClaudeSpeechReader
 
 
 class WindowStages:
-    """The core three stages are not a completed nightly/finishing workflow."""
+    """The core three stages are not a completed finishing chain."""
 
     def __init__(
         self,

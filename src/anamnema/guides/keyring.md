@@ -46,7 +46,7 @@ Desktop login can unlock the login keyring through the user's authentication
 session; [GNOME documents that mechanism](https://wiki.gnome.org/Projects/GnomeKeyring/Pam).
 Access before login or from a system service is not supported. Enabling
 background services alone is not a secure unlock method. Do not edit PAM merely
-to follow this guide or remove the keyring password to make a nightly job run.
+to follow this guide or remove the keyring password to make a scheduled job run.
 
 The wizard records who should run each component and whether work must continue
 while logged out; `anamnema install` refuses `run_when_logged_out: true`.

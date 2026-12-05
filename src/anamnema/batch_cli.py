@@ -66,7 +66,7 @@ def run_window_batch(args: argparse.Namespace) -> dict[str, Any]:
             "input": manifest.identity,
             "scope": "archive-extract-store",
             "infrastructure_accessed": False,
-            "nightly_complete": False,
+            "finish_complete": False,
         }
     with window_runtime(config, args.input) as core:
         journal = BatchJournal(config.jobs_root, core.plan(), policy, identity=args.resume)
@@ -85,6 +85,6 @@ def _report(state: BatchState) -> dict[str, Any]:
         "session": state.plan.session,
         "scope": "archive-extract-store",
         "complete": state.complete,
-        "nightly_complete": False,
+        "finish_complete": False,
         "stages": [stage.model_dump(mode="json") for stage in state.stages],
     }

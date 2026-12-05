@@ -36,6 +36,7 @@ from anamnema.memory_config import load_memory
 from anamnema.native_commands import NativeProbe, NativeRunner
 from anamnema.nightly import nightly_config
 from anamnema.nightly_install import NightlyInstaller, nightly_timer_policy, render_nightly
+from anamnema.package_ledger import AptHistory
 from anamnema.readiness import ServiceNotReady, wait_ready
 from anamnema.recall_hook import recall_binding, recall_deployment, recall_policy
 from anamnema.result_hook import result_bindings, result_hook_policy
@@ -75,13 +76,26 @@ class NativeInstaller:
             graph_user_field=self.memory.user_field,
             graph_password_field=self.memory.password_field,
         )
+        probe = NativeProbe(self.runner, profile.dpkg_query)
+        policy = database_policy(profile.database_policy_file)
+        self.packages = AptHistory(
+            profile.apt_history,
+            profile.database_state,
+            {
+                "prerequisites": profile.prerequisite_packages,
+                "mongodb": policy.mongodb.packages,
+                "neo4j": policy.neo4j.packages,
+            },
+            profile.apt_history_max_bytes,
+        )
         self.databases = DatabaseInstaller(
-            database_policy(profile.database_policy_file),
+            policy,
             targets,
             self.runner,
-            NativeProbe(self.runner, profile.dpkg_query),
+            probe,
             self.runtime.secrets,
             profile.database_state,
+            packages=self.packages,
         )
         self.capture = capture_deployment(profile.capture_deployment_file)
         self.capture_policy = capture_queue_policy(profile.capture_policy_file)
@@ -97,7 +111,7 @@ class NativeInstaller:
             raise SetupError(
                 "installation briefing refresh deployment cannot be read or validated"
             ) from exc
-        self.nightly = nightly_config(profile.nightly_file)
+        self.nightly = nightly_config(profile.finish_file)
         self.hook_policy = claude_hook_policy(profile.hook_policy_file)
         self.hooks = ClaudeHookInstaller(
             profile.claude_settings, profile.state_root / "hooks", self.hook_policy
@@ -106,7 +120,7 @@ class NativeInstaller:
             profile.runtime.manager.units_directory,
             profile.state_root / "nightly-units",
             profile.runtime.manager.systemctl,
-            nightly_timer_policy(profile.nightly_policy_file),
+            nightly_timer_policy(profile.finish_policy_file),
         )
         self.capture_install = capture_installation(
             profile.runtime.runtime.executable,
@@ -175,14 +189,18 @@ class NativeInstaller:
                 self.nightly.lesson_model_file,
             )
         ):
-            raise SetupError("nightly command or notes identity differs from the installed runtime")
+            raise SetupError(
+                "finishing-chain command or notes identity differs from the installed runtime"
+            )
         if tuple(self.nightly.common) != self._common():
-            raise SetupError("nightly stages must use the installed store configuration")
+            raise SetupError("finishing-chain stages must use the installed store configuration")
         if (
             self.nightly.extraction_config != p.runtime.extraction_file
             or self.nightly.search_config != runtime.search_file
         ):
-            raise SetupError("nightly stages must use the installed execution and search policies")
+            raise SetupError(
+                "finishing-chain stages must use the installed execution and search policies"
+            )
 
     def _validate_ports(self) -> None:
         if (
@@ -213,13 +231,15 @@ class NativeInstaller:
                     source_text(self.nightly.briefings.judge_config, self.profile.max_profile_bytes)
                 )
             except (OSError, ValidationError) as exc:
-                raise SetupError("installed nightly judge configuration is invalid") from exc
+                raise SetupError(
+                    "installed finishing-chain judge configuration is invalid"
+                ) from exc
             registries.append(judge.registry)
         selected = next((registry for registry in registries if registry is not None), None)
         if selected is None:
             return
         if any(registry != selected for registry in registries):
-            raise SetupError("continuity, snapshot and nightly judge registries must agree")
+            raise SetupError("continuity, snapshot and finishing-chain judge registries must agree")
         if selected.records_dir != self.profile.state_root / "worker-records":
             raise SetupError("worker registry records must use the installation state directory")
         if selected.folder_roots != (self.snapshot_worker.input_root,):
@@ -242,7 +262,7 @@ class NativeInstaller:
             p.capture_policy_file,
             p.recall_deployment_file,
             p.refresh_deployment_file,
-            p.nightly_file,
+            p.finish_file,
             p.runtime.extraction_file,
         }
         paths.update(
@@ -250,7 +270,7 @@ class NativeInstaller:
             for path in (
                 p.database_policy_file,
                 p.worker_policy_file,
-                p.nightly_policy_file,
+                p.finish_policy_file,
                 p.hook_policy_file,
             )
             if path is not None
@@ -370,9 +390,7 @@ class NativeInstaller:
 
     def _timer_units(self) -> dict[str, str]:
         p, r = self.profile, self.profile.runtime.runtime
-        return render_nightly(
-            r.executable, p.nightly_file, self._common(), r.cwd, self.timer.policy
-        )
+        return render_nightly(r.executable, p.finish_file, self._common(), r.cwd, self.timer.policy)
 
     def plan(self) -> dict[str, object]:
         return {
@@ -385,7 +403,7 @@ class NativeInstaller:
             "runtimes": self.runtime.plan(),
             "application_units": sorted(self.application_units.plan(self._units())),
             "hooks": self.hooks.plan(self._bindings()),
-            "nightly": self.timer.plan(self._timer_units()),
+            "finish": self.timer.plan(self._timer_units()),
             "requires": [
                 "Debian 13",
                 "logged-in user with unlocked Secret Service",
@@ -468,7 +486,7 @@ class NativeInstaller:
     def _databases(self) -> Metrics:
         for name in ("mongodb", "neo4j"):
             self.databases.apply(name)
-        return {"verified": 2}
+        return {"verified": 2, "packages_added": len(self.packages.added())}
 
     def _prerequisites(self) -> Metrics:
         prefix = list(self.databases.policy.privileged)
@@ -487,6 +505,11 @@ class NativeInstaller:
             ],
         )
         for command in commands:
+            if "install" in command:
+                # The marker goes into this exact command, so apt's history ties its packages
+                # to this installation (package_ledger).
+                at = command.index("--")
+                command = [*command[:at], *self.packages.intend("prerequisites"), *command[at:]]
             result = self.runner(command, None, self.databases.policy.command_seconds, None)
             if result.code:
                 raise SetupError(
@@ -573,5 +596,5 @@ class NativeInstaller:
             None,
         )
         if result.code:
-            raise SetupError("installed nightly timer is not active")
+            raise SetupError("installed finishing-chain timer is not active")
         return {"verified": True}
