@@ -10,6 +10,10 @@ from pydantic import Field, ValidationError, model_validator
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
 
+# Hook input is read once, before the policy that bounds it is loaded, so a Stop retry is
+# recognised even when that policy is broken. This is the ceiling no policy may raise.
+NATIVE_INPUT_CEILING_BYTES = 64 * 1024 * 1024
+
 
 class ContinuityConfig(StrictModel):
     """Native input never chooses its assistant or state root."""
@@ -36,7 +40,7 @@ class ContinuityConfig(StrictModel):
 class ContinuityPolicy(StrictModel):
     """External event names, bounds, permissions and acknowledgement markers."""
 
-    max_input_bytes: int = Field(gt=0)
+    max_input_bytes: int = Field(gt=0, le=NATIVE_INPUT_CEILING_BYTES)
     max_content_bytes: int = Field(gt=0)
     max_state_bytes: int = Field(gt=0)
     max_pending: int = Field(gt=0)

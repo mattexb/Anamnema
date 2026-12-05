@@ -65,19 +65,19 @@ def test_apply_keeps_foreign_settings_repeats_cleanly_and_remove_restores(tmp_pa
     installer, settings = _setup(tmp_path)
     desired = _bindings(tmp_path)
     assert installer.plan(desired)["changed"] is True
-    assert installer.apply(desired) == {"changed": True, "hooks": 3}
+    assert installer.apply(desired) == {"changed": True, "hooks": 3, "read_rules": 0}
     document = _read(settings)
     assert document["model"] == "opus"
     assert document["hooks"]["Stop"][0] == FOREIGN
     assert len(document["hooks"]["Stop"]) == 2
     assert os.stat(settings).st_mode & 0o777 == 0o644
-    assert installer.apply(desired) == {"changed": False, "hooks": 3}
+    assert installer.apply(desired) == {"changed": False, "hooks": 3, "read_rules": 0}
     upgraded = _bindings(tmp_path, producer=900.0)
     assert installer.apply(upgraded)["changed"] is True
     assert _read(settings)["hooks"]["PreCompact"][0]["hooks"][0]["timeout"] == 960.0
-    assert installer.remove() == {"removed": 3}
+    assert installer.remove() == {"removed": 3, "read_rules_removed": 0}
     assert _read(settings) == {"model": "opus", "hooks": {"Stop": [FOREIGN]}}
-    assert installer.remove() == {"removed": 0}
+    assert installer.remove() == {"removed": 0, "read_rules_removed": 0}
 
 
 def test_an_edited_owned_hook_refuses_and_writes_nothing(tmp_path: Path) -> None:
@@ -108,7 +108,7 @@ def test_an_interrupted_write_resolves_to_the_set_the_file_holds(
     )
     installer.receipt.write_text(receipt.model_dump_json(), encoding="utf-8")
     assert installer.apply(new)["changed"] is (not landed)
-    assert installer.remove() == {"removed": 3}
+    assert installer.remove() == {"removed": 3, "read_rules_removed": 0}
     assert _read(settings) == {"model": "opus", "hooks": {"Stop": [FOREIGN]}}
 
 
@@ -180,3 +180,49 @@ def test_a_fresh_login_without_the_settings_directory_gets_one_private_level(
     blocked_directory_bindings = _bindings(tmp_path)
     with pytest.raises(SetupError, match="not a directory"):
         target.apply(blocked_directory_bindings)
+
+
+def test_read_rules_land_with_the_hooks_and_leave_with_them(tmp_path: Path) -> None:
+    installer, settings = _setup(tmp_path)
+    document = _read(settings)
+    document["permissions"] = {"allow": ["Bash(git status)"]}
+    settings.write_text(json.dumps(document), encoding="utf-8")
+    rule = "Read(//var/lib/state/**)"
+    planned = installer.plan(_bindings(tmp_path), (rule,))
+    assert planned["changed"] is True
+    assert planned["read_rules"] == [rule]
+    assert installer.apply(_bindings(tmp_path), (rule,))["read_rules"] == 1
+    assert _read(settings)["permissions"]["allow"] == ["Bash(git status)", rule]
+    receipt = HookReceipt.model_validate_json(installer.receipt.read_bytes())
+    assert receipt.desired_reads == (rule,)
+    assert installer.apply(_bindings(tmp_path), (rule,))["changed"] is False
+    assert installer.remove() == {"removed": 3, "read_rules_removed": 1}
+    assert _read(settings)["permissions"] == {"allow": ["Bash(git status)"]}
+    assert _read(settings)["hooks"] == {"Stop": [FOREIGN]}
+
+
+def test_an_interrupted_write_takes_out_either_recorded_read_set(tmp_path: Path) -> None:
+    installer, settings = _setup(tmp_path)
+    old, new = "Read(//old/**)", "Read(//new/**)"
+    installer.apply(_bindings(tmp_path), (old,))
+    document = _read(settings)
+    document["permissions"]["allow"] = [new]
+    settings.write_text(json.dumps(document), encoding="utf-8")
+    receipt = HookReceipt.model_validate_json(installer.receipt.read_bytes())
+    interrupted = receipt.model_copy(
+        update={"phase": "writing", "previous_reads": (old,), "desired_reads": (new,)}
+    )
+    installer.receipt.write_text(interrupted.model_dump_json(), encoding="utf-8")
+    assert installer.remove()["read_rules_removed"] == 2
+    assert _read(settings)["permissions"] == {"allow": []}
+
+
+def test_a_receipt_written_before_read_rules_still_loads(tmp_path: Path) -> None:
+    installer, settings = _setup(tmp_path)
+    installer.apply(_bindings(tmp_path))
+    raw = json.loads(installer.receipt.read_text(encoding="utf-8"))
+    raw.pop("previous_reads")
+    raw.pop("desired_reads")
+    installer.receipt.write_text(json.dumps(raw), encoding="utf-8")
+    assert installer.remove() == {"removed": 3, "read_rules_removed": 0}
+    assert "permissions" not in _read(settings)

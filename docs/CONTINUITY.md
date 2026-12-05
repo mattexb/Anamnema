@@ -297,8 +297,14 @@ session with their own setsid are outside this boundary.
 `anamnema continuity start --continuity-config FILE` and `stop` consume bounded
 Claude event JSON on stdin and return native JSON. The configured event name
 must match the invoked command. Start adds context; Stop blocks while explicit
-reads remain owed, including when `stop_hook_active` is true. It does not bypass
-unfulfilled debt to avoid a loop. Files remain available and actionable.
+reads remain owed, once per turn: when `stop_hook_active` is true the turn already
+continued for that block, so Stop answers with a `systemMessage` naming what is still
+unread and lets the turn end. The debt is not dropped: it stays owed and the next turn's
+Stop blocks again. A read that cannot happen (a denied permission, a missing file) would
+otherwise keep the turn looping and spending tokens without end. A failing gate follows
+the same rule, even when its own policy or configuration cannot load: Claude's
+`stop_hook_active` is read from the input before either, under a fixed 64 MiB ceiling no
+policy may raise, so it blocks once, then reports. Files remain available and actionable.
 
 `anamnema continuity snapshot --continuity-config FILE --session ID --file FILE`
 stages an explicitly supplied snapshot without invoking a model or touching a

@@ -338,7 +338,7 @@ installed, and apply refuses it); `runtimes.assets` lists the five downloads;
 `PreCompact`, `PreToolUse`, `SessionEnd`, `SessionStart`, `Stop` and `UserPromptSubmit`
 (`PostToolUse` holds two groups: notes after a tool's result, and the web capture bound to
 `WebSearch|WebFetch`, which saves under `state_root/web-pending`); `finish.units` holds the
-finishing chain's service and timer; `parent_death_cleanup_configured` is `true`.
+finishing chain's service and timer; `hooks.read_rules` names the two read rules; `parent_death_cleanup_configured` is `true`.
 
 ```sh
 anamnema install --profile "$C/installation.json" --apply --allow-downloads
@@ -359,7 +359,12 @@ anamnema install --status JOB --state-root "$S/installation" --instance main
 Running apply again on a finished installation replays it and checks live
 health again; `--status` reads the journal of job `JOB` (the `job` field of the
 apply report). Open a new Claude Code session: the hooks are in
-`~/.claude/settings.json`, next to any you already had.
+`~/.claude/settings.json`, next to any you already had. So are two read rules in
+`permissions.allow`, `Read(/$S/continuity/**)` and `Read(/$S/briefings/**)` (the
+profile's continuity `state_root` and `briefing_root`): the hooks tell Claude to read the
+identity, snapshot and briefing files there, and without the rules Claude Code would ask
+on every session, or refuse when it runs without a terminal (`claude -p`). A rule you
+already had stays yours.
 
 ### 7. Uninstall
 
@@ -372,7 +377,7 @@ uv tool uninstall anamnema
 The first command only lists what would go. `--apply` removes everything the
 installation put on the machine, the memory included: there is no keep option
 and no backup, so copy anything you want to keep first. In this order it removes
-the finishing chain's timer, the Claude Code hooks (yours stay), the application
+the finishing chain's timer, the Claude Code hooks and the two read rules (yours stay), the application
 and model services, MongoDB and Neo4j with their data, configuration, apt source
 and signing key, the database passwords and the four access tokens in the
 keyring, the system packages the installation added (dependencies included;

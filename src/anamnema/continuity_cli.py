@@ -4,12 +4,13 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 from anamnema.archive_access import connect, keyring_uri
 from anamnema.archive_mongo import MongoArchive
 from anamnema.continuity import Continuity
 from anamnema.continuity_config import (
+    NATIVE_INPUT_CEILING_BYTES,
     ContinuityConfig,
     ContinuityPolicy,
     continuity_config,
@@ -23,7 +24,11 @@ from anamnema.snapshot_policy import producer_policy, worker_config
 from anamnema.snapshot_producer import SnapshotProducer
 from anamnema.snapshot_sync import SnapshotSync
 from anamnema.speech_policy import speech_policy
-from anamnema.substrates.claude_hooks import continuity_event, continuity_output
+from anamnema.substrates.claude_hooks import (
+    CLAUDE_STOP_ACTIVE,
+    continuity_event,
+    continuity_output,
+)
 from anamnema.substrates.claude_snapshot import precompact_event
 
 
@@ -73,10 +78,35 @@ def _sync(
 
 
 def _payload(stream: TextIO, limit: int) -> object:
-    raw = stream.read(limit + 1)
+    return _bounded(stream.read(limit + 1), limit)
+
+
+def _bounded(raw: str, limit: int) -> object:
     if len(raw.encode("utf-8")) > limit:
         raise SetupError("Claude hook input exceeds configured bound")
     return json.loads(raw)
+
+
+def _native_input(stream: TextIO) -> str:
+    """Read the lifecycle input once, under the fixed ceiling, before any policy loads."""
+    raw = stream.read(NATIVE_INPUT_CEILING_BYTES + 1)
+    if len(raw.encode("utf-8")) > NATIVE_INPUT_CEILING_BYTES:
+        raise SetupError("Claude hook input exceeds the native input ceiling")
+    return raw
+
+
+def _retry_before_policy(raw: str) -> bool:
+    """Claude's own stop_hook_active, read without the policy, so a broken policy or config
+    still lets a retried turn end; any unreadable input counts as no retry."""
+    try:
+        return _stop_hook_active(json.loads(raw), CLAUDE_STOP_ACTIVE)
+    except ValueError:
+        return False
+
+
+def _stop_hook_active(payload: object, field: str) -> bool:
+    """Whether Claude already continued this turn once for a Stop block."""
+    return isinstance(payload, dict) and cast(dict[str, object], payload).get(field) is True
 
 
 def _produce(args: argparse.Namespace, core: Continuity, stream: TextIO) -> dict[str, Any]:
@@ -90,9 +120,18 @@ def _produce(args: argparse.Namespace, core: Continuity, stream: TextIO) -> dict
 
 
 def run_continuity(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
-    """Log completion without payloads/nonces; fail explicit read gates closed."""
+    """Log completion without payloads/nonces; fail explicit read gates closed, once a turn."""
+    active = False
     try:
+        raw: str | None = None
+        if args.continuity_action in ("start", "stop"):
+            raw = _native_input(stream)
+            active = _retry_before_policy(raw)
         policy = continuity_policy(args.continuity_policy)
+        payload: object = None
+        if raw is not None:
+            payload = _bounded(raw, policy.max_input_bytes)
+            active = _stop_hook_active(payload, policy.native_fields["active"])
         config = continuity_config(args.continuity_config)
         core = Continuity(config, policy)
         if args.continuity_action in ("precompute", "precompact"):
@@ -111,7 +150,7 @@ def run_continuity(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
             result = {"snapshot": snapshot.model_dump(), "session": args.session}
         else:
             event = continuity_event(
-                _payload(stream, policy.max_input_bytes),
+                payload,
                 args.continuity_action,
                 policy,
                 registry=config.registry,
@@ -121,14 +160,14 @@ def run_continuity(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
                 if args.continuity_action == "start"
                 else core.stop(event.session, event.message)
             )
-            result = continuity_output(args.continuity_action, context, policy)
+            result = continuity_output(args.continuity_action, context, policy, active=active)
         print("continuity SUCCESS", file=sys.stderr)
         return result
     except (OSError, ValueError) as exc:
         reason = f"continuity ERROR: {exc}"
         print(reason, file=sys.stderr)
         if args.continuity_action == "stop":
-            return {"decision": "block", "reason": reason}
+            return {"systemMessage": reason} if active else {"decision": "block", "reason": reason}
         if args.continuity_action == "start":
             return {
                 "systemMessage": reason,
