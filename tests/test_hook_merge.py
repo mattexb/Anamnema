@@ -85,3 +85,46 @@ def test_malformed_event_refuses_without_mutating_input(settings):
     with pytest.raises(SetupError):
         merge_hooks(settings, (), (malformed_binding,))
     assert settings == before
+
+
+def test_read_rules_are_added_owned_and_taken_back_leaving_the_users_own():
+    from pathlib import Path
+
+    from anamnema.hook_merge import merge_reads, read_rule
+
+    state, briefs = (
+        read_rule(Path("/home/u/.local/state/anamnema/continuity")),
+        read_rule(Path("/home/u/.local/state/anamnema/briefings")),
+    )
+    assert state == "Read(//home/u/.local/state/anamnema/continuity/**)"
+    settings = {"model": "opus", "permissions": {"allow": ["Bash(ls:*)", briefs], "deny": ["X"]}}
+    added = merge_reads(settings, (), (state, briefs, state))
+    assert added.owned == (state,)
+    assert added.settings["permissions"] == {"allow": ["Bash(ls:*)", briefs, state], "deny": ["X"]}
+    assert added.changed
+    assert merge_reads(added.settings, added.owned, (state, briefs)).changed is False
+    removed = merge_reads(added.settings, added.owned, ())
+    assert removed.settings == settings
+    assert removed.owned == ()
+    fresh = merge_reads({}, (), (state,))
+    assert fresh.settings == {"permissions": {"allow": [state]}}
+    assert merge_reads(fresh.settings, (state,), ()).settings == {"permissions": {"allow": []}}
+    gone = merge_reads({"permissions": {"allow": []}}, (state,), ())
+    assert gone.changed is False
+
+
+def test_read_rules_refuse_relative_folders_and_malformed_permissions():
+    from pathlib import Path
+
+    from anamnema.hook_merge import merge_reads, read_rule
+
+    for folder in (Path("relative/state"), Path("/home/u/../root")):
+        with pytest.raises(SetupError, match="absolute"):
+            read_rule(folder)
+    for bad in (
+        {"permissions": []},
+        {"permissions": {"allow": "Read"}},
+        {"permissions": {"allow": [1]}},
+    ):
+        with pytest.raises(SetupError, match="permissions"):
+            merge_reads(bad, (), ("Read(//x/**)",))

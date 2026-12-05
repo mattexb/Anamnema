@@ -117,6 +117,6 @@ def test_removing_an_empty_registration_changes_no_settings(tmp_path: Path) -> N
     installer, settings = _setup(tmp_path)
     before = settings.read_text(encoding="utf-8")
     installer.apply(())
-    assert installer.remove() == {"removed": 0}
+    assert installer.remove() == {"removed": 0, "read_rules_removed": 0}
     assert settings.read_text(encoding="utf-8") == before
     assert not installer.receipt.exists()

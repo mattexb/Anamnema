@@ -29,7 +29,7 @@ from anamnema.continuity_config import continuity_config
 from anamnema.continuity_state import source_text
 from anamnema.database_install import DatabaseInstaller, DatabaseTargets, database_policy
 from anamnema.graph_store import connect_graph
-from anamnema.hook_merge import HookBinding
+from anamnema.hook_merge import HookBinding, read_rule
 from anamnema.install_profile import InstallProfile
 from anamnema.judge_config import JudgeConfig
 from anamnema.memory_config import load_memory
@@ -357,6 +357,12 @@ class NativeInstaller:
             ),
         )
 
+    def _reads(self) -> tuple[str, ...]:
+        """The folders whose files the hooks tell Claude to read: the continuity reads and
+        snapshots, and the briefings."""
+        folders = (self.continuity.state_root, self.refresh.briefing_root)
+        return tuple(read_rule(folder) for folder in dict.fromkeys(folders))
+
     def _web_chain(self) -> tuple[str, ...]:
         """The arguments a web save passes to the detached extraction and store run.
 
@@ -402,7 +408,7 @@ class NativeInstaller:
             "databases": self.databases.plan(),
             "runtimes": self.runtime.plan(),
             "application_units": sorted(self.application_units.plan(self._units())),
-            "hooks": self.hooks.plan(self._bindings()),
+            "hooks": self.hooks.plan(self._bindings(), self._reads()),
             "finish": self.timer.plan(self._timer_units()),
             "requires": [
                 "Debian 13",
@@ -541,8 +547,8 @@ class NativeInstaller:
     def _hooks(self) -> Metrics:
         worker_config(self.profile.snapshot_worker_file)
         self.application_units.apply(self._units())
-        self.hooks.apply(self._bindings())
-        return {"registered": len(self._bindings())}
+        self.hooks.apply(self._bindings(), self._reads())
+        return {"registered": len(self._bindings()), "read_rules": len(self._reads())}
 
     def _schedule(self) -> Metrics:
         self.timer.apply(self._timer_units())
@@ -588,7 +594,7 @@ class NativeInstaller:
         self.runtime.verify()
         self.application_units.apply(self._units())
         self._health()
-        self.hooks.plan(self._bindings())
+        self.hooks.plan(self._bindings(), self._reads())
         result = self.runner(
             [str(self.timer.systemctl), "--user", "is-active", "--quiet", self.timer.timer],
             None,

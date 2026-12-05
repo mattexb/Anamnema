@@ -8,6 +8,9 @@ from anamnema.setup_config import SetupError
 from anamnema.worker_registry import RegistryConfig
 from anamnema.worker_sweep import sweep
 
+# Claude Code's own Stop field: the turn already continued once because a Stop hook blocked.
+CLAUDE_STOP_ACTIVE = "stop_hook_active"
+
 
 @dataclass(frozen=True)
 class ClaudeContinuityEvent:
@@ -16,6 +19,7 @@ class ClaudeContinuityEvent:
     session: str
     source: str = ""
     message: str = ""
+    active: bool = False
 
 
 def continuity_event(
@@ -49,15 +53,26 @@ def continuity_event(
     message, active = data.get(fields["message"]), data.get(fields["active"])
     if not isinstance(message, str) or type(active) is not bool:
         raise SetupError("Claude Stop requires message text and a boolean stop_hook_active")
-    return ClaudeContinuityEvent(session, message=message)
+    return ClaudeContinuityEvent(session, message=message, active=active)
 
 
 def continuity_output(
-    event: Literal["start", "stop"], context: str, policy: ContinuityPolicy
+    event: Literal["start", "stop"],
+    context: str,
+    policy: ContinuityPolicy,
+    *,
+    active: bool = False,
 ) -> dict[str, Any]:
-    """Only an explicit Stop obligation becomes a blocking native decision."""
+    """Only an explicit Stop obligation becomes a blocking native decision, once per turn.
+
+    `active` is Claude's `stop_hook_active`: the turn already continued once because a Stop
+    hook blocked it. Blocking again would loop for as long as the read cannot happen, so the
+    turn ends and the obligation stays for the next one.
+    """
     if not context:
         return {}
+    if event == "stop" and active:
+        return {"systemMessage": f"Anamnema: still unread, asked again next turn. {context}"}
     if event == "stop":
         return {"decision": "block", "reason": context}
     return {

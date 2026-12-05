@@ -16,7 +16,7 @@ from typing import Literal, Self, cast
 
 from pydantic import Field, JsonValue, ValidationError, model_validator
 
-from anamnema.hook_merge import HookBinding, merge_hooks
+from anamnema.hook_merge import HookBinding, merge_hooks, merge_reads
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import SetupError, StrictModel
 
@@ -52,6 +52,8 @@ class HookReceipt(StrictModel):
     phase: Literal["writing", "applied"]
     previous: tuple[HookBinding, ...]
     desired: tuple[HookBinding, ...]
+    previous_reads: tuple[str, ...] = ()
+    desired_reads: tuple[str, ...] = ()
 
 
 def claude_hook_policy(path: Path | None = None) -> ClaudeHookPolicy:
@@ -104,39 +106,59 @@ class ClaudeHookInstaller:
         self.files = PrivateFiles(0o700, 0o600, ".claude-hooks-")
         self.receipt = state_directory / "claude_hooks.json"
 
-    def plan(self, desired: tuple[HookBinding, ...]) -> dict[str, JsonValue]:
+    def plan(
+        self, desired: tuple[HookBinding, ...], reads: tuple[str, ...] = ()
+    ) -> dict[str, JsonValue]:
         """Read-only: what apply would change, refusing exactly where apply would refuse."""
         document, _raw = self._read_settings()
         merged = merge_hooks(document, self._owned(document), desired)
+        granted = merge_reads(merged.settings, self._owned_reads(), reads)
         events: list[JsonValue] = [*sorted({str(b.event) for b in desired})]
-        return {"changed": merged.changed, "events": events}
+        rules: list[JsonValue] = [*reads]
+        return {
+            "changed": merged.changed or granted.changed,
+            "events": events,
+            "read_rules": rules,
+        }
 
-    def apply(self, desired: tuple[HookBinding, ...]) -> dict[str, JsonValue]:
+    def apply(
+        self, desired: tuple[HookBinding, ...], reads: tuple[str, ...] = ()
+    ) -> dict[str, JsonValue]:
+        """Register the hooks and the read rules their instructions need, in one write.
+
+        Claude Code lets a session read only its own project without asking, so a hook that
+        tells it to read a file in Anamnema's state would otherwise be denied (headless) or
+        prompt on every session (interactive).
+        """
         self.files.directory(self.state)
         with self.files.locked(self.state / ".claude-hooks.lock"):
             document, raw = self._read_settings()
-            owned = self._owned(document)
+            owned, owned_reads = self._owned(document), self._owned_reads()
             merged = merge_hooks(document, owned, desired)
-            if merged.changed:
-                self._journal("writing", owned, desired)
-                self._write_settings(merged.settings, raw)
-            self._journal("applied", desired, desired)
-            return {"changed": merged.changed, "hooks": len(desired)}
+            granted = merge_reads(merged.settings, owned_reads, reads)
+            changed = merged.changed or granted.changed
+            if changed:
+                self._journal("writing", owned, desired, owned_reads, granted.owned)
+                self._write_settings(granted.settings, raw)
+            self._journal("applied", desired, desired, granted.owned, granted.owned)
+            return {"changed": changed, "hooks": len(desired), "read_rules": len(reads)}
 
     def remove(self) -> dict[str, JsonValue]:
-        """Take out exactly the owned groups, then the receipt; a second remove is a no-op."""
+        """Take out exactly the owned groups and read rules, then the receipt; a second remove
+        is a no-op."""
         if not self.receipt.exists():
-            return {"removed": 0}
+            return {"removed": 0, "read_rules_removed": 0}
         with self.files.locked(self.state / ".claude-hooks.lock"):
             document, raw = self._read_settings()
-            owned = self._owned(document)
+            owned, owned_reads = self._owned(document), self._owned_reads()
             merged = merge_hooks(document, owned, ())
-            if merged.changed:
-                self._journal("writing", owned, ())
-                self._write_settings(merged.settings, raw)
+            granted = merge_reads(merged.settings, owned_reads, ())
+            if merged.changed or granted.changed:
+                self._journal("writing", owned, (), owned_reads, ())
+                self._write_settings(granted.settings, raw)
             self.receipt.unlink()
             self._sync(self.state)
-            return {"removed": len(owned)}
+            return {"removed": len(owned), "read_rules_removed": len(owned_reads)}
 
     def _owned(self, document: dict[str, JsonValue]) -> tuple[HookBinding, ...]:
         """The set the settings file holds now; an interrupted write resolves to one side."""
@@ -152,6 +174,16 @@ class ClaudeHookInstaller:
                 continue
             return candidate
         raise SetupError("Claude settings hold neither recorded hook set; repair by hand")
+
+    def _owned_reads(self) -> tuple[str, ...]:
+        """The read rules the installer added; after an interrupted write, both recorded sets,
+        since taking out an owned rule that is absent changes nothing."""
+        receipt = self._load()
+        if receipt is None:
+            return ()
+        if receipt.phase == "applied":
+            return receipt.desired_reads
+        return tuple(dict.fromkeys((*receipt.previous_reads, *receipt.desired_reads)))
 
     def _load(self) -> HookReceipt | None:
         try:
@@ -171,9 +203,17 @@ class ClaudeHookInstaller:
         phase: Literal["writing", "applied"],
         previous: tuple[HookBinding, ...],
         desired: tuple[HookBinding, ...],
+        previous_reads: tuple[str, ...] = (),
+        desired_reads: tuple[str, ...] = (),
     ) -> None:
         receipt = HookReceipt(
-            version=1, settings=str(self.settings), phase=phase, previous=previous, desired=desired
+            version=1,
+            settings=str(self.settings),
+            phase=phase,
+            previous=previous,
+            desired=desired,
+            previous_reads=previous_reads,
+            desired_reads=desired_reads,
         )
         data = receipt.model_dump_json().encode("utf-8")
         if len(data) > self.policy.max_receipt_bytes:

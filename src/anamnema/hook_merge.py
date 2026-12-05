@@ -3,6 +3,7 @@
 import copy
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Self
 
 from pydantic import Field, JsonValue, model_validator
@@ -86,6 +87,51 @@ def merge_hooks(
     if native or "hooks" in original:
         proposed["hooks"] = native
     return HookMerge(proposed, desired, proposed != original)
+
+
+def read_rule(folder: Path) -> str:
+    """The native allow rule letting Claude read one absolute folder tree without a prompt."""
+    if not folder.is_absolute() or ".." in folder.parts:
+        raise SetupError("a folder Claude may read must be absolute without '..'")
+    return f"Read(/{folder}/**)"
+
+
+@dataclass(frozen=True)
+class ReadMerge:
+    """A proposed settings document plus the allow rules the installer added and so owns."""
+
+    settings: dict[str, JsonValue]
+    owned: tuple[str, ...]
+    changed: bool
+
+
+def merge_reads(
+    settings: dict[str, JsonValue], previous: tuple[str, ...], desired: tuple[str, ...]
+) -> ReadMerge:
+    """Take out the rules the installer added before, then add each desired rule not there.
+
+    A rule the user already had is used but never owned, so removal leaves it. An owned rule
+    the user deleted is simply gone; every other permission setting stays as found.
+    """
+    original = copy.deepcopy(settings)
+    proposed = copy.deepcopy(settings)
+    permissions = proposed.get("permissions", {})
+    if not isinstance(permissions, dict):
+        raise SetupError("Claude permissions setting is not an object")
+    allow = permissions.get("allow", [])
+    if not isinstance(allow, list) or any(not isinstance(rule, str) for rule in allow):
+        raise SetupError("Claude permissions.allow is not a list of rules")
+    rules = list(allow)
+    for rule in previous:
+        if rule in rules:
+            rules.remove(rule)
+    owned = tuple(rule for rule in dict.fromkeys(desired) if rule not in rules)
+    rules.extend(owned)
+    if rules or "allow" in permissions:
+        permissions["allow"] = list(rules)
+    if permissions or "permissions" in original:
+        proposed["permissions"] = permissions
+    return ReadMerge(proposed, owned, proposed != original)
 
 
 def _groups(native: dict[str, JsonValue], event: str) -> list[JsonValue]:
