@@ -210,7 +210,11 @@ def _run_nightly(args: argparse.Namespace) -> _Outcome:
 def _run_memory_command(args: argparse.Namespace) -> _Outcome:
     result = run_memory(args)
     unfinished = result.get("status") in {"failed", "partial"}
-    return result, 2, 2 if args.command in {"brief", "name-notes"} and unfinished else 0
+    return (
+        result,
+        2,
+        2 if args.command in {"brief", "name-notes", "link-concepts"} and unfinished else 0,
+    )
 
 
 def _run_hook(args: argparse.Namespace) -> _Outcome:

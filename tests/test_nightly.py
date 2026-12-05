@@ -106,6 +106,35 @@ def test_a_failed_stage_is_recorded_and_the_independent_stages_still_run(
     recorder = Recorder(fail="link-entities")
     record = Nightly(_config(tmp_path, owner), graph, recorder).run()
     assert record["failed"] == ["links"]
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        {"calls": [{"error": "TimeoutError"}]},
+        {"calls": [{"error": ""}]},
+        {"status": "partial"},
+        {"failed": ["batch-1"]},
+        {"error": "timeout"},
+    ],
+)
+def test_a_zero_exit_with_failed_work_fails_the_saved_nightly_run(
+    graph: Any, owner: str, tmp_path: Path, summary: dict[str, Any]
+) -> None:
+    recorder = Recorder()
+
+    def runner(command: list[str], deadline: float, limit: int) -> dict[str, Any]:
+        result = recorder(command, deadline, limit)
+        if command[1] == "link-concepts":
+            result["summary"] = summary
+        return result
+
+    config = _config(tmp_path, owner)
+    record = Nightly(config, graph, runner).run()
+    assert record["failed"] == ["concept-links"]
+    assert recorder.commands[-1][1] == "build-lessons"
+    (run,) = (config.state_directory / "runs").glob("*.json")
+    assert json.loads(run.read_text(encoding="utf-8"))["failed"] == ["concept-links"]
     assert [c[1] for c in recorder.commands][1:] == [
         "build-cards",
         "name-notes",

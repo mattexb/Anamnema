@@ -111,6 +111,17 @@ required-read debt or prevent a native session from ending.
 secret comes from a hidden prompt or `--stdin`. They store and check entries;
 they do not unlock a keyring. See the [keyring guide](../src/anamnema/guides/keyring.md).
 
+## Pinned Model Downloads
+
+When an allowed model download is interrupted, the installer keeps the received
+bytes privately, under a name tied to the complete resource pin. Repeat the same
+install command with download permission to resume from that offset. A server
+that ignores the Range request causes a fresh transfer, not an append of the
+whole artifact. Only the complete pinned size and SHA-256 can be published;
+existing published files are never silently replaced. Transport errors report
+their category and retained progress; invalid ranges and corrupt pins are
+rejected. See [download recovery](RESOURCE_RECOVERY.md) for the contract and tests.
+
 ## Nightly Finishing
 
 ```sh
@@ -121,6 +132,10 @@ The configured installed command runs entity linking, stale-card rebuilding,
 pending naming rounds, the activity links advice notes are owed (`link-concepts --pending`),
 unjudged lessons and held-briefing rebuilds. Stage failures
 are recorded and independent later stages continue; a failed chain exits nonzero.
+A stage reporting partial work or a failed call is failed even if its process
+exits zero. `link-concepts` reports `status: partial` and exits 2 when a model
+batch fails or leaves notes unjudged, so these failures also reach the chain's
+saved and returned `failed` list.
 Failed child diagnostics are bounded and retained only in the private run file;
 the returned/printed record reports `diagnostic_kept`, not the diagnostic text.
 Replacements are delivered through the briefing-refresh prompt hook and retain

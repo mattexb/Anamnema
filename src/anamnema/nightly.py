@@ -184,6 +184,27 @@ def diagnostic(stderr: bytes, tail: int) -> dict[str, str]:
     return {"stderr_tail": stderr[-tail:].decode("utf-8", errors="replace")}
 
 
+def stage_failed(stage: dict[str, Any]) -> bool:
+    """A successful process can still report incomplete work or a failed model call."""
+    if stage.get("exit") != 0 or "error" in stage:
+        return True
+    summary = stage.get("summary")
+    if not isinstance(summary, dict):
+        return False
+    summary = cast(dict[str, Any], summary)
+    calls = summary.get("calls", [])
+    if not isinstance(calls, list):
+        return True
+    calls = cast(list[Any], calls)
+    # Top-level "failed" is a failure marker/count or failed-item collection, not a histogram.
+    return bool(
+        summary.get("status") in ("failed", "partial")
+        or "error" in summary
+        or summary.get("failed")
+        or any(isinstance(call, dict) and "error" in call for call in calls)
+    )
+
+
 def due_entities(graph: GraphStore, instance: str, limit: int) -> list[str]:
     """Live entities whose card is stale and that have at least one linked note."""
     s = graph.settings
@@ -281,7 +302,7 @@ class Nightly:
                 *self._lessons(),
                 *self._briefings(),
             ]
-            failed = [s["stage"] for s in stages if s.get("exit") != 0]
+            failed = [s["stage"] for s in stages if stage_failed(s)]
             placement = self._placement()
             if placement.get("overdue") or "error" in placement:
                 failed.append("placement")
@@ -363,7 +384,7 @@ class Nightly:
                 "--apply",
             ]
             results.append(self._stage("naming", command))
-            if results[-1].get("exit") != 0:
+            if stage_failed(results[-1]):
                 break
         return results
 

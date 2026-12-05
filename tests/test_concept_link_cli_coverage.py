@@ -94,8 +94,26 @@ def test_a_call_that_fails_is_reported_and_its_notes_stay_owed(graph: Any, owner
     result = run_link_concepts(arguments(owner, "--pending", "--apply"), graph, None, judge)
     assert result["calls"][0]["notes"] == 2
     assert "error" in result["calls"][0]
+    assert result["status"] == "partial"
     owed = ConceptLinkGraph(graph).pending(owner, KINDS, load_vocabulary().version, 10)
     assert len(owed) == 2
+
+
+def test_a_partial_concept_link_command_exits_two(graph: Any, owner: str, monkeypatch, capsys):
+    from anamnema import cli
+
+    judge, _ = linker("not json at all")
+    result = run_link_concepts(arguments(owner, "--pending", "--apply"), graph, None, judge)
+    monkeypatch.setattr(cli, "run_memory", lambda _args: result)
+    assert cli.main(["link-concepts", "--instance", owner, "--pending"]) == 2
+    assert '"status": "partial"' in capsys.readouterr().out
+
+
+def test_notes_omitted_by_the_model_make_the_command_partial(graph: Any, owner: str):
+    judge, _ = linker({"links": {}, "proposed": {}})
+    result = run_link_concepts(arguments(owner, "--pending", "--apply"), graph, None, judge)
+    assert result["calls"][0]["states"]["failed"] == 2
+    assert result["status"] == "partial"
 
 
 def test_status_counts_and_judging_without_a_model_is_refused(graph: Any, owner: str):

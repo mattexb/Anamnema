@@ -163,6 +163,9 @@ def run_link_concepts(
         linker, store, sources, args.instance, notes, vocabulary, write=bool(args.apply)
     )
     return {
+        "status": "partial"
+        if any("error" in call or call.get("states", {}).get("failed", 0) for call in calls)
+        else "complete",
         "mode": "apply" if args.apply else "dry-run",
         "vocabulary": vocabulary.version,
         "notes": len(notes),

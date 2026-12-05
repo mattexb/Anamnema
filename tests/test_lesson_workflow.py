@@ -284,6 +284,35 @@ def test_http_lesson_generation_read_and_bearer_ownership(lesson_workflow):
     assert builder.graph.get(owner, identity)["version"] == 1
 
 
+def test_finishing_chain_build_model_failure_raises_to_cli_and_exits_two(
+    memory_workflow, model_service, tmp_path, capsys
+):
+    owner, _, engine, encoder, _, _, _, archive = memory_workflow
+    root = engine.search(owner, "retention")["notes"][0]["id"]
+    policy = lesson_policy()
+    model_service.context = policy.answer_tokens + model_service.token_count
+    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    model_service.chat_replies.append(completion("not json"))
+    assert (
+        main(
+            [
+                "build-lessons",
+                "--note",
+                root,
+                "--lesson-model-file",
+                str(model_service.model_file),
+                *options,
+            ]
+        )
+        == 2
+    )
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert json.loads(output.err)["error"] == "lesson writer returned an invalid structured answer"
+    assert not model_service.chat_replies
+    assert LessonGraph(engine.store).pending(owner, (root,)) == (root,)
+
+
 def test_actual_cli_lesson_build_read_and_correction_refresh(
     memory_workflow, model_service, tmp_path, capsys
 ):
