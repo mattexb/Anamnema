@@ -12,6 +12,9 @@ license-files = ["LICENSE", "NOTICE"]
 dependencies = [
     "fastapi>=0.115,<1",
     "neo4j>=6,<7",
+    # FastAPI 0.165's telemetry calls opentelemetry._logs.get_logger positionally; 1.46.0 made
+    # those arguments keyword-only, so every request failed with HTTP 500 (VM test, 2026-12-04).
+    "opentelemetry-api<1.46",
     "pydantic>=2.10,<3",
     "pymongo>=4.10,<5",
     "uvicorn>=0.32,<1",

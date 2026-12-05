@@ -2,16 +2,20 @@
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
 from pydantic import TypeAdapter, ValidationError
 
+from anamnema.concepts import load_vocabulary
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
+from anamnema.lesson_merge import Merger, MergeServices, lesson_merge_policy, merge_born
+from anamnema.lesson_merge_cli import source_rows
 from anamnema.lesson_models import LessonRoute
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.lesson_policy import lesson_policy
@@ -19,6 +23,7 @@ from anamnema.lesson_read import LessonReader
 from anamnema.lesson_reword import retire_lesson, reword_routes, settle_lesson
 from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
+from anamnema.llama_provider import LlamaProvider
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
 from anamnema.search_services import CPUEncoder
@@ -79,6 +84,27 @@ def add_lesson_arguments(name: str, parser: argparse.ArgumentParser) -> None:
         choice.add_argument("--lesson", help="rebuild an existing lesson")
 
 
+def _birth_merge(
+    args: argparse.Namespace,
+    provider: LlamaProvider,
+    reach: tuple[GraphStore, CPUEncoder, SourceLookup],
+) -> Callable[[str, dict[str, int]], dict[str, Any]]:
+    """The merge of the lessons a build just made with their twins.
+
+    The judge is the lesson model already loaded for the build; ``--lesson-merge-config`` sets
+    its policy as it does for ``merge-lessons``.
+    """
+    graph, encoder, sources = reach
+    merging = lesson_merge_policy(getattr(args, "lesson_merge_config", None))
+    merger = Merger(provider, merging, load_vocabulary())
+
+    def birth(instance: str, born: dict[str, int]) -> dict[str, Any]:
+        rows = source_rows(sources, graph, instance, merging.source_rows, merging.row_characters)
+        return merge_born(MergeServices(graph, encoder, merger, rows), instance, born)
+
+    return birth
+
+
 def selected_lessons(
     args: argparse.Namespace,
     setup: SetupConfig,
@@ -93,8 +119,12 @@ def selected_lessons(
         return None
     provider = local_model(setup, archive, extraction_config(args.extraction_config), model)
     speech = sources.display.reader.policy if sources.display else None
-    writer = LessonWriter(provider, lesson_policy(args.lessons_config), speech)
-    return LessonBuilder(LessonGraph(graph), writer, encoder, sources)
+    policy = lesson_policy(args.lessons_config)
+    writer = LessonWriter(provider, policy, speech)
+    birth = (
+        _birth_merge(args, provider, (graph, encoder, sources)) if policy.merge_at_birth else None
+    )
+    return LessonBuilder(LessonGraph(graph), writer, encoder, sources, birth)
 
 
 def run_lessons(

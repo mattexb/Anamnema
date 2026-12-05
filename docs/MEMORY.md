@@ -503,6 +503,24 @@ cleared, optionally reworded; both are new versions through the same guarded wri
 as a reword. A note of `ruling_kinds` (`rule`, `decision`) also meets up to
 `concept_candidates` lessons sharing an activity with it, beyond the nearest in
 meaning, so a rule the owner changed puts each lesson it contradicts in conflict.
+One build meets at most `concept_all_up_to + concept_candidates` such lessons in
+all, the narrowest activities first.
+
+A build shows the writer each note's nearest lessons taken in turn, rank by rank, up
+to `candidates` (200, five per note of a batch of 40), so every note meets its closest
+lessons; filled note
+by note, the first note's nearest had taken every place and the others were born
+beside the lesson they repeated. With `merge_at_birth` (on by
+default), a lesson a build has just made that has a twin at the merge similarity is
+judged beside it by the lesson-merge judge in the same build, on the lesson model
+already loaded; no twin, no model call. The result names it under
+`born_with_twins`, and a merge that cannot run is reported there, never raised. Only a
+newborn still at the revision its build wrote and reviewed is judged, beside reviewed twins;
+each group is its own call, and `stored` gives what the store holds after it. Any merge,
+at birth or by `merge-lessons`, is one transaction: every joined lesson is locked in one
+order and held at the revision it was judged at, then the kept lesson, the absorbs and the
+discrepancy flags are written together. A lesson revised, retired or merged by anyone since
+the judge read it refuses the whole merge, and the other writer's change stands.
 
 The configured `/v1/lessons` route accepts strict `read`, `build`, `rebuild` or
 `against` operations under the service's own bearer. Historical access is a JSON

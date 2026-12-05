@@ -63,7 +63,8 @@ PKG="$("$(uv tool dir)/anamnema/bin/python" -c 'import anamnema; print(anamnema.
 C="$HOME/.config/anamnema"
 D="$HOME/.local/share/anamnema"
 S="$HOME/.local/state/anamnema"
-mkdir -p "$C" "$D/worker/inputs" "$D/judge" "$D/models/reranker" "$S"
+NOTES="$D/models/gemma-4-12b-it-qat-q4_0.gguf"
+(umask 077 && mkdir -p "$C" "$D/worker/inputs" "$D/judge" "$D/models/reranker" "$S")
 
 # Packaged defaults, unchanged
 cp "$PKG/archive.json"          "$C/archive.json"
@@ -86,11 +87,12 @@ def edit(source, target, change):
 
 edit("setup.json", "setup.json", lambda d: d.update(backend="cpu"))
 edit("extraction.json", "extraction.json",
-     lambda d: d.update(model_keyring_entry="notes/local", model_keyring_field="token"))
+     lambda d: d.update(model_keyring_entry="notes/local", model_keyring_field="token",
+                        slow_chunk_seconds=600.0))
 edit("memory_service.json", "memory-service.json",
      lambda d: d.update(access=[{"instance": "main", "entry": "memory/local", "field": "token"}]))
 edit("memory_service.json", "reranker-service.json",
-     lambda d: d.update(bind={"host": "127.0.0.1", "port": 18093},
+     lambda d: d.update(bind={"host": "127.0.0.1", "port": 18093, "scheme": "http"},
                         access=[{"instance": "main", "entry": "reranker/local", "field": "token"}]))
 EOF
 
@@ -160,7 +162,6 @@ cat > "$C/refresh-deployment.json" <<EOF
 }
 EOF
 
-NOTES="$D/models/gemma-4-12b-it-qat-q4_0.gguf"
 cat > "$C/nightly.json" <<EOF
 {
   "instance": "main",
@@ -298,7 +299,10 @@ cat > "$C/installation.json" <<EOF
 EOF
 ````
 
-`threads` and `jobs` match a 4-core machine; raise them on a larger one.
+`threads` and `jobs` match a 4-core machine; raise them on a larger one. On four CPU
+cores Gemma 4 12B reads about 12 tokens a second and writes about 4, so one extraction
+chunk takes about four minutes: the packaged `slow_chunk_seconds` (180, sized for a GPU)
+would stop every chunk, hence 600 in `extraction.json` above.
 
 ### 4. Store the access tokens
 

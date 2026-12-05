@@ -8,7 +8,7 @@ every time, with only the routes whose rules fit.
 import io
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_action_lessons import NEAR, Encoder
@@ -268,3 +268,56 @@ def test_a_ruling_meets_every_live_lesson_on_its_activity(lessons: Any) -> None:
     assert roads.on_activity(owner, ["note-one"], 0, 1) == (["lesson-gate"], 0)
     assert roads.on_activity(owner, ["note-one"], 30, 0) == ([], 0)
     assert roads.on_activity(owner, [], 30, 10) == ([], 0)
+
+
+class _Rows:
+    """A store that answers the activity query with fixed rows."""
+
+    def __init__(self, rows: list[dict[str, Any]], settings: Any) -> None:
+        self.rows, self.settings = rows, settings
+
+    def read(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        return self.rows
+
+
+def test_one_call_meets_narrow_activities_first_and_never_more_than_the_total(
+    lessons: Any,
+) -> None:
+    # the source project a task: the cap held per activity, so 40 rules over many activities gave the
+    # judge 420 lessons. One call now gives at most all_up_to + limit, the narrowest first.
+    _, graph = lessons
+
+    def taken(prefix: str, count: int, score: float) -> list[dict[str, Any]]:
+        return [{"id": f"{prefix}-{i}", "score": score - i * 0.001} for i in range(count)]
+
+    rows = [
+        {"found": 400, "taken": taken("broad", 10, 0.99)},
+        {"found": 300, "taken": taken("plan", 10, 0.98)},
+        {"found": 24, "taken": taken("narrow", 24, 0.2)},
+    ]
+    roads = LessonRoads(cast("Any", _Rows(rows, graph.store.settings)))
+    found, left = roads.on_activity("owner", ["n1"], 30, 10)
+    total = 40
+    assert len(found) == total
+    assert {f"narrow-{i}" for i in range(24)} <= set(found)
+    assert found[0] == "broad-0"
+    assert left == 400 + 300 + 24 - total
+
+
+def test_pairs_of_the_lessons_just_born_only(lessons: Any) -> None:
+    # the source project a task: the birth merge asks only about the lessons a build just made.
+    from anamnema.lesson_search import LessonSearch
+
+    owner, graph = lessons
+    save(owner, graph, "lesson-a", ("code-quality-gate",))
+    save(owner, graph, "lesson-b", ("code-quality-gate",))
+    save(owner, graph, "lesson-c", ("commit-changes",))
+    search = LessonSearch(graph.store)
+    every = search.pairs(owner, 3, 0.0)
+    assert {pair[:2] for pair in every} == {
+        ("lesson-a", "lesson-b"),
+        ("lesson-a", "lesson-c"),
+        ("lesson-b", "lesson-c"),
+    }
+    born = search.pairs(owner, 3, 0.0, ["lesson-c"])
+    assert {pair[:2] for pair in born} == {("lesson-a", "lesson-c"), ("lesson-b", "lesson-c")}

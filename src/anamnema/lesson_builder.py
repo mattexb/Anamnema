@@ -1,6 +1,7 @@
 """Source-backed lesson aggregation and correction rebuild through the shared public core."""
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from anamnema.concept_store import ConceptStore
@@ -9,7 +10,7 @@ from anamnema.graph_store import MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite
 from anamnema.lesson_roads import LessonRoads
-from anamnema.lesson_search import LessonSearch
+from anamnema.lesson_search import LessonSearch, nearest_lessons
 from anamnema.lesson_writer import JudgedLesson, Judgement, LessonWriter
 from anamnema.memory_sources import SourceLookup
 from anamnema.search_services import CPUEncoder
@@ -22,13 +23,22 @@ class LessonBuilder:
     """Model failures leave pending derivation; a correction is never voted twice to retry it."""
 
     def __init__(
-        self, graph: LessonGraph, writer: LessonWriter, encoder: CPUEncoder, sources: SourceLookup
+        self,
+        graph: LessonGraph,
+        writer: LessonWriter,
+        encoder: CPUEncoder,
+        sources: SourceLookup,
+        birth: Callable[[str, dict[str, int]], dict[str, Any]] | None = None,
     ) -> None:
         self.graph, self.writer, self.encoder, self.sources = graph, writer, encoder, sources
+        # Merges the lessons just born with their twins (``merge_at_birth``, a task).
+        self.birth = birth
         if (
             max(
                 writer.policy.batch,
-                writer.policy.candidates + writer.policy.concept_all_up_to,
+                writer.policy.candidates
+                + writer.policy.concept_all_up_to
+                + writer.policy.concept_candidates,
                 writer.policy.max_lessons,
             )
             > graph.store.settings.max_items
@@ -58,12 +68,10 @@ class LessonBuilder:
         notes, held = self._inputs(instance, selected)
         if not notes:
             raise SetupError("lesson batch has no eligible evidence; nothing generated")
-        existing: dict[str, dict[str, Any]] = {}
+        count = self.writer.policy.candidates
         vectors = self.encoder.encode([note["text"] for note in notes], passage=False)
-        for vector in vectors:
-            for key in self.search.candidates(instance, vector, self.writer.policy.candidates):
-                if key not in existing and len(existing) < self.writer.policy.candidates:
-                    existing[key] = self.graph.get(instance, key)
+        ranked = [self.search.candidates(instance, vector, count) for vector in vectors]
+        existing = {key: self.graph.get(instance, key) for key in nearest_lessons(ranked, count)}
         on_activity, left_out = self._on_activity(instance, notes)
         for key in on_activity:
             if key not in existing:
@@ -72,7 +80,10 @@ class LessonBuilder:
             LOGGER.info("lessons on a ruling's broad activities left out: %d", left_out)
         judged = self._judged(instance, notes, list(existing.values()))
         written = self._write(instance, judged.lessons, notes, pending_only=not rejudge)
+        new = {item.id for item in judged.lessons if item.revision == 0}
+        born = {w["lesson"]: int(w["version"]) for w in written if w["lesson"] in new}
         return {
+            **self._born(instance, born),
             "status": "success",
             "lessons": written,
             "unresolved": judged.unresolved,
@@ -81,6 +92,15 @@ class LessonBuilder:
             "model": self.writer.identity,
             "already_judged": already,
         }
+
+    def _born(self, instance: str, born: dict[str, int]) -> dict[str, Any]:
+        """The birth merge of ``born``, reported; one that cannot run never stops the build."""
+        if self.birth is None or not born:
+            return {}
+        try:
+            return {"born_with_twins": self.birth(instance, born)}
+        except (SetupError, MemoryDenied) as error:
+            return {"born_with_twins": {"error": str(error)}}
 
     def rebuild(self, instance: str, identity: str) -> dict[str, Any]:
         """Regenerate the named lesson from current owned evidence, not old generated text."""
