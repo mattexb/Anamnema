@@ -54,7 +54,8 @@ class LessonRoads:
 
         An activity with at most ``all_up_to`` live lessons gives all of them; a larger one only
         its ``limit`` closest in meaning, so a ruling meets every lesson of a narrow activity
-        without flooding the writer with a broad one (KinTools 0.14.0, task #197).
+        without flooding the writer with a broad one (KinTools 0.14.0, task #197). At most
+        ``all_up_to + limit`` come back in all, the narrowest activities first (task #202).
         """
         if not notes or limit <= 0:
             return [], 0
@@ -75,12 +76,20 @@ class LessonRoads:
             all_up_to=all_up_to,
             limit=limit,
         )
+        # One call meets at most one narrow activity whole plus one broad one's closest,
+        # narrow activities first (KinTools task #202: 40 rules over many activities gave the
+        # judge 420 lessons when the cap held per activity).
+        total = all_up_to + limit
         best: dict[str, float] = {}
         left = 0
-        for row in rows:
-            left += int(row["found"]) - len(row["taken"])
+        for row in sorted(rows, key=lambda r: int(r["found"])):
             for hit in row["taken"]:
-                best[str(hit["id"])] = max(best.get(str(hit["id"]), -1.0), float(hit["score"]))
+                identity = str(hit["id"])
+                if identity in best or len(best) < total:
+                    best[identity] = max(best.get(identity, -1.0), float(hit["score"]))
+                else:
+                    left += 1
+            left += int(row["found"]) - len(row["taken"])
         return sorted(best, key=lambda identity: (-best[identity], identity)), left
 
     def conflicts(self, instance: str, limit: int) -> list[dict[str, Any]]:

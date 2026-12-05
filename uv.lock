@@ -9,6 +9,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "neo4j" },
+    { name = "opentelemetry-api" },
     { name = "pydantic" },
     { name = "pymongo" },
     { name = "uvicorn" },
@@ -37,6 +38,7 @@ requires-dist = [
     { name = "neo4j", specifier = ">=6,<7" },
     { name = "numpy", marker = "extra == 'reranker'", specifier = ">=2,<3" },
     { name = "onnxruntime", marker = "extra == 'reranker'", specifier = ">=1.20,<2" },
+    { name = "opentelemetry-api", specifier = "<1.46" },
     { name = "pydantic", specifier = ">=2.10,<3" },
     { name = "pymongo", specifier = ">=4.10,<5" },
     { name = "tokenizers", marker = "extra == 'reranker'", specifier = ">=0.21,<1" },

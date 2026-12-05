@@ -7,6 +7,23 @@ from anamnema.graph_store import GraphStore, vector_check
 from anamnema.setup_config import SetupError
 
 
+def nearest_lessons(ranked: list[list[str]], limit: int) -> list[str]:
+    """Each note's nearest lessons taken in turn, rank by rank, at most ``limit`` in all.
+
+    KinTools task #201: the batch's lessons were filled note by note up to ``limit``, so the
+    first note's nearest took every place and the other notes never met the lesson they
+    repeated. Now every note's closest lesson is shown before any note's second.
+    """
+    chosen: list[str] = []
+    for rank in range(max((len(ids) for ids in ranked), default=0)):
+        for ids in ranked:
+            if rank < len(ids) and ids[rank] not in chosen:
+                chosen.append(ids[rank])
+                if len(chosen) == limit:
+                    return chosen
+    return chosen
+
+
 class LessonSearch:
     """Invalidated lessons cannot be current candidates; foreign rows never leave the store."""
 
@@ -61,8 +78,13 @@ class LessonSearch:
         )
         return [(str(row["id"]), float(row["score"])) for row in rows]
 
-    def pairs(self, instance: str, count: int, floor: float) -> list[tuple[str, str, float]]:
-        """Each valid owned lesson's k owned neighbours, with pair deduplication and a floor."""
+    def pairs(
+        self, instance: str, count: int, floor: float, lessons: list[str] | None = None
+    ) -> list[tuple[str, str, float]]:
+        """Each valid owned lesson's k owned neighbours, with pair deduplication and a floor.
+
+        With ``lessons``, only the pairs of those lessons (the lessons just born, task #201).
+        """
         self._limit(instance, count)
         if not 0 <= floor <= 1:
             raise SetupError("lesson pair floor must be between zero and one")
@@ -70,9 +92,11 @@ class LessonSearch:
         rows = self.store.read(
             f"MATCH (l:{label} {{instance:$instance,valid:true}}) "
             "WHERE l.passage_vector IS NOT NULL AND coalesce(l.status,'')<>'retired' "
+            "AND ($lessons IS NULL OR l.lesson_id IN $lessons) "
             "RETURN l.lesson_id AS id,"
             "l.passage_vector AS vector ORDER BY l.lesson_id LIMIT $limit",
             instance=instance,
+            lessons=lessons,
             limit=self.store.settings.max_items + 1,
         )
         if len(rows) > self.store.settings.max_items:

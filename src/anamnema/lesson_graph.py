@@ -167,6 +167,24 @@ class LessonGraph:
 
     def write_judgement(self, instance: str, judgement: LessonJudgement) -> list[int]:
         """Commit all lessons, history, links and note decisions of one judgement together."""
+        self.checked(instance, judgement)
+        return self.store.write(lambda tx: self.write_judgement_in(tx, instance, judgement))
+
+    def write_judgement_in(
+        self, tx: ManagedTransaction, instance: str, judgement: LessonJudgement
+    ) -> list[int]:
+        """The judgement's writes inside a transaction the caller owns (a merge commits its
+        kept lesson, the absorbs and the flags together); ``checked`` comes first."""
+        sources = self._sources_in(tx, instance, judgement)
+        versions = {
+            item.lesson.id: self._write_in(tx, instance, item, sources)
+            for item in sorted(judgement.lessons, key=lambda item: item.lesson.id)
+        }
+        self._mark_judged(tx, instance, judgement)
+        return [versions[item.lesson.id] for item in judgement.lessons]
+
+    def checked(self, instance: str, judgement: LessonJudgement) -> None:
+        """A judgement's bounds, checked before any transaction opens."""
         settings = self.store.settings
         if not instance or any(
             len(items) > settings.max_items
@@ -181,17 +199,6 @@ class LessonGraph:
             raise SetupError("lesson judgement exceeds configured byte bound")
         for item in judgement.lessons:
             self._bounded(item.lesson)
-
-        def work(tx: ManagedTransaction) -> list[int]:
-            sources = self._sources_in(tx, instance, judgement)
-            versions = {
-                item.lesson.id: self._write_in(tx, instance, item, sources)
-                for item in sorted(judgement.lessons, key=lambda item: item.lesson.id)
-            }
-            self._mark_judged(tx, instance, judgement)
-            return [versions[item.lesson.id] for item in judgement.lessons]
-
-        return self.store.write(work)
 
     def _write_in(
         self, tx: ManagedTransaction, instance: str, item: LessonWrite, sources: dict[str, Any]

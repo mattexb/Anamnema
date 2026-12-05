@@ -249,3 +249,48 @@ def test_a_ruling_also_meets_the_lessons_on_its_activity(lesson_workflow):
     answer(model, "E1", "Verify retention against the source, every time.")
     builder.build(owner, (root,), rejudge=True)
     assert len(activity.asked) == 1
+
+
+def test_every_note_of_a_batch_meets_its_own_nearest_lesson() -> None:
+    # KinTools task #201: the batch's lessons were filled note by note up to the cap, so the
+    # first note's nearest took every place and the other notes never met their twin.
+    from anamnema.lesson_search import nearest_lessons
+
+    ranked = [[f"twin-{n}", *(f"other-{n}-{r}" for r in range(19))] for n in range(40)]
+    assert nearest_lessons(ranked, 40) == [f"twin-{n}" for n in range(40)]
+    assert nearest_lessons([["a", "b"], ["a", "c"]], 3) == ["a", "b", "c"]
+    assert nearest_lessons([], 5) == []
+
+
+def test_a_lesson_just_made_goes_to_the_birth_merge_and_a_rejudge_does_not(lesson_workflow):
+    # KinTools task #201: a new lesson meets the merge judge with its twins in the same run.
+    owner, _, _, root, model, builder = lesson_workflow
+    born: list[dict[str, int]] = []
+
+    def birth(instance: str, ids: dict[str, int]) -> dict[str, Any]:
+        born.append(ids)
+        return {"groups_judged": 0}
+
+    builder.birth = birth
+    answer(model)
+    made = builder.build(owner, (root,))
+    first = made["lessons"][0]["lesson"]
+    # The revision the build wrote travels with it, so the merge can check it is still that one.
+    assert born == [{first: made["lessons"][0]["version"]}]
+    assert made["born_with_twins"] == {"groups_judged": 0}
+    answer(model, "E1", "Verify retention against the source, every time.")
+    again = builder.build(owner, (root,), rejudge=True)
+    assert len(born) == 1
+    assert "born_with_twins" not in again
+
+
+def test_a_birth_merge_that_cannot_run_is_reported_never_raised(lesson_workflow):
+    owner, _, _, root, model, builder = lesson_workflow
+
+    def birth(instance: str, ids: dict[str, int]) -> dict[str, Any]:
+        raise SetupError("the lesson model is out of reach")
+
+    builder.birth = birth
+    answer(model)
+    made = builder.build(owner, (root,))
+    assert made["born_with_twins"] == {"error": "the lesson model is out of reach"}
