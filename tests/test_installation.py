@@ -226,7 +226,7 @@ def test_configuration_change_is_refused_before_another_effect(installation, mon
     ["card_model_file", "lesson_model_file", "common", "extraction_config", "search_config"],
 )
 def test_nightly_cannot_change_the_installed_models_or_profiles(installation, field, tmp_path):
-    path = installation.profile.nightly_file
+    path = installation.profile.finish_file
     data = json.loads(path.read_bytes())
     data[field] = (
         ["--config", str(tmp_path / "other.json")]
@@ -234,7 +234,7 @@ def test_nightly_cannot_change_the_installed_models_or_profiles(installation, fi
         else str(tmp_path / "other.json")
     )
     path.write_text(json.dumps(data))
-    with pytest.raises(SetupError, match="nightly"):
+    with pytest.raises(SetupError, match="finishing-chain"):
         NativeInstaller(installation.profile, installation.profile_path)
 
 
@@ -281,7 +281,7 @@ def test_installer_refuses_split_registry_or_cleanup_ownership(installation, mis
                 executable=Path(sys.executable), cwd=tmp_path, model="fixture"
             ).model_dump_json()
         )
-        path = installation.profile.nightly_file
+        path = installation.profile.finish_file
         current = NightlyConfig.model_validate_json(path.read_bytes())
         path.write_text(
             current.model_copy(

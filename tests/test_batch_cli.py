@@ -115,7 +115,7 @@ def test_actual_cli_runs_core_resumes_and_reads_status_without_inputs_or_model(
     assert main(arguments) == 0
     first = json.loads(capsys.readouterr().out)
     assert first["complete"]
-    assert first["nightly_complete"] is False
+    assert first["finish_complete"] is False
     assert first["raw_payload_removed"]
     assert [stage["name"] for stage in first["stages"]] == ["archive", "extract", "store"]
     calls = len(model_service.calls)

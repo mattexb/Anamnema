@@ -80,3 +80,18 @@ def test_an_unreadable_directory_counts_as_present(tmp_path: Path) -> None:
         assert probe.nonempty_directory(locked)
     finally:
         locked.chmod(stat.S_IRWXU)
+
+
+def test_the_package_list_keeps_only_installed_packages(tmp_path: Path) -> None:
+    runner = NativeRunner(tmp_path, POLICY)
+    listing = tmp_path / "dpkg-list"
+    listing.write_text(
+        "#!/bin/sh\nprintf 'installed bash\\nconfig-files oldpkg\\ninstalled curl\\nodd\\n'\n"
+    )
+    broken = tmp_path / "dpkg-list-broken"
+    broken.write_text("#!/bin/sh\nexit 2\n")
+    for tool in (listing, broken):
+        tool.chmod(0o755)
+    assert NativeProbe(runner, listing).installed_packages() == {"bash", "curl"}
+    with pytest.raises(SetupError, match="package list cannot be inspected"):
+        NativeProbe(runner, broken).installed_packages()

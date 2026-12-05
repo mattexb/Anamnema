@@ -89,7 +89,7 @@ def test_the_memory_service_cannot_share_a_port_with_a_runtime_service(installat
 
 
 def with_briefings(installation, tmp_path: Path, judge: Path) -> None:
-    path = installation.profile.nightly_file
+    path = installation.profile.finish_file
     current = NightlyConfig.model_validate_json(path.read_bytes())
     briefings = NightlyBriefings(
         briefing_root=tmp_path / "briefings",
@@ -102,7 +102,7 @@ def with_briefings(installation, tmp_path: Path, judge: Path) -> None:
 
 def test_a_nightly_judge_that_cannot_be_read_is_refused(installation, tmp_path):
     with_briefings(installation, tmp_path, tmp_path / "absent-judge.json")
-    with pytest.raises(SetupError, match="nightly judge configuration is invalid"):
+    with pytest.raises(SetupError, match="finishing-chain judge configuration is invalid"):
         rebuild(installation)
 
 
@@ -204,6 +204,21 @@ class Databases:
         self.applied.append(name)
 
 
+class Packages:
+    """apt's history, as the installer reads it."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def intend(self, request: str) -> list[str]:
+        self.calls.append(f"intend {request}")
+        return ["-o", "Anamnema::Operation=anamnema-fixture"]
+
+    def added(self) -> tuple[str, ...]:
+        self.calls.append("added")
+        return ("synthetic-added",)
+
+
 class Units:
     def __init__(self) -> None:
         self.applied: list[tuple[str, ...]] = []
@@ -238,6 +253,7 @@ def system(installation, monkeypatch, tmp_path):
     installation.runner = Recorder()
     installation.runtime = Runtime("synthetic-" + "bearer")
     installation.databases = Databases(installation.databases.policy)
+    installation.packages = Packages()
     installation.application_units = Units()
     graph = Graph()
     monkeypatch.setattr("anamnema.installation.connect_graph", lambda *_: graph)
@@ -305,6 +321,9 @@ def test_prerequisites_update_then_install_the_listed_packages(system):
     assert install[-len(system.profile.prerequisite_packages) :] == list(
         system.profile.prerequisite_packages
     )
+    marker = install.index("Anamnema::Operation=anamnema-fixture")
+    assert install[marker - 1] == "-o"
+    assert marker < install.index("--")
 
 
 def test_a_refused_apt_command_stops_the_installation(system):
@@ -318,6 +337,7 @@ def test_a_refused_apt_command_stops_the_installation(system):
 def test_both_databases_are_applied_then_models_and_the_schema(system):
     report = system.apply(allow_downloads=True, through="schema")
     assert system.databases.applied == ["mongodb", "neo4j"]
+    assert system.packages.calls == ["intend prerequisites", "added"]
     assert system.runtime.applied == [True]
     assert system.graph.schema == 1
     assert system.graph.closed
@@ -407,6 +427,7 @@ def test_a_judge_adds_the_web_chain_to_the_registered_hooks(
     chained = rebuild(installation)
     chained.runner, chained.application_units = system.runner, system.application_units
     chained.runtime, chained.databases = system.runtime, system.databases
+    chained.packages = system.packages
     chained.service = system.service
     chained.apply(allow_downloads=False, through="hooks")
     written = chained.profile.claude_settings.read_text(encoding="utf-8")
@@ -436,5 +457,5 @@ def test_a_full_installation_verifies_and_a_repeat_verifies_again(system):
 def test_an_inactive_timer_fails_the_final_verification(system):
     system.apply(allow_downloads=False, through="schedule")
     system.runner.codes["is-active"] = 3
-    with pytest.raises(SetupError, match="nightly timer is not active"):
+    with pytest.raises(SetupError, match="finishing-chain timer is not active"):
         system.apply(allow_downloads=False)

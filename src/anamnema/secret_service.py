@@ -47,6 +47,11 @@ def secret_policy(path: Path | None = None) -> SecretPolicy:
         raise SetupError("keyring policy cannot be read or validated") from exc
 
 
+# secret-tool's exit status for a lookup that matched nothing (checked on Debian 13); any other
+# failing status, or any message, is a keyring that could not be read.
+NOT_FOUND = 1
+
+
 class SecretService:
     """The source service/entry/field contract without private indexes or credential files."""
 
@@ -112,6 +117,30 @@ class SecretService:
             raise SetupError("keyring may have changed; store verification failed") from exc
         if not hmac.compare_digest(_value_bytes(stored), value_bytes):
             raise SetupError("keyring may have changed; stored value differs on read-back")
+
+    def clear(self, entry: str, field: str) -> bool:
+        """Remove one item, then confirm a lookup no longer finds it; True when one was there.
+
+        secret-tool's exit code does not say whether anything matched, so presence is read
+        before and after; an item still found after the clear is a failure, never a success.
+        """
+        attributes = self.attributes(entry, field)
+        present = self._present(attributes)
+        if present and self._run(["clear", *attributes]).returncode:
+            raise SetupError("project keyring clear failed; output withheld")
+        if present and self._present(attributes):
+            raise SetupError("project keyring item is still present after clear")
+        return present
+
+    def _present(self, attributes: list[str]) -> bool:
+        """secret-tool exits 1 silently for an item that is not there; any message on stderr
+        (a locked keyring, no session bus) is a failure, never read as absence."""
+        result = self._run(["lookup", *attributes])
+        if not result.returncode and result.stdout:
+            return True
+        if result.returncode == NOT_FOUND and not result.stderr.strip():
+            return False
+        raise SetupError("project keyring lookup failed; check the keyring is unlocked")
 
 
 def _value_bytes(value: str) -> bytes:

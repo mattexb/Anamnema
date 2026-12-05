@@ -32,7 +32,7 @@ https://www.rfc-editor.org/rfc/rfc9110.html
 A stage fails on a nonzero/missing exit, a runner error, or a structured report
 of failed/partial work. A concept-link batch error (even an empty error string)
 or a note the model left failed makes link-concepts partial and its CLI exit 2.
-Independent nightly stages continue; the saved run and returned failed list name
+Independent finishing-chain stages continue; the saved run and returned failed list name
 the failed stage. Existing private diagnostic handling is retained.
 Top-level `failed` is reserved for a failure marker/count or a collection of
 failed items, not a histogram whose zero-valued counters happen to form a

@@ -291,6 +291,10 @@ pinned programs and model files. If a step fails, running the same command again
 resumes where it stopped. The [setup guide](docs/SETUP.md) has a complete worked
 example: every configuration file, the keyring entries and the checks.
 
+`anamnema uninstall --profile ~/.config/anamnema/installation.json --apply`
+removes everything the install put on the machine, the memory included; without
+`--apply` it only lists what would go ([setup guide](docs/SETUP.md), step 7).
+
 What you can do with it then:
 
 - [Import](docs/ARCHIVE.md) a Claude Code conversation into the archive, copied and checked record by record.

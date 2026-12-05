@@ -157,16 +157,16 @@ cat > "$C/refresh-deployment.json" <<EOF
   "instance": "main",
   "briefing_root": "$S/briefings",
   "stack_root": "$S/stacks",
-  "state_directory": "$S/nightly",
+  "state_directory": "$S/finish",
   "continuity_config": "$C/continuity.json"
 }
 EOF
 
-cat > "$C/nightly.json" <<EOF
+cat > "$C/finish.json" <<EOF
 {
   "instance": "main",
   "executable": "$HOME/.local/bin/anamnema",
-  "state_directory": "$S/nightly",
+  "state_directory": "$S/finish",
   "common": ["--config", "$C/setup.json", "--archive-config", "$C/archive.json", "--memory-config", "$C/memory.json"],
   "extraction_config": "$C/extraction.json",
   "search_config": "$C/search.json",
@@ -228,6 +228,7 @@ cat > "$C/installation.json" <<EOF
   "database_state": "$S/databases",
   "dpkg_query": "/usr/bin/dpkg-query",
   "claude_settings": "$HOME/.claude/settings.json",
+  "owned_roots": ["$C", "$D", "$S"],
   "native_commands": {
     "max_output_bytes": 1048576,
     "max_input_bytes": 1048576,
@@ -242,7 +243,7 @@ cat > "$C/installation.json" <<EOF
   "capture_policy_file": "$C/capture-policy.json",
   "recall_deployment_file": "$C/recall-deployment.json",
   "refresh_deployment_file": "$C/refresh-deployment.json",
-  "nightly_file": "$C/nightly.json",
+  "finish_file": "$C/finish.json",
   "runtime": {
     "instance": "main",
     "model_root": "$D/models",
@@ -336,8 +337,8 @@ installed, and apply refuses it); `runtimes.assets` lists the five downloads;
 `anamnema-capture.service`; `hooks.events` lists `PostToolUse`, `PostToolUseFailure`,
 `PreCompact`, `PreToolUse`, `SessionEnd`, `SessionStart`, `Stop` and `UserPromptSubmit`
 (`PostToolUse` holds two groups: notes after a tool's result, and the web capture bound to
-`WebSearch|WebFetch`, which saves under `state_root/web-pending`); `nightly.units` holds the
-nightly service and timer; `parent_death_cleanup_configured` is `true`.
+`WebSearch|WebFetch`, which saves under `state_root/web-pending`); `finish.units` holds the
+finishing chain's service and timer; `parent_death_cleanup_configured` is `true`.
 
 ```sh
 anamnema install --profile "$C/installation.json" --apply --allow-downloads
@@ -350,7 +351,7 @@ it resumes where it stopped. A changed file starts a new job.
 ### 6. Check it
 
 ```sh
-systemctl --user is-active anamnema-encoder anamnema-notes anamnema-reranker anamnema-memory anamnema-capture anamnema-nightly.timer
+systemctl --user is-active anamnema-encoder anamnema-notes anamnema-reranker anamnema-memory anamnema-capture anamnema-finish.timer
 anamnema install --profile "$C/installation.json" --apply
 anamnema install --status JOB --state-root "$S/installation" --instance main
 ```
@@ -359,6 +360,39 @@ Running apply again on a finished installation replays it and checks live
 health again; `--status` reads the journal of job `JOB` (the `job` field of the
 apply report). Open a new Claude Code session: the hooks are in
 `~/.claude/settings.json`, next to any you already had.
+
+### 7. Uninstall
+
+```sh
+anamnema uninstall --profile "$C/installation.json"
+anamnema uninstall --profile "$C/installation.json" --apply
+uv tool uninstall anamnema
+```
+
+The first command only lists what would go. `--apply` removes everything the
+installation put on the machine, the memory included: there is no keep option
+and no backup, so copy anything you want to keep first. In this order it removes
+the finishing chain's timer, the Claude Code hooks (yours stay), the application
+and model services, MongoDB and Neo4j with their data, configuration, apt source
+and signing key, the database passwords and the four access tokens in the
+keyring, the system packages the installation added (dependencies included;
+packages that were already there before it stay), the installer's state and the
+models, and last the folders named in `owned_roots` (here `$C`, `$D` and `$S`).
+
+A database, unit or hook the installer did not create is left as it is, and so is
+a database whose install record was made with other settings. Every folder is
+checked before anything is removed: never `/`, your home, a parent of it, a
+folder holding the Claude settings, a path with `..` or one under a symbolic
+link. The folder holding the profile goes last. Before the folders go, the
+uninstall writes a recovery file listing them,
+`~/.local/state/anamnema-uninstall/recovery.json` (under `$XDG_STATE_HOME` when
+that is set); its private folder is made and checked before anything is
+removed. If the uninstall stops part way, even after the profile or a file it
+names is gone, the same command finishes from that file. If
+any other step fails, fix its cause and run the same command again: every step
+can repeat, so it finishes where it stopped. The keyring must be unlocked, as for the install: a keyring that cannot
+be read stops the uninstall instead of being taken for empty. `uv tool uninstall anamnema` then removes the command itself; uv and
+Claude Code stay, because you installed them.
 
 ## Install Stages
 
@@ -381,7 +415,18 @@ receipts, and the same command resumes it. Downloads need `--allow-downloads`,
 pinned addresses, revisions, sizes, checksums and licence links; existing files
 are verified, never blindly replaced. Failures keep journals and installed
 files; the installer never purges a database, and receipts must not be deleted
-to force a retry.
+to force a retry. `anamnema uninstall` learns which packages the installation
+added from apt's own history (`/var/log/apt/history.log` and its rotated
+copies). Each of the installer's `apt-get install` commands carries a marker
+made for that one command, `-o Anamnema::Operation=anamnema-<random id>`, an
+option apt ignores but writes into the transaction's history entry. The marker
+is saved in `database_state` before the command runs. A transaction counts only
+when it carries a saved marker, was asked for by you and requested exactly that
+marker's packages (the prerequisites, MongoDB or Neo4j); its packages count with
+the dependencies it pulled in. A package that was already there, the same
+packages installed by hand at any time, or anything another command installed,
+is never removed. If rotation has already deleted a transaction's log, its
+packages stay installed.
 
 ### Installation profile reference
 
@@ -391,15 +436,17 @@ with a decimal point. Every path is absolute, without `..`.
 | Field | Meaning |
 |---|---|
 | `schema_version` | `1` |
-| `instance` | Assistant name. The same in `runtime.instance`, the continuity, capture, recall, refresh and nightly files and the service `access` rows. |
+| `instance` | Assistant name. The same in `runtime.instance`, the continuity, capture, recall, refresh and finishing-chain files and the service `access` rows. |
 | `state_root` | Installer state: jobs, hooks, units, worker records. |
 | `database_state` | Database receipts. |
 | `native_commands` | Bounds for the installer's own commands: `max_output_bytes`, `max_input_bytes`, `read_chunk_bytes`, `timeout_seconds` (optional `probe_seconds`, default 1.0). Every command deadline, including the build's and the 900 s database commands, fits inside `timeout_seconds`. |
 | `dpkg_query` | Path of `dpkg-query`. |
+| `apt_history`, `apt_history_max_bytes` | Optional. apt's log folder, default `/var/log/apt`, and the most one log may hold, default 16777216; uninstall reads which packages the installation added there. |
 | `prerequisite_packages` | Optional. Default: `ca-certificates curl gpg build-essential cmake git pkg-config gnome-keyring libsecret-tools dbus-user-session`. |
-| `memory_file`, `memory_service_file`, `continuity_file`, `snapshot_worker_file`, `capture_deployment_file`, `capture_policy_file`, `recall_deployment_file`, `refresh_deployment_file`, `nightly_file` | The companion files below. |
+| `memory_file`, `memory_service_file`, `continuity_file`, `snapshot_worker_file`, `capture_deployment_file`, `capture_policy_file`, `recall_deployment_file`, `refresh_deployment_file`, `finish_file` | The companion files below. |
 | `claude_settings` | Claude Code `settings.json` that receives the hooks; its folder must exist. |
-| `database_policy_file`, `worker_policy_file`, `nightly_policy_file`, `hook_policy_file` | Optional replacements of the packaged `debian_databases.json`, `worker_unit.json`, `nightly_timer.json`, `claude_hooks.json`. |
+| `database_policy_file`, `worker_policy_file`, `finish_policy_file`, `hook_policy_file` | Optional replacements of the packaged `debian_databases.json`, `worker_unit.json`, `finish_timer.json`, `claude_hooks.json`. |
+| `owned_roots` | Optional. The folders you made for this installation; `anamnema uninstall --apply` deletes them whole, last. Never `/`, your home, a parent of it, or a folder holding `claude_settings`. |
 | `max_profile_bytes` | Optional read limit, default and maximum 1048576. |
 
 `runtime`:
@@ -440,7 +487,7 @@ with a decimal point. Every path is absolute, without `..`.
 | `capture-deployment.json` | `instance`, `state_root`, `cwd`, `transcript_roots` (Claude's `projects` folder), `config`, `archive_config`, `memory_config`, `search_config`; optional `speech_config`, `capture_config`, and `lesson_model_file` with `extraction_config` (and `lessons_config`): the capture worker then places a capture's own advice notes in lessons right after it (at most `chain_limit` of the capture policy, 40), and a lesson step that fails or passes `lesson_chain_seconds` leaves them for the finishing chain. |
 | `recall-deployment.json` | `instance`, `cwd`, `config`, `archive_config`, `service_config`; optional `state_dir`: each session's prompt state (notes already brought, context spent, last subject, searches that got no answer). Without it every prompt is searched afresh and the same notes can come again. |
 | `refresh-deployment.json` | `instance`, `briefing_root`, `stack_root`, `state_directory`, `continuity_config`; optional `max_replacements_bytes`. |
-| `nightly.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `model_file`, `card_model_file`, `lesson_model_file`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `concept_link_limit` (default 200: advice notes linked to their activities per run, before the lessons), `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `max_rebuilds`), `placement_deadline_hours` (default 24: an advice note in no lesson longer than this fails the run as `placement`, and so does a check that cannot read the store; `null` turns it off and the record then says `checked: false`). |
+| `finish.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `model_file`, `card_model_file`, `lesson_model_file`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `concept_link_limit` (default 200: advice notes linked to their activities per run, before the lessons), `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `max_rebuilds`), `placement_deadline_hours` (default 24: an advice note in no lesson longer than this fails the run as `placement`, and so does a check that cannot read the store; `null` turns it off and the record then says `checked: false`). |
 
 ### Cross-file rules
 

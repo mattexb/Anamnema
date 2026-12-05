@@ -19,7 +19,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self, TextIO, cast
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import AliasChoices, Field, JsonValue, ValidationError, model_validator
 
 from anamnema.carryover import Carry, carry_context
 from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
@@ -96,7 +96,9 @@ class RecallDeployment(StrictModel):
     briefing_root: Path | None = None
     stack_root: Path | None = None
     # The nightly chain's configuration, so a compaction rebuilds the held briefings (the source project).
-    nightly_config: Path | None = None
+    finish_config: Path | None = Field(
+        default=None, validation_alias=AliasChoices("finish_config", "nightly_config")
+    )
     # The continuity deployment the session's briefing reads are owed under (carry-over).
     continuity_config: Path | None = None
     # Where the loop check of each window closed by a compaction is written (the source project loop).
@@ -116,7 +118,7 @@ class RecallDeployment(StrictModel):
             self.state_dir,
             self.briefing_root,
             self.stack_root,
-            self.nightly_config,
+            self.finish_config,
             self.continuity_config,
             self.loop_reports,
             self.log_file,

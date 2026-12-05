@@ -116,9 +116,14 @@ class Probe(Protocol):
     def listening(self, host: str, port: int) -> bool: ...
 
 
+class Intents(Protocol):
+    def intend(self, request: str) -> list[str]: ...
+
+
 class Secrets(Protocol):
     def lookup(self, entry: str, field: str) -> str: ...
     def store(self, entry: str, field: str, value: str) -> None: ...
+    def clear(self, entry: str, field: str) -> bool: ...
 
 
 class Receipt(StrictModel):
@@ -204,8 +209,10 @@ class DatabaseInstaller:
         state_directory: Path,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        packages: Intents | None = None,
     ) -> None:
         self.policy, self.targets, self.runner = policy, targets, runner
+        self.packages = packages
         self.probe, self.secrets, self.state = probe, secret_store, state_directory
         self.files = PrivateFiles(0o700, 0o600, ".databases-")
         # key_provenance only describes where a pin came from; it changes nothing executed,
@@ -269,6 +276,48 @@ class DatabaseInstaller:
                     self._done.append(step)
                 self._save(name, self._done)
             return {"database": name, "complete": True, "done": list(self._done)}
+
+    def remove(self, name: Literal["mongodb", "neo4j"]) -> dict[str, object]:
+        """Undo one database this installer set up: stop it, then delete its data,
+        configuration, apt source and key, its stored credentials and its receipt.
+
+        Without a receipt the database is absent or someone else's and stays untouched. The
+        packages are purged afterwards by the package ledger, which holds every package the
+        installation added, dependencies included. Each step can run again, so an interrupted
+        removal finishes on the next run.
+        """
+        if not self.state.exists():
+            return {"database": name, "removed": False}
+        with self.files.locked(self.state / f".{name}.lock"):
+            receipt = self._load(name)
+            if receipt is None:
+                return {"database": name, "removed": False}
+            if receipt.inputs != self.inputs:
+                # The paths below come from the current policy; a receipt made under other
+                # settings may own other paths, so nothing is deleted on its word.
+                raise SetupError(f"{name} receipt was made for other settings; nothing removed")
+            source: Source = getattr(self.policy, name)
+            paths = (source.data_directory, source.config_file, source.keyring, source.source_file)
+            if any(not path.is_absolute() or len(path.parts) < 3 for path in paths):
+                raise SetupError(f"{name} paths are too shallow to delete as root; nothing removed")
+            # Its data is deleted only after it stopped: while the package is installed the stop
+            # must succeed. A package already purged has no unit left to stop.
+            if self.probe.package_installed(source.package_probe):
+                self._must(
+                    self._root(["systemctl", "disable", "--now", source.service]),
+                    f"{name} stop",
+                )
+            self._root(["systemctl", "unmask", source.service])
+            self._must(
+                self._root(["rm", "-rf", "--one-file-system", "--", *map(str, paths)]),
+                f"{name} file removal",
+            )
+            cleared = 0
+            for item in self._entries(name):
+                entry, _separator, field = item.rpartition(":")
+                cleared += self.secrets.clear(entry, field)
+            (self.state / f"{name}.json").unlink()
+            return {"database": name, "removed": True, "credentials_cleared": cleared}
 
     # Shared steps -------------------------------------------------------------------------
 
@@ -349,21 +398,25 @@ class DatabaseInstaller:
         configuration is in place. Masking again on replay changes nothing."""
         self._must(self._root(["systemctl", "mask", source.service]), "service hold")
         self._must(self._root(["apt-get", "update"]), "apt-get update")
-        self._must(
-            self._root(
-                [
-                    "env",
-                    "DEBIAN_FRONTEND=noninteractive",
-                    "apt-get",
-                    "install",
-                    "-y",
-                    "-o",
-                    "Dpkg::Options::=--force-confold",
-                    *source.packages,
-                ]
-            ),
-            "package install",
+        # The marker is saved before the command and carried in it, so apt's history ties this
+        # transaction's packages to the installation (package_ledger).
+        marker = (
+            self.packages.intend("mongodb" if source is self.policy.mongodb else "neo4j")
+            if self.packages is not None
+            else []
         )
+        install = [
+            "env",
+            "DEBIAN_FRONTEND=noninteractive",
+            "apt-get",
+            "install",
+            "-y",
+            "-o",
+            "Dpkg::Options::=--force-confold",
+            *marker,
+            *source.packages,
+        ]
+        self._must(self._root(install), "package install")
 
     def _start(self, source: Source, port: int) -> None:
         """Start, then wait for the loopback listener before any bootstrap logs in: a JVM opens

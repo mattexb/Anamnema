@@ -1,5 +1,5 @@
 {
-  "unit_name": "anamnema-nightly",
+  "unit_name": "anamnema-finish",
   "on_calendar": "*-*-* 00/3:20:00",
   "randomized_delay_seconds": 600,
   "persistent": true,

@@ -79,10 +79,10 @@ def run_window(
         if path is not None:
             new_window(path)
         transcript = Path(str(data.get("transcript_path") or ""))
-        if path is not None and deployment.nightly_config is not None and transcript.is_file():
+        if path is not None and deployment.finish_config is not None and transcript.is_file():
             # The compaction took the briefings out of the context: rebuild them, detached.
             session = str(data.get("session_id"))
-            compaction_rebuild.start(deployment.nightly_config, session, transcript)
+            compaction_rebuild.start(deployment.finish_config, session, transcript)
         if path is not None and deployment_file is not None and transcript.is_file():
             # The window this compaction closed gets its loop check, detached (the source project).
             start_loop_check(deployment, deployment_file, str(data.get("session_id")), transcript)

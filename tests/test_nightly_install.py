@@ -52,7 +52,7 @@ def test_the_oneshot_and_timer_pass_the_native_parser_and_never_restart(tmp_path
     verifier = shutil.which("systemd-analyze")
     assert verifier is not None, "systemd-analyze is required for native unit verification"
     bodies = _bodies(tmp_path)
-    service, timer = bodies["anamnema-nightly.service"], bodies["anamnema-nightly.timer"]
+    service, timer = bodies["anamnema-finish.service"], bodies["anamnema-finish.timer"]
     assert "Type=oneshot" in service
     assert "Restart" not in service
     assert "[Install]" not in service
@@ -79,7 +79,7 @@ def test_apply_repeat_upgrade_and_remove_touch_only_owned_files(
     assert installer.apply(bodies)["changed"] is True
     assert _calls(tmp_path) == [
         ["--user", "daemon-reload"],
-        ["--user", "enable", "--now", "anamnema-nightly.timer"],
+        ["--user", "enable", "--now", "anamnema-finish.timer"],
     ]
     assert installer.apply(bodies)["changed"] is False
     later = _bodies(tmp_path, on_calendar="*-*-* 04:00:00")
@@ -88,7 +88,7 @@ def test_apply_repeat_upgrade_and_remove_touch_only_owned_files(
     foreign.write_text("[Service]\n", encoding="utf-8")
     assert installer.remove() == {"removed": 2}
     assert sorted(p.name for p in (tmp_path / "units").iterdir()) == ["someone-else.service"]
-    assert ["--user", "disable", "--now", "anamnema-nightly.timer"] in _calls(tmp_path)
+    assert ["--user", "disable", "--now", "anamnema-finish.timer"] in _calls(tmp_path)
     assert installer.remove() == {"removed": 0}
 
 
@@ -98,12 +98,12 @@ def test_a_foreign_or_hand_edited_unit_is_refused_without_change(
     bodies = _bodies(tmp_path)
     units = tmp_path / "units"
     units.mkdir(mode=0o700)
-    (units / "anamnema-nightly.timer").write_text("[Timer]\n", encoding="utf-8")
+    (units / "anamnema-finish.timer").write_text("[Timer]\n", encoding="utf-8")
     with pytest.raises(SetupError, match="did not write"):
         installer.apply(bodies)
-    (units / "anamnema-nightly.timer").unlink()
+    (units / "anamnema-finish.timer").unlink()
     installer.apply(bodies)
-    edited = units / "anamnema-nightly.service"
+    edited = units / "anamnema-finish.service"
     edited.write_text(edited.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
     hand_edited_bodies = _bodies(tmp_path, on_calendar="daily")
     with pytest.raises(SetupError, match="edited by hand"):

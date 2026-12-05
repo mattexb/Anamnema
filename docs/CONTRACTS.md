@@ -13,7 +13,7 @@ correction never changes or deletes its archived conversations.
 
 Subject naming is described in [NAMING.md](NAMING.md): a separate representation,
 text/source-bound writes after locking, and immediate correction fallback.
-`anamnema nightly` runs it.
+`anamnema finish` runs it.
 
 Verified window references preserve captured source order separately from
 mutable file-line positions. Source display uses the common speech reader and

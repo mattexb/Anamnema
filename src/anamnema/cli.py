@@ -36,6 +36,7 @@ from anamnema.setup_config import SetupError, load_config
 from anamnema.setup_plan import inspect_host, plan
 from anamnema.setup_wizard import Questions, WizardCancelled, collect, review
 from anamnema.turn_review import add_flag, add_review_hook, run_flag, run_review_hook
+from anamnema.uninstall_cli import add_uninstall, run_uninstall
 from anamnema.usage_cli import add_usage, hook_bound, run_usage, timed_hook
 from anamnema.web_capture import add_web_capture_hook, run_web_capture
 from anamnema.web_chain import add_chain_arguments, add_web_run, chain_starter, run_web_run
@@ -66,7 +67,11 @@ def _parser() -> argparse.ArgumentParser:
     add_link_entities(
         commands.add_parser("link-entities", help="link due notes to entities; dry-run default")
     )
-    add_nightly(commands.add_parser("nightly", help="run the finishing chain after stored windows"))
+    add_nightly(
+        commands.add_parser(
+            "finish", aliases=["nightly"], help="run the finishing chain after stored windows"
+        )
+    )
     add_usage(commands.add_parser("usage", help="the day's hook runs, times and failures"))
     add_windows(
         commands.add_parser("windows", help="a session's closed windows, or those around one")
@@ -78,6 +83,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_install(
         commands.add_parser("install", help="plan or apply the native logged-in-user profile")
+    )
+    add_uninstall(
+        commands.add_parser("uninstall", help="plan or remove everything the install put here")
     )
     add_recall_hook(
         commands.add_parser("recall-hook", help="UserPromptSubmit recall; native JSON on stdin")
@@ -255,7 +263,7 @@ def _route_workflows(args: argparse.Namespace) -> _Outcome | None:
         return run_link_entities(args), 2, 0
     if args.command == "rebuild-session":
         return run_rebuild_session(args), 2, 0
-    if args.command == "nightly":
+    if args.command == "finish" or args.command == "nightly":
         return _run_nightly(args)
     return None
 
@@ -276,6 +284,8 @@ def _route_session_commands(args: argparse.Namespace) -> _Outcome | None:
         return run_oddities(args), None, 0
     if args.command == "install":
         return run_install(args), None, 0
+    if args.command == "uninstall":
+        return run_uninstall(args), None, 0
     if args.command == "briefing-refresh":
         return run_briefing_refresh(args, sys.stdin), None, 0
     if args.command in COMMANDS:

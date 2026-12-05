@@ -91,21 +91,26 @@ class NightlyConfig(StrictModel):
             *(p for p in (self.extraction_config, self.search_config) if p is not None),
         )
         if any(not path.is_absolute() for path in paths):
-            raise ValueError("nightly paths must be absolute")
+            raise ValueError("finishing-chain paths must be absolute")
         if self.diagnostic_tail_bytes > self.max_output_bytes:
             raise ValueError("diagnostic_tail_bytes must not exceed max_output_bytes")
         return self
 
 
 def add_nightly(parser: argparse.ArgumentParser) -> None:
-    """``anamnema nightly --nightly-config FILE``; the graph options locate the store to select."""
-    parser.add_argument("--nightly-config", type=Path, required=True)
+    """``anamnema finish --finish-config FILE``; the graph options locate the store to select.
+
+    ``nightly`` and ``--nightly-config`` stay accepted: timers installed by 0.2.0 still call them.
+    """
+    parser.add_argument(
+        "--finish-config", "--nightly-config", dest="finish_config", type=Path, required=True
+    )
     for option in ("config", "archive-config", "memory-config"):
         parser.add_argument(f"--{option}", type=Path)
 
 
 def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
-    config = nightly_config(args.nightly_config)
+    config = nightly_config(args.finish_config)
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     graph = connect_graph(setup, archive, load_memory(args.memory_config))
     try:
@@ -118,7 +123,7 @@ def nightly_config(path: Path) -> NightlyConfig:
     try:
         return NightlyConfig.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid nightly configuration ({type(exc).__name__})") from exc
+        raise SetupError(f"invalid finishing-chain configuration ({type(exc).__name__})") from exc
 
 
 Runner = Callable[[list[str], float, int], dict[str, Any]]
@@ -157,7 +162,9 @@ def run_command(command: list[str], deadline: float, limit: int) -> dict[str, An
     bounds = StageBounds(deadline, limit, min(limit, READ_CHUNK_BYTES))
     stage = " ".join(command[1:2]) or "stage"
     try:
-        done = bounded_command(command, StageDirectory(Path("/")), bounds, f"nightly {stage}")
+        done = bounded_command(
+            command, StageDirectory(Path("/")), bounds, f"finishing chain {stage}"
+        )
     except SetupError as exc:
         return {"exit": None, "error": str(exc), "seconds": round(time.monotonic() - started, 3)}
     result: dict[str, Any] = {"exit": done.code, "seconds": round(time.monotonic() - started, 3)}

@@ -27,7 +27,7 @@ class Graph:
 
 def arguments(path: Path) -> argparse.Namespace:
     return argparse.Namespace(
-        nightly_config=path,
+        finish_config=path,
         session="s1",
         generation="100",
         config=None,
