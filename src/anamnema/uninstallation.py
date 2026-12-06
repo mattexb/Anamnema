@@ -14,6 +14,7 @@ from typing import Literal, cast
 
 from pydantic import ValidationError
 
+from anamnema import home_folders
 from anamnema.installation import NativeInstaller
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import SetupError, StrictModel
@@ -137,6 +138,7 @@ class NativeUninstaller:
         report["claude_hooks"] = i.hooks.remove()
         report["application_units"] = self._units(i.application_units)
         report["model_units"] = self._units(i.runtime.units)
+        report["home_folders_removed"] = home_folders.remove_created(self.profile.state_root)
         report["databases"] = [i.databases.remove("neo4j"), i.databases.remove("mongodb")]
         report["credentials_cleared"] = sum(
             i.runtime.secrets.clear(entry, field) for entry, field in sorted(self._credentials())
@@ -154,7 +156,15 @@ class NativeUninstaller:
         return report
 
     def _credentials(self) -> set[tuple[str, str]]:
-        return self.installer.runtime.credentials()
+        """The runtimes' items and this instance's memory service bearer: the clean VM test of
+        0.3.0 left `memory/local:token` in the keyring, because only the runtimes were listed."""
+        i = self.installer
+        memory = {
+            (item.entry, item.field)
+            for item in i.service.access
+            if item.instance == self.profile.instance
+        }
+        return i.runtime.credentials() | memory
 
     @staticmethod
     def _units(installer: UserServiceInstaller) -> dict[str, bool | int]:

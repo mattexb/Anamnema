@@ -9,7 +9,6 @@ blocks the prompt; an outage is named once in a visible system message.
 import argparse
 import http.client
 import json
-import os
 import re
 import sys
 import time
@@ -166,17 +165,15 @@ def recall_binding(
     )
 
 
-def in_project(cwd: object, deployment: RecallDeployment) -> bool:
-    """Whether a hook's working folder is the deployment's project or a folder inside it.
+def in_session_folder(cwd: object) -> bool:
+    """Whether a hook names the absolute folder its Claude session works in.
 
-    After a ``cd`` into a subfolder the hooks still belong to the project (an exact
-    match went quiet there otherwise; the source project reads only the project from the folder).
+    The memory serves the user in every project, as the source project does: a session is not
+    tied to the deployment ``cwd``, which is only where the services and workers run.
+    The clean VM test of 0.3.0 found recall, notes and lessons silent in every real
+    project while they were tied to it. A hook with no usable folder stays quiet.
     """
-    if not isinstance(cwd, str) or not cwd:
-        return False
-    # Compared as normalised paths: "<project>/../elsewhere" is not inside.
-    folder = Path(os.path.normpath(cwd))
-    return folder == deployment.cwd or deployment.cwd in folder.parents
+    return isinstance(cwd, str) and bool(cwd) and Path(cwd).is_absolute()
 
 
 def question_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
@@ -193,7 +190,7 @@ def question_of(payload: object, deployment: RecallDeployment, policy: RecallPol
 
 
 def prompt_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
-    """The owner's prompt in this project, or None for another project or a skipped prefix.
+    """The owner's prompt, or None for a hook without a folder or a skipped prefix.
 
     A short prompt still names people: a name brings its card whatever the prompt's length
     (the source project: "a message under min_prompt_words brings no notes; a name still brings its card").
@@ -204,7 +201,7 @@ def prompt_of(payload: object, deployment: RecallDeployment, policy: RecallPolic
     fields = policy.native_fields
     if data.get(fields["event"]) != policy.native_event:
         raise SetupError("Claude hook event does not match the recall handler")
-    if not in_project(data.get(fields["cwd"]), deployment):
+    if not in_session_folder(data.get(fields["cwd"])):
         return None
     prompt = data.get(fields["prompt"])
     if not isinstance(prompt, str):

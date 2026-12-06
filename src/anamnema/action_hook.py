@@ -112,7 +112,7 @@ def action_of(
     fields = policy.native_fields
     if data.get(fields["event"]) != policy.native_event:
         raise SetupError("Claude hook event does not match the action handler")
-    if not recall_hook.in_project(data.get(fields["cwd"]), deployment):
+    if not recall_hook.in_session_folder(data.get(fields["cwd"])):
         return None
     tool = data.get(fields["tool"])
     if not isinstance(tool, str) or not tool:

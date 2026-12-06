@@ -192,6 +192,10 @@ class NightlyInstaller:
             for name in sorted(receipt.units):
                 if name.endswith(suffix) and (self.units / name).exists():
                     self._command(*action, name)
+                    if suffix == ".timer":
+                        # Persistent= leaves a stamp file in the user's data home; the clean
+                        # VM test of 0.3.0 found it after uninstall.
+                        self._command("clean", "--what=state", name)
         for name in receipt.units:
             (self.units / name).unlink(missing_ok=True)
         self._command("daemon-reload")

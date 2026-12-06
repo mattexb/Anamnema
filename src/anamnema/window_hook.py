@@ -71,8 +71,8 @@ def run_window(
         if not isinstance(payload, dict) or deployment.state_dir is None:
             return {}
         data = cast(dict[str, Any], payload)
-        if data.get("source") != policy.compact_source or not recall_hook.in_project(
-            data.get("cwd"), deployment
+        if data.get("source") != policy.compact_source or not recall_hook.in_session_folder(
+            data.get("cwd")
         ):
             return {}
         path = state_path(deployment.state_dir, data.get("session_id"))

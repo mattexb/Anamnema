@@ -139,7 +139,7 @@ def failure_of(
     event = data.get(fields["event"])
     if event not in policy.native_events:
         raise SetupError("Claude hook event does not match the result handler")
-    if not recall_hook.in_project(data.get(fields["cwd"]), deployment) or not deployment.state_dir:
+    if not recall_hook.in_session_folder(data.get(fields["cwd"])) or not deployment.state_dir:
         return None
     if data.get(fields["tool"]) not in policy.action_tools:
         return None

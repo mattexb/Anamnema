@@ -59,6 +59,10 @@ class Source(StrictModel):
     data_directory: Path
     service: Nonempty
     shell: Nonempty
+    # What the package leaves behind when purged: its system account and its folders (the
+    # clean VM test of 0.3.0 found MongoDB's `mongodb` account and /var/log/mongodb left).
+    account: Nonempty | None = None
+    leftovers: tuple[Path, ...] = ()
 
 
 class MongoSource(Source):
@@ -114,6 +118,7 @@ class Probe(Protocol):
     def exists(self, path: Path) -> bool: ...
     def nonempty_directory(self, path: Path) -> bool: ...
     def listening(self, host: str, port: int) -> bool: ...
+    def account_exists(self, name: str) -> bool: ...
 
 
 class Intents(Protocol):
@@ -131,6 +136,9 @@ class Receipt(StrictModel):
     database: Literal["mongodb", "neo4j"]
     inputs: Nonempty
     done: tuple[Step, ...]
+    # Whether the package's account was there before this installation: an account it did
+    # not create is never deleted. A receipt without the field keeps the account.
+    account_preexisting: bool = True
 
 
 def database_policy(path: Path | None = None) -> DatabasePolicy:
@@ -234,6 +242,7 @@ class DatabaseInstaller:
             }
         )
         self._done: list[Step] = []
+        self._preexisting = True
         self.clock, self.sleep = clock, sleep
 
     def plan(self) -> dict[str, object]:
@@ -264,9 +273,13 @@ class DatabaseInstaller:
             if receipt is None:
                 if self._foreign(name):
                     raise SetupError(f"{name} is already installed or has data; refused untouched")
+                account = getattr(self.policy, name).account
+                self._preexisting = account is None or self.probe.account_exists(account)
                 self._save(name, [])
             elif receipt.inputs != self.inputs:
                 raise SetupError(f"{name} receipt was made for other settings; nothing changed")
+            else:
+                self._preexisting = receipt.account_preexisting
             self._done = list(receipt.done) if receipt else []
             for step in STEPS:
                 if step in self._done and step != "verify":
@@ -297,7 +310,13 @@ class DatabaseInstaller:
                 # settings may own other paths, so nothing is deleted on its word.
                 raise SetupError(f"{name} receipt was made for other settings; nothing removed")
             source: Source = getattr(self.policy, name)
-            paths = (source.data_directory, source.config_file, source.keyring, source.source_file)
+            paths = (
+                source.data_directory,
+                source.config_file,
+                source.keyring,
+                source.source_file,
+                *source.leftovers,
+            )
             if any(not path.is_absolute() or len(path.parts) < 3 for path in paths):
                 raise SetupError(f"{name} paths are too shallow to delete as root; nothing removed")
             # Its data is deleted only after it stopped: while the package is installed the stop
@@ -312,6 +331,9 @@ class DatabaseInstaller:
                 self._root(["rm", "-rf", "--one-file-system", "--", *map(str, paths)]),
                 f"{name} file removal",
             )
+            account = source.account
+            if account and not receipt.account_preexisting and self.probe.account_exists(account):
+                self._must(self._root(["userdel", "--", account]), f"{name} account removal")
             cleared = 0
             for item in self._entries(name):
                 entry, _separator, field = item.rpartition(":")
@@ -383,12 +405,15 @@ class DatabaseInstaller:
             raise SetupError("repository key fingerprint is not pinned in the policy")
         key = self._must(self._run(["curl", "-fsSL", source.key_url]), "key download").stdout
         shown = self._must(
-            self._run(["gpg", "--show-keys", "--with-colons", STDIN_DEVICE], key), "key check"
+            self._run(["gpg", "--show-keys", "--with-colons", STDIN_DEVICE], key, self._tools()),
+            "key check",
         ).stdout.decode("utf-8", "replace")
         prints = {line.split(":")[9] for line in shown.splitlines() if line.startswith("fpr:")}
         if source.key_fingerprint.replace(" ", "").upper() not in prints:
             raise SetupError("repository key fingerprint differs from the pinned one")
-        armored = self._must(self._run(["gpg", "--dearmor"], key), "key dearmor").stdout
+        armored = self._must(
+            self._run(["gpg", "--dearmor"], key, self._tools()), "key dearmor"
+        ).stdout
         self._write(source.keyring, armored)
         self._write(source.source_file, (source.source_line + "\n").encode("utf-8"))
 
@@ -492,7 +517,16 @@ class DatabaseInstaller:
         # complete statement as it arrives, so a following `else` was a syntax error, and it
         # echoes the credential-bearing source; found on a native install).
         argv = [self.policy.mongodb.shell, "--quiet", "--norc", url, "--file", STDIN_DEVICE]
-        return self._run(argv, script.encode())
+        return self._run(argv, script.encode(), self._tools())
+
+    def _tools(self) -> dict[str, str]:
+        """A private home for gpg and mongosh inside the installer's state, which uninstall
+        removes: run under the user's home they left ~/.gnupg files and ~/.mongodb behind
+        (clean VM test of 0.3.0)."""
+        home = self.state / "tools"
+        self.files.directory(home)
+        self.files.directory(home / "gnupg")
+        return {"HOME": str(home), "GNUPGHOME": str(home / "gnupg")}
 
     def _mongodb_bootstrap(self) -> None:
         """Create the admin through the localhost exception only when its login fails; an
@@ -613,5 +647,11 @@ class DatabaseInstaller:
         return receipt
 
     def _save(self, name: Literal["mongodb", "neo4j"], done: list[Step]) -> None:
-        receipt = Receipt(version=1, database=name, inputs=self.inputs, done=tuple(done))
+        receipt = Receipt(
+            version=1,
+            database=name,
+            inputs=self.inputs,
+            done=tuple(done),
+            account_preexisting=self._preexisting,
+        )
         self.files.save(self.state / f"{name}.json", receipt.model_dump_json().encode("utf-8"))

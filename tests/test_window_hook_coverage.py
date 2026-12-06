@@ -70,7 +70,7 @@ def test_an_event_that_asks_nothing_of_the_hook_changes_nothing(tmp_path: Path) 
     assert run_window(io.StringIO("[]"), _deployment(tmp_path), policy) == {}
     assert run_window(_event(tmp_path), _deployment(tmp_path, state_dir=None), policy) == {}
     assert run_window(_event(tmp_path, source="startup"), _deployment(tmp_path), policy) == {}
-    assert run_window(_event(tmp_path, cwd="/elsewhere"), _deployment(tmp_path), policy) == {}
+    assert run_window(_event(tmp_path, cwd="elsewhere"), _deployment(tmp_path), policy) == {}
     assert not (tmp_path / "state").exists()
 
 

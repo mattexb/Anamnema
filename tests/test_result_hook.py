@@ -130,7 +130,7 @@ def test_the_session_state_is_shared_with_the_prompt_hook(tmp_path: Path, bearer
     ("response", "extra"),
     [
         ("all fine", {}),
-        ("timed out", {"cwd": "/elsewhere"}),
+        ("timed out", {"cwd": "elsewhere"}),
         ("timed out", {"session_id": "../x"}),
         ("timed out", {"tool_name": "WebFetch"}),
     ],
@@ -191,14 +191,17 @@ def test_after_an_outage_the_tool_hooks_rest(tmp_path: Path, bearer: None) -> No
     assert calls == [1]
 
 
-def test_a_subfolder_of_the_project_is_the_project(tmp_path: Path, bearer: None) -> None:
-    """After a cd into a subfolder the hooks still answer."""
+def test_any_project_folder_is_answered(tmp_path: Path, bearer: None) -> None:
+    """A subfolder and another project alike: the memory follows the user (VM test of 0.3.0)."""
     inside = tmp_path / "src" / "pkg"
     stream = _event(tmp_path, "PostToolUseFailure", "timed out", cwd=str(inside))
     out = run_result(stream, _deployment(tmp_path), result_hook_policy(), _asked([]))
     assert "[n1]" in out["hookSpecificOutput"]["additionalContext"]
-    beside = _event(tmp_path, "PostToolUseFailure", "timed out", cwd=str(tmp_path) + "-other")
-    assert run_result(beside, _deployment(tmp_path), result_hook_policy(), _asked([])) == {}
+    beside = _event(
+        tmp_path, "PostToolUseFailure", "timed out", cwd=str(tmp_path) + "-other", session_id="s2"
+    )
+    out = run_result(beside, _deployment(tmp_path), result_hook_policy(), _asked([]))
+    assert "[n1]" in out["hookSpecificOutput"]["additionalContext"]
 
 
 def test_two_hooks_writing_at_once_keep_both_deliveries(tmp_path: Path) -> None:

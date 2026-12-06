@@ -34,6 +34,7 @@ class Host:
         self.neo4j_password = DEFAULT_PASSWORD
         self.listen_after = 0
         self.probes = 0
+        self.accounts: set[str] = set()
 
     def __call__(
         self, argv: list[str], stdin: bytes | None, timeout: float, env: dict[str, str] | None
@@ -52,6 +53,10 @@ class Host:
             self.paths.add(argv[-1])
         if "DEBIAN_FRONTEND=noninteractive" in argv:
             self.installed |= {a.split("=")[0] for a in argv if a.startswith(("mongodb", "neo4j"))}
+            if any(a.startswith("mongodb") for a in argv):
+                self.accounts.add("mongodb")
+        if verb == "userdel":
+            self.accounts.discard(argv[-1])
         if verb == "cat":
             return Ran(0, SHIPPED.encode())
         if verb == "mongosh":
@@ -74,6 +79,9 @@ class Host:
 
     def nonempty_directory(self, path: Path) -> bool:
         return self.data
+
+    def account_exists(self, name: str) -> bool:
+        return name in self.accounts
 
     def listening(self, host: str, port: int) -> bool:
         self.probes += 1
@@ -387,11 +395,43 @@ def test_remove_stops_the_database_and_deletes_its_files_credentials_and_receipt
             str(policy.config_file),
             str(policy.keyring),
             str(policy.source_file),
+            "/var/log/mongodb",
         ]
     )
+    assert removal[3] == "userdel -- mongodb"
+    assert host.accounts == set()
     assert vault.values == {}
     assert not (installer.state / "mongodb.json").exists()
     assert installer.remove("mongodb") == {"database": "mongodb", "removed": False}
+
+
+def test_an_account_that_was_there_before_the_install_is_kept(setup):
+    """Only an account the installation's package created goes (clean VM test of 0.3.0)."""
+    installer, host, _vault = setup
+    host.accounts.add("mongodb")
+    installer.apply("mongodb")
+    installer.remove("mongodb")
+    assert host.accounts == {"mongodb"}
+    assert not any(c["argv"][2:3] == ["userdel"] for c in host.calls)
+
+
+def test_a_receipt_from_before_the_account_record_keeps_the_account(setup):
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    receipt = installer.state / "mongodb.json"
+    data = receipt.read_text().replace(',"account_preexisting":false', "")
+    receipt.write_text(data)
+    assert Receipt.model_validate_json(data).account_preexisting is True
+    installer.remove("mongodb")
+    assert host.accounts == {"mongodb"}
+
+
+def test_an_account_already_gone_is_not_deleted_again(setup):
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    host.accounts.clear()
+    installer.remove("mongodb")
+    assert not any(c["argv"][2:3] == ["userdel"] for c in host.calls)
 
 
 def test_remove_without_a_receipt_or_state_touches_nothing(setup):
@@ -479,3 +519,15 @@ def test_each_database_install_saves_its_intent_before_apt_runs(setup):
     installs = [c["argv"] for c in host.calls if "DEBIAN_FRONTEND=noninteractive" in c["argv"]]
     assert "Anamnema::Operation=anamnema-mongodb" in installs[0]
     assert "Anamnema::Operation=anamnema-neo4j" in installs[1]
+
+
+def test_gpg_and_mongosh_keep_their_files_in_the_installer_state(setup):
+    """Run under the user's home they left ~/.gnupg and ~/.mongodb behind (VM test 0.3.0)."""
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    tools = installer.state / "tools"
+    for call in host.calls:
+        if call["argv"][0] in ("gpg", "mongosh"):
+            assert call["env"] == {"HOME": str(tools), "GNUPGHOME": str(tools / "gnupg")}
+    assert (tools / "gnupg").is_dir()
+    assert any(call["argv"][0] == "mongosh" for call in host.calls)

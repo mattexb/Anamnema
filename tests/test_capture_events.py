@@ -86,7 +86,7 @@ def test_native_capture_rejects_invalid_coordinates_without_queue_or_stores(even
     data = payload(queue)
     key, value = {
         "event": ("hook_event_name", "SessionStart"),
-        "cwd": ("cwd", "/wrong"),
+        "cwd": ("cwd", "relative/folder"),
         "relative": ("transcript_path", "relative.jsonl"),
         "outside": ("transcript_path", str(queue.deployment.cwd / "outside.jsonl")),
         "message": ("last_assistant_message", 1),
@@ -279,7 +279,7 @@ def test_hook_cli_dry_run_and_failure_are_nonblocking_without_required_read_stat
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["queued"] is False
     assert not queue.deployment.state_root.exists()
-    invalid = {**payload(queue), "cwd": "/not-the-deployment"}
+    invalid = {**payload(queue), "cwd": "not/absolute"}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(invalid)))
     assert main([*args, "--apply"]) == 0
     output = json.loads(capsys.readouterr().out)

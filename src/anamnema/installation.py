@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from anamnema import home_folders
 from anamnema.action_hook import action_binding, action_hook_policy
 from anamnema.archive_models import digest
 from anamnema.batch_input import input_digest
@@ -487,6 +488,8 @@ class NativeInstaller:
             )
         ):
             raise SetupError("application, model and keyring accounts must be the logged-in user")
+        units = self.profile.runtime.manager.units_directory
+        home_folders.record(self.profile.state_root, (units, home_folders.timer_folder()))
         return {"supported": True}
 
     def _databases(self) -> Metrics:

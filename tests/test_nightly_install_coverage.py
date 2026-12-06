@@ -78,7 +78,8 @@ def test_renamed_units_retire_the_old_timer_before_the_new_one_starts(
     assert installer.apply(renamed) == {"changed": True, "units": sorted(renamed)}
     calls = _calls(tmp_path)[before:]
     assert calls[0] == ["--user", "disable", "--now", "anamnema-nightly.timer"]
-    assert calls[1] == ["--user", "stop", "anamnema-nightly.service"]
+    assert calls[1] == ["--user", "clean", "--what=state", "anamnema-nightly.timer"]
+    assert calls[2] == ["--user", "stop", "anamnema-nightly.service"]
     assert calls[-1] == ["--user", "enable", "--now", "anamnema-finish.timer"]
     assert not (tmp_path / "units" / "anamnema-nightly.timer").exists()
     assert not (tmp_path / "units" / "anamnema-nightly.service").exists()

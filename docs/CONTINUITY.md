@@ -29,11 +29,11 @@ required-read Stop gate.
 `anamnema capture-events hook --deployment FILE --event stop` previews bounded
 native JSON from stdin without queue/store writes. Add `--apply` to enqueue;
 `precompact` and `end` select their matching native events. Stop without genuine
-markers creates no request or queue directory. The native payload must match the
-configured cwd and an allowed transcript root; it never chooses the assistant or
-credential selectors. Apply errors emit visible `systemMessage` context and exit
-successfully without a blocking decision, keeping capture separate from explicit
-read debt. Enqueue success means queued, not stored.
+markers creates no request or queue directory. The native payload must name an
+absolute cwd, any project the session works in, and an allowed transcript root; it
+never chooses the assistant or credential selectors. Apply errors emit visible
+`systemMessage` context and exit successfully without a blocking decision, keeping
+capture separate from explicit read debt. Enqueue success means queued, not stored.
 
 `anamnema capture-events drain --deployment FILE` defaults to read-only status.
 Add `--apply` for one foreground drain, or `--apply --watch` to poll for new work
@@ -216,7 +216,9 @@ output is never treated as a successful no-op PreCompact hook.
 --transcript FILE --trigger manual --worker-config FILE` explicitly runs the
 producer and returns a staged-snapshot report. `precompact` takes the same
 deployment/policy options, but reads session, transcript, trigger and cwd from
-bounded native PreCompact JSON on stdin. Its cwd must match the deployment.
+bounded native PreCompact JSON on stdin. Its cwd is the session's project, any
+absolute folder; the worker, its folder and its model come only from the worker
+deployment, so stdin cannot choose them.
 Success emits `{}`; failures are visible and exit nonzero. Neither command
 registers hooks or changes native settings.
 
@@ -407,7 +409,10 @@ the assistant's own actions bring at most `mention_cards_per_message` cards at o
 `mention_cards_per_window` in the window. A card that cannot come never fails the hook.
 `anamnema install` registers all six. The tool hooks rest `retry_seconds` after the
 memory service failed, so an outage costs one wait; a prompt never rests. Each hook
-answers in the deployment's folder and in any folder inside it.
+answers in every folder Claude works in: the deployment `cwd` is where the services
+and workers run, not the one project the memory serves. The clean VM test of 0.3.0
+found recall, capture and compaction silent or blocked in every real project while
+the hooks were tied to it.
 
 What the memory sent is visible (the source project turn line, delivery log, `turn`, `loop-check`,
 `usage`). Every road writes one row per delivery to the session's delivery log

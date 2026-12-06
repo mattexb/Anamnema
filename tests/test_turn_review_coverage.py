@@ -219,8 +219,8 @@ def test_input_that_is_not_a_stop_event_is_a_visible_notice(
     assert message in out["systemMessage"]
 
 
-@pytest.mark.parametrize("payload", [["not", "an", "object"], {"cwd": "/somewhere/else"}])
-def test_an_event_outside_the_project_is_ignored(tmp_path: Path, payload: object) -> None:
+@pytest.mark.parametrize("payload", [["not", "an", "object"], {"cwd": "somewhere/else"}])
+def test_an_event_without_a_usable_folder_is_ignored(tmp_path: Path, payload: object) -> None:
     out = run_review(
         io.StringIO(json.dumps(payload)), deployment(tmp_path), None, turn_review_policy()
     )
@@ -255,7 +255,7 @@ def test_the_command_runs_the_review_with_the_briefings_it_was_given(tmp_path: P
     briefings = tmp_path / "refresh.json"
     briefings.write_text(refresh_for(tmp_path).model_dump_json(), encoding="utf-8")
     args = argparse.Namespace(deployment=path, briefings=briefings, review_policy=None)
-    elsewhere = io.StringIO(json.dumps({"cwd": "/somewhere/else"}))
+    elsewhere = io.StringIO(json.dumps({"cwd": "somewhere/else"}))
     assert run_review_hook(args, elsewhere) == {}
 
 

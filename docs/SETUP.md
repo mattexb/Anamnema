@@ -42,7 +42,10 @@ sudo apt install git gnome-keyring libsecret-tools dbus-user-session
 ```
 
 Log in to the desktop and unlock the login keyring (`secret-tool store` and
-`secret-tool lookup` must work). Install Claude Code, run `claude` once and log in.
+`secret-tool lookup` must work). Install Claude Code, run `claude` once and log in
+with `/login`. A login only through the `CLAUDE_CODE_OAUTH_TOKEN` variable is not
+enough: Claude Code does not pass that variable to the programs its hooks start, so the
+compaction snapshot worker would find no login and every compaction would be refused.
 
 ### 2. Install Anamnema
 
@@ -381,8 +384,14 @@ the finishing chain's timer, the Claude Code hooks and the two read rules (yours
 and model services, MongoDB and Neo4j with their data, configuration, apt source
 and signing key, the database passwords and the four access tokens in the
 keyring, the system packages the installation added (dependencies included;
-packages that were already there before it stay), the installer's state and the
+packages that were already there before it stay), MongoDB's `mongodb` account and
+its log folder when the installation created them, the installer's state and the
 models, and last the folders named in `owned_roots` (here `$C`, `$D` and `$S`).
+`~/.claude/settings.json` goes too when the installation created it and nothing of
+yours was added to it; the systemd folders it brought into your home
+(`~/.config/systemd/user`, and `~/.local/share/systemd/timers` with the finishing
+timer's stamp) go when they are empty. gpg and mongosh run during the install with a
+private home inside the installer's state, so they leave nothing in yours.
 
 A database, unit or hook the installer did not create is left as it is, and so is
 a database whose install record was made with other settings. Every folder is
@@ -461,7 +470,7 @@ with a decimal point. Every path is absolute, without `..`.
 | `instance`, `model_root` | Assistant name; the folder that holds every downloaded file. |
 | `runtime.executable` | The installed `anamnema` command, used by services, hooks and the timer. |
 | `runtime.llama_server` | `<build.root>/source/build/bin/llama-server` when `build` is set; otherwise your own llama.cpp server. |
-| `runtime.cwd` | Working folder of services and hooks; the same as the capture and recall `cwd`. |
+| `runtime.cwd` | Working folder of the services and workers; the same as the capture and recall `cwd`. It is not a project: the hooks serve every folder Claude Code works in. |
 | `runtime.setup_file`, `archive_file`, `search_file` | Setup, archive and search configuration shared by all services. |
 | `runtime.service_file` | Reranker service: `bind` equal to the setup reranker endpoint, one `access` row for the instance with the search file's `reranker_keyring_entry` and `token_field`. |
 | `runtime.onnx_file` | ONNX reranker settings. |

@@ -35,7 +35,9 @@ class ClaudeSnapshotEvent:
 def precompact_event(
     payload: object, worker: SnapshotWorkerConfig, policy: SnapshotProducerPolicy
 ) -> ClaudeSnapshotEvent:
-    """Native cwd must match the explicit deployment; stdin cannot choose a worker."""
+    """The session may work in any project; the worker and its folder come only from the
+    deployment, so stdin cannot choose a worker. Tying the session's cwd to the worker's
+    blocked every compaction outside it (clean VM test of 0.3.0)."""
     if not isinstance(payload, dict):
         raise SetupError("Claude PreCompact input must be an object")
     data = cast(dict[str, Any], payload)
@@ -50,8 +52,6 @@ def precompact_event(
         used[key] = value
     if not Path(used["cwd"]).is_absolute() or not Path(used["transcript"]).is_absolute():
         raise SetupError("Claude PreCompact paths must be absolute")
-    if Path(used["cwd"]).resolve() != worker.cwd.resolve():
-        raise SetupError("Claude PreCompact cwd differs from worker deployment")
     return ClaudeSnapshotEvent(used["session"], Path(used["transcript"]), used["trigger"])
 
 

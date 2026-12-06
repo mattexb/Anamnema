@@ -88,7 +88,10 @@ def test_apply_repeat_upgrade_and_remove_touch_only_owned_files(
     foreign.write_text("[Service]\n", encoding="utf-8")
     assert installer.remove() == {"removed": 2}
     assert sorted(p.name for p in (tmp_path / "units").iterdir()) == ["someone-else.service"]
-    assert ["--user", "disable", "--now", "anamnema-finish.timer"] in _calls(tmp_path)
+    calls = _calls(tmp_path)
+    disable = calls.index(["--user", "disable", "--now", "anamnema-finish.timer"])
+    # The Persistent= stamp goes with the timer (clean VM test of 0.3.0).
+    assert calls[disable + 1] == ["--user", "clean", "--what=state", "anamnema-finish.timer"]
     assert installer.remove() == {"removed": 0}
 
 

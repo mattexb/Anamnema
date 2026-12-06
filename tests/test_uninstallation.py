@@ -60,7 +60,9 @@ class Runtime:
         self.units = Units(log, "model units", tmp_path / "model-units")
 
     def credentials(self) -> set[tuple[str, str]]:
-        return {("encoder/local", "token"), ("memory/local", "token")}
+        """As the real runtime: its models and the reranker, not the memory service's bearer,
+        which the uninstall adds from the memory service's access (clean VM test of 0.3.0)."""
+        return {("encoder/local", "token")}
 
 
 class Databases:
@@ -143,6 +145,7 @@ def test_apply_removes_in_reverse_install_order_then_the_folders(removal):
         f"{privileged} apt-get update",
     ]
     assert report["credentials_cleared"] == 2
+    assert report["home_folders_removed"] == []
     assert report["packages_purged"] == 2
     assert report["complete"] is True
     assert not any(root.exists() for root in roots)

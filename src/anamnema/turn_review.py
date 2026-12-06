@@ -457,8 +457,8 @@ def run_review(
         if len(raw.encode("utf-8")) > policy.max_input_bytes:
             raise SetupError("Claude hook input exceeds configured bound")
         payload = json.loads(raw)
-        if not isinstance(payload, dict) or not recall_hook.in_project(
-            cast(dict[str, Any], payload).get("cwd"), deployment
+        if not isinstance(payload, dict) or not recall_hook.in_session_folder(
+            cast(dict[str, Any], payload).get("cwd")
         ):
             return {}
         service = load_service(deployment.service_config)

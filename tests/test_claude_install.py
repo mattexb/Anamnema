@@ -226,3 +226,56 @@ def test_a_receipt_written_before_read_rules_still_loads(tmp_path: Path) -> None
     installer.receipt.write_text(json.dumps(raw), encoding="utf-8")
     assert installer.remove() == {"removed": 3, "read_rules_removed": 0}
     assert "permissions" not in _read(settings)
+
+
+def test_a_settings_file_the_install_created_goes_with_it(tmp_path: Path) -> None:
+    """Uninstall deletes the file it made once only empty containers remain (VM test 0.3.0)."""
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    assert settings.exists()
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.remove()
+    assert not settings.exists()
+
+
+def test_a_created_settings_file_the_user_added_to_stays(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    document = _read(settings)
+    document["model"] = "opus"
+    document["permissions"]["deny"] = ["Bash(rm:*)"]
+    settings.write_text(json.dumps(document), encoding="utf-8")
+    installer.remove()
+    assert _read(settings) == {"model": "opus", "permissions": {"deny": ["Bash(rm:*)"]}}
+
+
+def test_a_settings_file_that_was_there_before_stays_even_when_emptied(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    settings.write_text("{}", encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path))
+    installer.remove()
+    assert settings.exists()
+
+
+def test_a_created_settings_file_keeps_hooks_the_user_added(
+    tmp_path: Path,
+) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path))
+    document = _read(settings)
+    document["hooks"]["Stop"].append(FOREIGN)
+    settings.write_text(json.dumps(document), encoding="utf-8")
+    installer.remove()
+    assert _read(settings) == {"hooks": {"Stop": [FOREIGN]}}

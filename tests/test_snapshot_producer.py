@@ -501,7 +501,7 @@ def test_actual_precompact_cli_translates_only_valid_stdin(producer, tmp_path, c
     if change == "event":
         payload["hook_event_name"] = "Stop"
     elif change == "cwd":
-        payload["cwd"] = str(tmp_path.parent)
+        payload["cwd"] = "relative/folder"
     elif change == "session":
         payload["session_id"] = "../escape"
     elif change == "trigger":

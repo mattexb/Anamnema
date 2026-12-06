@@ -95,3 +95,9 @@ def test_the_package_list_keeps_only_installed_packages(tmp_path: Path) -> None:
     assert NativeProbe(runner, listing).installed_packages() == {"bash", "curl"}
     with pytest.raises(SetupError, match="package list cannot be inspected"):
         NativeProbe(runner, broken).installed_packages()
+
+
+def test_the_account_probe_reads_the_user_database(tmp_path: Path) -> None:
+    probe = NativeProbe(NativeRunner(tmp_path, POLICY), Path("/usr/bin/dpkg-query"))
+    assert probe.account_exists("root")
+    assert not probe.account_exists("anamnema-no-such-account")

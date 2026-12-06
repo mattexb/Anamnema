@@ -82,7 +82,7 @@ def test_every_fitting_lesson_arrives_not_a_fixed_two(tmp_path: Path, bearer: No
 
 
 @pytest.mark.parametrize(("tool", "cwd_ok"), [("Read", True), ("Grep", True), ("Bash", False)])
-def test_harmless_reads_and_other_projects_ask_nothing(
+def test_harmless_reads_and_hooks_without_a_folder_ask_nothing(
     tmp_path: Path, bearer: None, tool: str, cwd_ok: bool
 ) -> None:
     def ask(*_args: Any) -> dict[str, Any]:
@@ -92,7 +92,7 @@ def test_harmless_reads_and_other_projects_ask_nothing(
     stream = (
         _payload(tmp_path, tool, arguments)
         if cwd_ok
-        else _payload(tmp_path, tool, arguments, cwd="/elsewhere")
+        else _payload(tmp_path, tool, arguments, cwd="elsewhere")
     )
     assert run_action(stream, _deployment(tmp_path), action_hook_policy(), ask) == {}
 

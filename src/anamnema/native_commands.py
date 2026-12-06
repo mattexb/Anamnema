@@ -1,6 +1,7 @@
 """Bounded native installer commands and read-only fresh-package probes."""
 
 import os
+import pwd
 import socket
 from pathlib import Path
 
@@ -68,6 +69,14 @@ class NativeProbe:
         if result.code not in (0, 1):
             raise SetupError("native package state cannot be inspected")
         return result.code == 0 and result.stdout == b"installed"
+
+    def account_exists(self, name: str) -> bool:
+        """Whether the system knows this account, read from the user database, no root."""
+        try:
+            pwd.getpwnam(name)
+        except KeyError:
+            return False
+        return True
 
     def installed_packages(self) -> frozenset[str]:
         """Every package dpkg reports as installed: the before and after of the apt stages."""

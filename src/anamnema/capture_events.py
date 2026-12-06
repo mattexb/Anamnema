@@ -87,8 +87,10 @@ def request_from_event(
     session, transcript, cwd = (
         _field(data, fields[name]) for name in ("session", "transcript", "cwd")
     )
-    if Path(cwd) != deployment.cwd:
-        raise SetupError("capture hook cwd differs from deployment")
+    # Any project the session works in: the deployment cwd is where the worker runs, not
+    # the one project the memory serves (the clean VM test of 0.3.0 captured nothing outside it).
+    if not Path(cwd).is_absolute():
+        raise SetupError("capture hook cwd must be absolute")
     path = Path(transcript)
     deployment.check_transcript(path)
     expected: list[str] = []

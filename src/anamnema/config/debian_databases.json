@@ -23,6 +23,10 @@
     "data_directory": "/var/lib/mongodb",
     "service": "mongod.service",
     "shell": "mongosh",
+    "account": "mongodb",
+    "leftovers": [
+      "/var/log/mongodb"
+    ],
     "admin_entry": "archive/mongodb-admin",
     "admin_user": "anamnema-admin",
     "application_user": "anamnema",

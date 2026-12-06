@@ -54,6 +54,9 @@ class HookReceipt(StrictModel):
     desired: tuple[HookBinding, ...]
     previous_reads: tuple[str, ...] = ()
     desired_reads: tuple[str, ...] = ()
+    # The settings file did not exist before the first install: remove deletes it again when
+    # nothing but the emptied containers is left (the clean VM test of 0.3.0 found it behind).
+    created_settings: bool = False
 
 
 def claude_hook_policy(path: Path | None = None) -> ClaudeHookPolicy:
@@ -134,13 +137,15 @@ class ClaudeHookInstaller:
         with self.files.locked(self.state / ".claude-hooks.lock"):
             document, raw = self._read_settings()
             owned, owned_reads = self._owned(document), self._owned_reads()
+            receipt = self._load()
+            created = raw is None if receipt is None else receipt.created_settings
             merged = merge_hooks(document, owned, desired)
             granted = merge_reads(merged.settings, owned_reads, reads)
             changed = merged.changed or granted.changed
             if changed:
-                self._journal("writing", owned, desired, owned_reads, granted.owned)
+                self._journal("writing", owned, desired, owned_reads, granted.owned, created)
                 self._write_settings(granted.settings, raw)
-            self._journal("applied", desired, desired, granted.owned, granted.owned)
+            self._journal("applied", desired, desired, granted.owned, granted.owned, created)
             return {"changed": changed, "hooks": len(desired), "read_rules": len(reads)}
 
     def remove(self) -> dict[str, JsonValue]:
@@ -151,11 +156,18 @@ class ClaudeHookInstaller:
         with self.files.locked(self.state / ".claude-hooks.lock"):
             document, raw = self._read_settings()
             owned, owned_reads = self._owned(document), self._owned_reads()
+            receipt = self._load()
+            created = receipt is not None and receipt.created_settings
             merged = merge_hooks(document, owned, ())
             granted = merge_reads(merged.settings, owned_reads, ())
-            if merged.changed or granted.changed:
-                self._journal("writing", owned, (), owned_reads, ())
-                self._write_settings(granted.settings, raw)
+            # In a file this installation made, the containers it left empty are its own too.
+            result = _remaining(granted.settings) if created else granted.settings
+            if created and raw is not None and not result:
+                self._journal("writing", owned, (), owned_reads, (), created)
+                self._delete_settings()
+            elif merged.changed or granted.changed or result != granted.settings:
+                self._journal("writing", owned, (), owned_reads, (), created)
+                self._write_settings(result, raw)
             self.receipt.unlink()
             self._sync(self.state)
             return {"removed": len(owned), "read_rules_removed": len(owned_reads)}
@@ -205,6 +217,7 @@ class ClaudeHookInstaller:
         desired: tuple[HookBinding, ...],
         previous_reads: tuple[str, ...] = (),
         desired_reads: tuple[str, ...] = (),
+        created_settings: bool = False,
     ) -> None:
         receipt = HookReceipt(
             version=1,
@@ -214,6 +227,7 @@ class ClaudeHookInstaller:
             desired=desired,
             previous_reads=previous_reads,
             desired_reads=desired_reads,
+            created_settings=created_settings,
         )
         data = receipt.model_dump_json().encode("utf-8")
         if len(data) > self.policy.max_receipt_bytes:
@@ -285,6 +299,11 @@ class ClaudeHookInstaller:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
+    def _delete_settings(self) -> None:
+        """The file this installation made, now empty of anything but its own containers."""
+        self.settings.unlink(missing_ok=True)
+        self._sync(self.settings.parent)
+
     @staticmethod
     def _sync(directory: Path) -> None:
         descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -292,3 +311,18 @@ class ClaudeHookInstaller:
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
+
+
+def _remaining(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The settings without the containers the hooks and read rules left empty."""
+    rest = dict(document)
+    if rest.get("hooks") == {}:
+        rest.pop("hooks")
+    permissions = rest.get("permissions")
+    if isinstance(permissions, dict):
+        kept = {k: v for k, v in permissions.items() if not (k == "allow" and v == [])}
+        if kept:
+            rest["permissions"] = kept
+        else:
+            rest.pop("permissions")
+    return rest

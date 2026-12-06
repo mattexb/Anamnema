@@ -26,7 +26,7 @@ from anamnema.recall_hook import (
     Search,
     carry_part,
     fetch,
-    in_project,
+    in_session_folder,
     note_lines,
     prompt_of,
     recall_policy,
@@ -80,11 +80,10 @@ def test_a_policy_file_that_is_missing_or_invalid_is_refused(tmp_path: Path) -> 
         recall_policy(invalid)
 
 
-def test_a_working_folder_that_is_not_text_is_in_no_project(tmp_path: Path) -> None:
-    deployment = _deployment(tmp_path)
-    assert in_project(str(tmp_path / "sub"), deployment) is True
-    for cwd in (None, "", 7, ["x"]):
-        assert in_project(cwd, deployment) is False
+def test_a_working_folder_that_is_not_absolute_text_is_no_session_folder(tmp_path: Path) -> None:
+    assert in_session_folder(str(tmp_path / "sub")) is True
+    for cwd in (None, "", 7, ["x"], "relative/folder"):
+        assert in_session_folder(cwd) is False
 
 
 def test_a_hook_input_that_is_not_an_object_or_has_no_prompt_text_is_refused(
@@ -228,8 +227,8 @@ def test_the_command_runs_a_readable_deployment(tmp_path: Path) -> None:
     deployment = tmp_path / "recall.json"
     deployment.write_text(_deployment(tmp_path).model_dump_json(), encoding="utf-8")
     args = argparse.Namespace(deployment=deployment, recall_policy=None)
-    other_project = _payload(tmp_path, "A long enough prompt about the server room.", cwd="/else")
-    assert run_recall_hook(args, other_project) == {}
+    no_folder = _payload(tmp_path, "A long enough prompt about the server room.", cwd="else")
+    assert run_recall_hook(args, no_folder) == {}
 
 
 def roots_for(found: Any, tmp_path: Path) -> RecallDeployment:

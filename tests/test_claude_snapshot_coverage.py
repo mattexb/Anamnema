@@ -72,14 +72,12 @@ def test_paths_must_be_absolute(worker, key):
         precompact_event(relative_path_payload, worker, POLICY)
 
 
-def test_the_input_cannot_choose_another_working_directory_than_the_worker_deployment(
-    worker, tmp_path
-):
+def test_a_session_in_any_project_compacts_with_the_deployment_worker(worker, tmp_path):
+    """The session's cwd is its project; the worker and its folder stay the deployment's."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    foreign_cwd_payload = payload(worker, cwd=str(elsewhere))
-    with pytest.raises(SetupError, match="cwd differs from worker deployment"):
-        precompact_event(foreign_cwd_payload, worker, POLICY)
+    event = precompact_event(payload(worker, cwd=str(elsewhere)), worker, POLICY)
+    assert event.session and event.transcript.is_absolute()
 
 
 def test_a_transcript_line_with_a_timestamp_that_is_not_text_is_refused(tmp_path):

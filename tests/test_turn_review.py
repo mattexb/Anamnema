@@ -231,12 +231,11 @@ def test_the_newest_notes_brought_are_read_and_repeats_never_read_anew(
     assert "## r2" not in page
 
 
-def test_a_folder_climbing_out_of_the_project_is_not_the_project(tmp_path: Path) -> None:
-    """Compared normalised, "<project>/../elsewhere" is outside."""
-    deployment = _deployment(tmp_path)
-    assert recall_hook.in_project(str(tmp_path / "src"), deployment)
-    assert not recall_hook.in_project(str(tmp_path / ".." / "elsewhere"), deployment)
-    assert not recall_hook.in_project(str(tmp_path / "src" / ".." / ".." / "x"), deployment)
+def test_every_project_folder_is_served_not_only_the_deployment(tmp_path: Path) -> None:
+    """The memory follows the user into any project (clean VM test of 0.3.0)."""
+    assert recall_hook.in_session_folder(str(tmp_path / "src"))
+    assert recall_hook.in_session_folder(str(tmp_path / ".." / "elsewhere"))
+    assert not recall_hook.in_session_folder("elsewhere")
 
 
 def test_the_batch_route_lists_absent_notes() -> None:
