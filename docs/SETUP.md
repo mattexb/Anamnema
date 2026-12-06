@@ -391,7 +391,8 @@ its log folder when the installation created them (it creates the account itself
 the package, so it knows the account is its own), the installer's state and the
 models, and last the folders named in `owned_roots` (here `$C`, `$D` and `$S`).
 `~/.claude/settings.json` goes too when the installation created it and nothing of
-yours was added to it; the systemd folders it brought into your home
+yours was added to it, and in a file you already had, the `hooks`, `permissions` or
+`allow` it added go when left empty; the systemd folders it brought into your home
 (`~/.config/systemd/user`, and `~/.local/share/systemd/timers` with the finishing
 timer's stamp) go when they are empty. gpg and mongosh run during the install with a
 private home inside the installer's state, so they leave nothing in yours.

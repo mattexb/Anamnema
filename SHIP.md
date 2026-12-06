@@ -63,6 +63,12 @@ checkpoint. Record exact commands/results and unavailable evidence. Required
 gate failure or unexpected skipping blocks the corresponding commit/release;
 silence does not accept a finding.
 
+Where the full gate runs (Matteo, 2026-12-06): a commit on a personal branch gets
+only focused checks: ruff, format and pyright on the touched files, and the tests
+of the touched modules with their coverage. The full gate (`tools/gate.py`, about
+nine minutes) runs once, inside `kin-commit merge` into `development`, and is not
+run again before it: running it per commit cost five full runs in one morning.
+
 ### Every Commit
 
 - Review the complete intended diff and exact staged tree, including new files.

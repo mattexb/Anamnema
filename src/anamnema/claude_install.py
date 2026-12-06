@@ -57,6 +57,10 @@ class HookReceipt(StrictModel):
     # The settings file did not exist before the first install: remove deletes it again when
     # nothing but the emptied containers is left (the clean VM test of 0.3.0 found it behind).
     created_settings: bool = False
+    # The containers the first install added to a settings file that already existed
+    # ("hooks", "permissions", "permissions.allow"): uninstall takes them out again when they
+    # are left empty (the third clean VM test of 0.3.0 found them behind in the user's file).
+    created_containers: tuple[str, ...] = ()
 
 
 def claude_hook_policy(path: Path | None = None) -> ClaudeHookPolicy:
@@ -139,13 +143,14 @@ class ClaudeHookInstaller:
             owned, owned_reads = self._owned(document), self._owned_reads()
             receipt = self._load()
             created = raw is None if receipt is None else receipt.created_settings
+            added = _absent(document) if receipt is None else receipt.created_containers
             merged = merge_hooks(document, owned, desired)
             granted = merge_reads(merged.settings, owned_reads, reads)
             changed = merged.changed or granted.changed
             if changed:
-                self._journal("writing", owned, desired, owned_reads, granted.owned, created)
+                self._journal("writing", owned, desired, owned_reads, granted.owned, created, added)
                 self._write_settings(granted.settings, raw)
-            self._journal("applied", desired, desired, granted.owned, granted.owned, created)
+            self._journal("applied", desired, desired, granted.owned, granted.owned, created, added)
             return {"changed": changed, "hooks": len(desired), "read_rules": len(reads)}
 
     def remove(self) -> dict[str, JsonValue]:
@@ -158,15 +163,17 @@ class ClaudeHookInstaller:
             owned, owned_reads = self._owned(document), self._owned_reads()
             receipt = self._load()
             created = receipt is not None and receipt.created_settings
+            added = receipt.created_containers if receipt is not None else ()
             merged = merge_hooks(document, owned, ())
             granted = merge_reads(merged.settings, owned_reads, ())
-            # In a file this installation made, the containers it left empty are its own too.
-            result = _remaining(granted.settings) if created else granted.settings
+            # The containers this installation added, left empty, are its own too: all of them
+            # in a file it made, the recorded ones in a file that was already there.
+            result = _remaining(granted.settings, CONTAINERS if created else added)
             if created and raw is not None and not result:
-                self._journal("writing", owned, (), owned_reads, (), created)
+                self._journal("writing", owned, (), owned_reads, (), created, added)
                 self._delete_settings(raw)
             elif merged.changed or granted.changed or result != granted.settings:
-                self._journal("writing", owned, (), owned_reads, (), created)
+                self._journal("writing", owned, (), owned_reads, (), created, added)
                 self._write_settings(result, raw)
             self.receipt.unlink()
             self._sync(self.state)
@@ -218,6 +225,7 @@ class ClaudeHookInstaller:
         previous_reads: tuple[str, ...] = (),
         desired_reads: tuple[str, ...] = (),
         created_settings: bool = False,
+        created_containers: tuple[str, ...] = (),
     ) -> None:
         receipt = HookReceipt(
             version=1,
@@ -228,6 +236,7 @@ class ClaudeHookInstaller:
             previous_reads=previous_reads,
             desired_reads=desired_reads,
             created_settings=created_settings,
+            created_containers=created_containers,
         )
         data = receipt.model_dump_json().encode("utf-8")
         if len(data) > self.policy.max_receipt_bytes:
@@ -330,16 +339,32 @@ class ClaudeHookInstaller:
             os.close(descriptor)
 
 
-def _remaining(document: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The settings without the containers the hooks and read rules left empty."""
+CONTAINERS = ("hooks", "permissions", "permissions.allow")
+
+
+def _absent(document: dict[str, JsonValue]) -> tuple[str, ...]:
+    """The containers the hooks and read rules need that the settings do not hold yet."""
+    permissions = document.get("permissions")
+    missing = [name for name in ("hooks", "permissions") if name not in document]
+    if not isinstance(permissions, dict) or "allow" not in permissions:
+        missing.append("permissions.allow")
+    return tuple(missing)
+
+
+def _remaining(document: dict[str, JsonValue], added: tuple[str, ...]) -> dict[str, JsonValue]:
+    """The settings without those of the ``added`` containers that were left empty."""
     rest = dict(document)
-    if rest.get("hooks") == {}:
+    if "hooks" in added and rest.get("hooks") == {}:
         rest.pop("hooks")
     permissions = rest.get("permissions")
     if isinstance(permissions, dict):
-        kept = {k: v for k, v in permissions.items() if not (k == "allow" and v == [])}
+        kept = dict(permissions)
+        if "permissions.allow" in added and kept.get("allow") == []:
+            kept.pop("allow")
         if kept:
             rest["permissions"] = kept
-        else:
+        elif "permissions" in added:
             rest.pop("permissions")
+        else:
+            rest["permissions"] = kept
     return rest
