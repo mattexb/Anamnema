@@ -13,9 +13,10 @@ checkpoint is documentation-only, not a working application release.
 2. A bug or gap found in the source project stops the affected work. Record evidence here
    and discuss the possible fix with Matteo. No source fix, silent workaround or
    automatic carry-back; an Anamnema grant does not authorize source changes.
-3. Work is pushed only to `development`, and only under a `kin-commit` grant
-   with push. Nobody commits or pushes directly to `staging` or `main`; they
-   change only by merge, as "Branch Flow" below sets. No release, tag or
+3. Work reaches `development` only through `kin-commit merge` from a personal
+   branch, under Matteo's grant. Nobody commits or pushes directly to any of the
+   three lines; `staging` and `main` change only by `kin-commit promote`, as
+   "Branch Flow" below sets. No release, tag or
    deployment without Matteo's explicit word.
 4. System installation, deployed hook changes and live database/transcript
    mutations require separate authorization. Tests use synthetic records,
@@ -41,11 +42,16 @@ The public repository has three lines (Matteo, 2026-11-29):
 3. **`main`**: `staging` merged only after the VM test passes. It is the
    default branch, so a plain clone gets tested software.
 
-A local `feature/<scope>` or `fix/<scope>` branch may hold work in progress; it
-is pushed to `development`, never to `staging` or `main`. Merges run locally
-with the gates and are pushed over SSH. Do not switch another writer's worktree
-or invent other shared lines. A handoff gives exact branch, commit, uncommitted
-paths, checks/results, unresolved issues and next action.
+The three lines are declared in `git-lines.json` (Matteo, 2026-12-06), so
+`kin-commit` enforces them: nobody commits or pushes on a line by hand. Work goes on
+a personal branch `work/development/<person>`; `kin-commit request-merge` sends it to
+the integrator of `development`, who merges it under Matteo's `/kin-commit --merge`
+after the gate (`tools/gate.py`, the four checks of CONTRIBUTING.md). `staging` and
+`main` move only by fast-forward, `kin-commit promote`; a release is the promote with
+`--version`, which bumps `pyproject.toml` with `uv version` and tags `v<version>`. Do
+not switch another writer's worktree or invent other shared lines. A handoff gives
+exact branch, commit, uncommitted paths, checks/results, unresolved issues and next
+action.
 
 No force-push, rewritten shared history, destructive cleanup, broad staging or
 hook bypass. A guard refusal is a stopping condition, not a reason to bypass it.

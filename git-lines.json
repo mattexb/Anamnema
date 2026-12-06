@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "personal_branch": "work/{line}/{person}",
+  "lines": {
+    "development": {
+      "branch": "development",
+      "kind": "integration",
+      "integrator": ["AuraMain@laptop"]
+    },
+    "staging": { "branch": "staging", "kind": "promotion", "from": "development" },
+    "main": { "branch": "main", "kind": "promotion", "from": "staging" }
+  },
+  "integration": {
+    "gate": ["uv", "run", "--no-sync", "python", "tools/gate.py"],
+    "bump": ["uv", "version", "{version}"],
+    "tag": "v{version}"
+  }
+}
