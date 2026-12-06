@@ -480,7 +480,9 @@ class DatabaseInstaller:
     def _account(self, source: Source) -> None:
         """Create the package's account ourselves when it is absent, and record it by name and
         uid before anything else runs; the package then finds and reuses it. An account that
-        already exists is never created, owned or removed."""
+        already exists is never created, owned or removed. The creation command must fail on an
+        existing name (useradd exits 9), so only its own success grants ownership: adduser
+        --system reports success for an existing account (Elian's re-check of 4b920b1)."""
         account = source.account
         if not account or not source.account_create or self._account_uid is not None:
             return

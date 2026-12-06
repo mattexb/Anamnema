@@ -43,9 +43,11 @@ sudo apt install git gnome-keyring libsecret-tools dbus-user-session
 
 Log in to the desktop and unlock the login keyring (`secret-tool store` and
 `secret-tool lookup` must work). Install Claude Code, run `claude` once and log in
-with `/login`. A login only through the `CLAUDE_CODE_OAUTH_TOKEN` variable is not
-enough: Claude Code does not pass that variable to the programs its hooks start, so the
-compaction snapshot worker would find no login and every compaction would be refused.
+with `/login`, or with a token from `claude setup-token` written in the `env` block of
+`~/.claude/settings.json` (keep that file `chmod 600`). A token only in the shell's
+`CLAUDE_CODE_OAUTH_TOKEN` variable is not enough: Claude Code does not pass that variable
+to the programs its hooks start, so the compaction snapshot worker would find no login and
+every compaction would be refused; from the settings file every Claude process reads it.
 
 ### 2. Install Anamnema
 

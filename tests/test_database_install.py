@@ -56,9 +56,10 @@ class Host:
             self.installed |= {a.split("=")[0] for a in argv if a.startswith(("mongodb", "neo4j"))}
             if any(a.startswith("mongodb") for a in argv):
                 self.accounts.setdefault("mongodb", 117)
-        if verb == "adduser":
+        if verb == "useradd":
+            # Debian useradd: exit 9 when the name is already in use, nothing changed.
             if argv[-1] in self.accounts:
-                return Ran(1, b"")
+                return Ran(9, b"")
             self.accounts[argv[-1]] = 117
         if verb == "userdel":
             self.accounts.pop(argv[-1], None)
@@ -431,7 +432,7 @@ def test_an_account_made_by_someone_after_a_failed_install_is_kept(setup):
     installer.apply("mongodb")
     installer.remove("mongodb")
     assert host.accounts == {"mongodb": 501}
-    assert not any(c["argv"][2:3] in (["userdel"], ["adduser"]) for c in host.calls)
+    assert not any(c["argv"][2:3] in (["userdel"], ["useradd"]) for c in host.calls)
 
 
 def test_the_install_creates_the_account_itself_and_records_it_before_the_package(setup):
@@ -439,14 +440,14 @@ def test_the_install_creates_the_account_itself_and_records_it_before_the_packag
     installer, host, _vault = setup
     installer.apply("mongodb")
     verbs = [c["argv"][2] for c in host.calls if len(c["argv"]) > 2]
-    assert verbs.index("adduser") < max(i for i, v in enumerate(verbs) if v == "env")
+    assert verbs.index("useradd") < max(i for i, v in enumerate(verbs) if v == "env")
     receipt = Receipt.model_validate_json((installer.state / "mongodb.json").read_text())
     assert (receipt.account_name, receipt.account_uid) == ("mongodb", 117)
 
 
 def test_a_failed_account_creation_stops_and_owns_nothing(setup):
     installer, host, _vault = setup
-    host.fail = {"adduser"}
+    host.fail = {"useradd"}
     with pytest.raises(SetupError, match="account creation"):
         installer.apply("mongodb")
     receipt = Receipt.model_validate_json((installer.state / "mongodb.json").read_text())
@@ -648,3 +649,29 @@ def test_the_old_hash_without_the_parent_field_is_still_refused(setup):
     receipt.write_text(json.dumps(data))
     with pytest.raises(SetupError, match="made for other settings"):
         installer.remove("mongodb")
+
+
+def test_an_account_created_by_someone_between_probe_and_creation_is_not_owned(setup, monkeypatch):
+    """Elian's re-check of 4b920b1: a competing creator wins after the absence probe; our
+    useradd then fails on the existing name and nothing is recorded as owned."""
+    installer, host, _vault = setup
+    probe = host.account_uid
+    calls = {"n": 0}
+
+    def compete(name: str) -> int | None:
+        calls["n"] += 1
+        found = probe(name)
+        if calls["n"] == 1 and found is None:
+            host.accounts[name] = 501
+            return None
+        return found
+
+    monkeypatch.setattr(host, "account_uid", compete)
+    with pytest.raises(SetupError, match="account creation"):
+        installer.apply("mongodb")
+    receipt = Receipt.model_validate_json((installer.state / "mongodb.json").read_text())
+    assert receipt.account_uid is None
+    monkeypatch.setattr(host, "account_uid", probe)
+    installer.apply("mongodb")
+    installer.remove("mongodb")
+    assert host.accounts == {"mongodb": 501}

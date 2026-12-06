@@ -25,14 +25,14 @@
     "shell": "mongosh",
     "account": "mongodb",
     "account_create": [
-      "adduser",
+      "useradd",
       "--system",
-      "--group",
-      "--home",
+      "--user-group",
+      "--home-dir",
       "/var/lib/mongodb",
       "--no-create-home",
-      "--disabled-password",
-      "--disabled-login"
+      "--shell",
+      "/usr/sbin/nologin"
     ],
     "leftovers": [
       "/var/log/mongodb"
