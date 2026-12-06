@@ -34,7 +34,9 @@ def chunks(
     lines: list[str] = []
     size = cost = 0
     for row in rows:
-        label = policy.names.owner if row.speaker == "owner" else policy.names.agent
+        label = {"owner": policy.names.owner, "agent": policy.names.agent}.get(
+            row.speaker, row.name or row.speaker
+        )
         line = f"[#{row.n} {label}] {row.text}"
         if row.n in found:
             line += "\n" + describe(found[row.n], policy.names)

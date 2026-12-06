@@ -10,14 +10,25 @@
   "min_prompt_characters": 12,
   "min_prompt_words": 8,
   "max_question_characters": 24000,
-  "skip_prefixes": ["/", "<command-"],
+  "skip_prefixes": [
+    "/",
+    "<command-",
+    "<task-notification>",
+    "<local-command-",
+    "Stop hook feedback:"
+  ],
+  "peer_prefix": "Another Claude session sent a message:",
   "same_topic_similarity": 0.92,
   "missed_similarity": 0.85,
   "session_characters": 80000,
   "missed_retries": 3,
   "missed_kept": 3,
   "push_similarity": 0.85,
-  "prompt_skip_kinds": ["failure", "principle", "rule"],
+  "prompt_skip_kinds": [
+    "failure",
+    "principle",
+    "rule"
+  ],
   "request_timeout_seconds": 8.0,
   "hook_timeout_seconds": 15.0,
   "max_response_bytes": 8388608,

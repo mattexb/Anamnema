@@ -12,7 +12,7 @@ from anamnema.setup_config import SetupError
 from anamnema.speech import Row
 
 
-def row(number: int, speaker: Literal["owner", "agent"], text: str) -> Row:
+def row(number: int, speaker: Literal["owner", "agent", "member"], text: str) -> Row:
     source = Record("a", "claude", "s", "conversation", "2026-01-01", number, {})
     return Row(number, speaker, text, source)
 
@@ -78,3 +78,15 @@ def test_episodes_that_share_a_record_after_joining_stay_one_event() -> None:
     found = event_classes(episodes, "lesson")
     assert len(found) == 1
     assert found[0].notes == ("a", "b", "c")
+
+
+def test_a_members_message_between_proposal_and_answer_binds_nothing() -> None:
+    """Port: another session's message is not the owner's answer, and it does not
+    cancel the proposal the owner then answers."""
+    rows = (
+        row(1, "agent", PROPOSAL),
+        row(2, "member", "1 and 2 look fine to me."),
+        row(3, "owner", "I agree with 1."),
+    )
+    found = bindings(rows, notes_policy())
+    assert set(found) == {3}

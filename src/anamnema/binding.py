@@ -26,6 +26,8 @@ def bindings(rows: tuple[Row, ...], policy: NotesPolicy) -> dict[int, Binding]:
         if row.speaker == "agent":
             items = re.findall(policy.numbered_pattern, row.text)
             proposal = row if len(items) >= policy.minimum_items else None
+        elif row.speaker == "member":
+            continue
         else:
             if proposal is not None:
                 found[row.n] = bind_answer(row.text, proposal, policy)

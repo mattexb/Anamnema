@@ -304,3 +304,12 @@ def test_the_loop_reports_folder_needs_the_stores_memory_configuration(tmp_path:
             config=tmp_path / "setup.json",
             loop_reports=tmp_path / "reports",
         )
+
+
+def test_a_harness_notice_is_no_prompt(tmp_path: Path) -> None:
+    """Port: a background task's notice or a hook's feedback is no one's message."""
+    policy = recall_policy()
+    for text in ("<task-notification>\n<task-id>x</task-id>", "Stop hook feedback:\nread it"):
+        payload = {"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(tmp_path)}
+        assert prompt_of(payload, _deployment(tmp_path), policy) is None
+    assert policy.peer_prefix == "Another Claude session sent a message:"
