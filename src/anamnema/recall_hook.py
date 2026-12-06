@@ -57,6 +57,8 @@ class RecallPolicy(StrictModel):
     min_prompt_words: int = Field(ge=0)
     max_question_characters: int = Field(gt=0)
     skip_prefixes: tuple[Nonempty, ...] = ()
+    # Another session's message: not the owner's, so no subject reminder.
+    peer_prefix: str = ""
     same_topic_similarity: float = Field(gt=0, le=1)
     missed_similarity: float = Field(gt=0, le=1)
     session_characters: int = Field(gt=0)
@@ -530,7 +532,8 @@ def run_recall(
             search = Search(url, bearer, ask, started)
             session = str(payload.get(policy.native_fields["session"]))
             roots = (deployment.briefing_root, deployment.stack_root)
-            reminder = subject_reminder(path, session, deployment.instance, roots)
+            peer = bool(policy.peer_prefix) and prompt.startswith(policy.peer_prefix)
+            reminder = None if peer else subject_reminder(path, session, deployment.instance, roots)
             before = set(load_session(path).pushed)
             notes = session_context(question, path, search, policy) if question else ""
             embed = (

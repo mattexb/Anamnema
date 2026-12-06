@@ -218,3 +218,54 @@ def test_process_preview_counts_speech_without_echoing_it(tmp_path: Path, capsys
     assert "private words" not in output
     assert "my response" not in output
     assert path.read_bytes() == before
+
+
+PEER = "Another Claude session sent a message:\n{body}\n\nThis came from another Claude session."
+
+
+def test_a_signed_peer_message_is_read_under_who_sent_it():
+    """Port, Matteo 2026-12-06: another session's words are not the owner's."""
+    signed = "Head 521f7cb.\n---\nFROM: {who}\n\nREPLY WITH: x"
+    sister = record(PEER.format(body=signed.format(who="Lumo, session 01e, cwd /h")), isMeta=True)
+    synth = record(PEER.format(body=signed.format(who="Elian (synth)")), number=2, isMeta=True)
+    unsigned = record(PEER.format(body="no signature"), number=3, isMeta=True)
+    result = read(sister, synth, unsigned)
+    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo"), ("member", "Elian")]
+    assert "This came from" not in result.rows[0].text
+    assert result.dropped == {"peer": 1}
+
+
+def test_the_owners_own_session_is_the_assistant_and_a_tagged_body_is_read():
+    policy = speech_policy()
+    own = policy.model_copy(
+        update={"claude": policy.claude.model_copy(update={"own_names": ("WorkSession",)})}
+    )
+    tagged = (
+        "Another Claude session sent a message:\n"
+        '<cross-session-message from="x">done\nFROM: WorkSession, session 1, cwd /w'
+        "</cross-session-message>"
+    )
+    boundary = Record("a", "claude", "s", "summary", "2026-01-02", 100, {})
+    result = ClaudeSpeechReader(own).read(Window(boundary, (record(tagged, isMeta=True),)))
+    assert [(r.speaker, r.text.splitlines()[0]) for r in result.rows] == [("agent", "done")]
+
+
+def test_a_member_row_keeps_its_words_for_the_model():
+    row = Row(1, "member", "Head 521f7cb.", record("x"), "Lumo")
+    kept, _ = model_row(row, speech_policy())
+    assert kept is not None and kept.text == "Head 521f7cb." and kept.name == "Lumo"
+
+
+def test_a_peer_message_stays_unread_under_a_policy_written_before_the_signature():
+    policy = speech_policy()
+    old = policy.model_copy(
+        update={
+            "claude": policy.claude.model_copy(
+                update={"peer_body_pattern": "", "peer_body_end": "", "peer_from_pattern": ""}
+            )
+        }
+    )
+    boundary = Record("a", "claude", "s", "summary", "2026-01-02", 100, {})
+    text = PEER.format(body="done\nFROM: Lumo, session 1, cwd /h")
+    result = ClaudeSpeechReader(old).read(Window(boundary, (record(text, isMeta=True),)))
+    assert result.rows == () and result.dropped == {"peer": 1}

@@ -24,6 +24,14 @@ class ClaudeSpeech(StrictModel):
     user_types: tuple[str, ...]
     artifact_marker_pattern: str
     peer_prefix: str
+    # Another session's message (2026-12-06): its words sit in a tag, or,
+    # in the format without one, between peer_prefix and peer_body_end; a signature line
+    # names the sender, and a sender in own_names is the assistant itself. Optional, so an
+    # operator file written before still loads: without them a peer message stays unread.
+    peer_body_pattern: str = ""
+    peer_body_end: str = ""
+    peer_from_pattern: str = ""
+    own_names: tuple[str, ...] = ()
     injected_prefixes: tuple[str, ...]
     tool_placeholders: tuple[str, ...]
 

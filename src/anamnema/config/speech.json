@@ -14,6 +14,10 @@
     "text_block_type": "text",
     "artifact_marker_pattern": "\\[anamnema-artifact:[^\\]]*\\]",
     "peer_prefix": "Another Claude session sent a message:",
+    "peer_body_pattern": "<cross-session-message\\b[^>]*>(?P<body>.*?)</cross-session-message>",
+    "peer_body_end": "This came from another Claude session",
+    "peer_from_pattern": "^FROM: (?P<name>[^,(\\n]+?)(?:, session | \\(synth\\))",
+    "own_names": [],
     "injected_prefixes": [
       "<task-notification>",
       "<local-command-stdout>",
@@ -42,7 +46,7 @@
     "\\s*<-- TRIGGER",
     "<svg\\b[\\s\\S]*?</svg>",
     "```[\\s\\S]*?```",
-    "\ufffdPNG\\r?\\n\\u001a\\n[\\s\\S]*?(?:IEND[\\s\\S]{0,4}|$)"
+    "�PNG\\r?\\n\\u001a\\n[\\s\\S]*?(?:IEND[\\s\\S]{0,4}|$)"
   ],
   "owner_room_turn": "^\\[\\d+\\] [^\\n]*? \\((?P<who>[a-z]+)\\): ",
   "owner_room_speaker": "human",

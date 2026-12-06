@@ -17,9 +17,11 @@ class Row:
     """Kept words with their original record; never a tool or injected owner turn."""
 
     n: int
-    speaker: Literal["owner", "agent"]
+    speaker: Literal["owner", "agent", "member"]
     text: str
     source: Record
+    # Who a member is: another session's sender, named by its signature.
+    name: str | None = None
 
 
 def own_words(text: str, policy: SpeechPolicy) -> str:
@@ -128,6 +130,8 @@ def model_row(row: Row, policy: SpeechPolicy) -> tuple[Row | None, int]:
         if row.text.lstrip().startswith(policy.owner_noise_prefixes):
             return None, 0
         text = own_words(row.text, policy)
+    elif row.speaker == "member":
+        text = row.text
     else:
         text = without_marked(row.text, policy)
         for pattern in policy.agent_envelopes:
