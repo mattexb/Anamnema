@@ -85,3 +85,44 @@ def test_targets_sharing_a_missing_parent_record_it_once(home: Path) -> None:
     found = home_folders.missing((base / "user", base / "other"))
     assert found.count(base) == 1
     assert found.count(home / ".config") == 1
+
+
+def test_a_data_home_linked_outside_is_never_recorded_nor_removed(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Elian's review of e911326, finding 4: XDG_DATA_HOME through a link to outside."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (home / "linked").symlink_to(outside)
+    monkeypatch.setenv("XDG_DATA_HOME", str(home / "linked"))
+    state = home / "state"
+    home_folders.record(state, (home_folders.timer_folder(),))
+    (outside / "systemd" / "timers").mkdir(parents=True)
+    assert home_folders.remove_created(state) == []
+    assert (outside / "systemd" / "timers").is_dir()
+
+
+def test_a_record_that_now_crosses_a_link_removes_nothing(home: Path, tmp_path: Path) -> None:
+    """Every candidate is checked before the first removal, ancestors included."""
+    state = home / "state"
+    kept = home / ".config" / "systemd" / "user"
+    linked = home / "data" / "systemd" / "timers"
+    home_folders.record(state, (kept, linked))
+    kept.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    (outside / "systemd" / "timers").mkdir(parents=True)
+    (home / "data").symlink_to(outside)
+    with pytest.raises(SetupError, match="outside the home"):
+        home_folders.remove_created(state)
+    assert kept.is_dir()
+    assert (outside / "systemd" / "timers").is_dir()
+
+
+def test_a_linked_home_or_the_home_itself_is_never_inside(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert not home_folders.inside_home(home)
+    linked_home = tmp_path / "linked-home"
+    linked_home.symlink_to(home)
+    monkeypatch.setenv("HOME", str(linked_home))
+    assert not home_folders.inside_home(linked_home / ".config")

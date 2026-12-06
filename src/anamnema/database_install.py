@@ -118,7 +118,7 @@ class Probe(Protocol):
     def exists(self, path: Path) -> bool: ...
     def nonempty_directory(self, path: Path) -> bool: ...
     def listening(self, host: str, port: int) -> bool: ...
-    def account_exists(self, name: str) -> bool: ...
+    def account_uid(self, name: str) -> int | None: ...
 
 
 class Intents(Protocol):
@@ -136,9 +136,12 @@ class Receipt(StrictModel):
     database: Literal["mongodb", "neo4j"]
     inputs: Nonempty
     done: tuple[Step, ...]
-    # Whether the package's account was there before this installation: an account it did
-    # not create is never deleted. A receipt without the field keeps the account.
-    account_preexisting: bool = True
+    # What this installation positively owns besides its fixed paths (Elian's review of
+    # e911326): the uid of the package account that appeared during its own package step, and
+    # the leftover folders that were absent when the receipt was first saved. Uninstall deletes
+    # only these; a receipt made before the fields existed owns neither.
+    account_uid: int | None = None
+    owned_leftovers: tuple[Path, ...] = ()
 
 
 def database_policy(path: Path | None = None) -> DatabasePolicy:
@@ -225,7 +228,9 @@ class DatabaseInstaller:
         self.files = PrivateFiles(0o700, 0o600, ".databases-")
         # key_provenance only describes where a pin came from; it changes nothing executed,
         # so it is left out of the bound inputs (receipts made before it existed still match).
-        descriptive = {"key_provenance"}
+        # account and leftovers are left out for the same reason: what they let uninstall
+        # delete is what the receipt itself records as owned, never the current policy.
+        descriptive = {"key_provenance", "account", "leftovers"}
         self.inputs = digest(
             {
                 "policy": policy.model_dump(
@@ -242,7 +247,8 @@ class DatabaseInstaller:
             }
         )
         self._done: list[Step] = []
-        self._preexisting = True
+        self._account_uid: int | None = None
+        self._owned_leftovers: tuple[Path, ...] = ()
         self.clock, self.sleep = clock, sleep
 
     def plan(self) -> dict[str, object]:
@@ -273,13 +279,15 @@ class DatabaseInstaller:
             if receipt is None:
                 if self._foreign(name):
                     raise SetupError(f"{name} is already installed or has data; refused untouched")
-                account = getattr(self.policy, name).account
-                self._preexisting = account is None or self.probe.account_exists(account)
+                # _foreign refused any leftover that exists, so all of them are this install's.
+                self._account_uid = None
+                self._owned_leftovers = getattr(self.policy, name).leftovers
                 self._save(name, [])
             elif receipt.inputs != self.inputs:
                 raise SetupError(f"{name} receipt was made for other settings; nothing changed")
             else:
-                self._preexisting = receipt.account_preexisting
+                self._account_uid = receipt.account_uid
+                self._owned_leftovers = receipt.owned_leftovers
             self._done = list(receipt.done) if receipt else []
             for step in STEPS:
                 if step in self._done and step != "verify":
@@ -315,7 +323,7 @@ class DatabaseInstaller:
                 source.config_file,
                 source.keyring,
                 source.source_file,
-                *source.leftovers,
+                *receipt.owned_leftovers,
             )
             if any(not path.is_absolute() or len(path.parts) < 3 for path in paths):
                 raise SetupError(f"{name} paths are too shallow to delete as root; nothing removed")
@@ -331,8 +339,9 @@ class DatabaseInstaller:
                 self._root(["rm", "-rf", "--one-file-system", "--", *map(str, paths)]),
                 f"{name} file removal",
             )
-            account = source.account
-            if account and not receipt.account_preexisting and self.probe.account_exists(account):
+            account, uid = source.account, receipt.account_uid
+            # Only the account this install's package step created, still the same account.
+            if account and uid is not None and self.probe.account_uid(account) == uid:
                 self._must(self._root(["userdel", "--", account]), f"{name} account removal")
             cleared = 0
             for item in self._entries(name):
@@ -351,6 +360,7 @@ class DatabaseInstaller:
             or self.probe.exists(source.config_file)
             or self.probe.nonempty_directory(source.data_directory)
             or self.probe.exists(SYSTEM_UNITS / source.service)
+            or any(self.probe.exists(path) for path in source.leftovers)
         )
 
     def _entries(self, name: str) -> list[str]:
@@ -441,7 +451,13 @@ class DatabaseInstaller:
             *marker,
             *source.packages,
         ]
+        # The account is this install's only if it is absent right before our own package
+        # command and present right after it; one that was already there is never adopted.
+        account = source.account
+        absent = account is not None and self.probe.account_uid(account) is None
         self._must(self._root(install), "package install")
+        if absent and account is not None and self._account_uid is None:
+            self._account_uid = self.probe.account_uid(account)
 
     def _start(self, source: Source, port: int) -> None:
         """Start, then wait for the loopback listener before any bootstrap logs in: a JVM opens
@@ -652,6 +668,7 @@ class DatabaseInstaller:
             database=name,
             inputs=self.inputs,
             done=tuple(done),
-            account_preexisting=self._preexisting,
+            account_uid=self._account_uid,
+            owned_leftovers=self._owned_leftovers,
         )
         self.files.save(self.state / f"{name}.json", receipt.model_dump_json().encode("utf-8"))

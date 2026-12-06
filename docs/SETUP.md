@@ -22,7 +22,7 @@ the logged-in user.
 - A running user service manager (a normal desktop login provides it).
 - That user's login keyring unlocked; see the [keyring guide](KEYRING.md).
 - Claude Code installed and logged in as that user (its first run creates `~/.claude`).
-- MongoDB and Neo4j not installed yet: `install` refuses a machine that already has either, and leaves it untouched.
+- MongoDB and Neo4j not installed yet: `install` refuses a machine that already has either, and leaves it untouched. A `/var/log/mongodb` left by an earlier MongoDB counts as already there, since uninstall removes only what this installation made.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/). Debian 13 ships Python 3.13; Anamnema needs 3.14, which uv fetches.
 
 Installation does not create desktop accounts, unlock keyrings, log Claude in

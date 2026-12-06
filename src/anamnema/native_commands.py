@@ -70,13 +70,12 @@ class NativeProbe:
             raise SetupError("native package state cannot be inspected")
         return result.code == 0 and result.stdout == b"installed"
 
-    def account_exists(self, name: str) -> bool:
-        """Whether the system knows this account, read from the user database, no root."""
+    def account_uid(self, name: str) -> int | None:
+        """The account's uid from the user database (no root), None when there is none."""
         try:
-            pwd.getpwnam(name)
+            return pwd.getpwnam(name).pw_uid
         except KeyError:
-            return False
-        return True
+            return None
 
     def installed_packages(self) -> frozenset[str]:
         """Every package dpkg reports as installed: the before and after of the apt stages."""

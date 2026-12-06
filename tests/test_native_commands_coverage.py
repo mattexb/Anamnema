@@ -99,5 +99,5 @@ def test_the_package_list_keeps_only_installed_packages(tmp_path: Path) -> None:
 
 def test_the_account_probe_reads_the_user_database(tmp_path: Path) -> None:
     probe = NativeProbe(NativeRunner(tmp_path, POLICY), Path("/usr/bin/dpkg-query"))
-    assert probe.account_exists("root")
-    assert not probe.account_exists("anamnema-no-such-account")
+    assert probe.account_uid("root") == 0
+    assert probe.account_uid("anamnema-no-such-account") is None

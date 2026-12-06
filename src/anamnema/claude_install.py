@@ -164,7 +164,7 @@ class ClaudeHookInstaller:
             result = _remaining(granted.settings) if created else granted.settings
             if created and raw is not None and not result:
                 self._journal("writing", owned, (), owned_reads, (), created)
-                self._delete_settings()
+                self._delete_settings(raw)
             elif merged.changed or granted.changed or result != granted.settings:
                 self._journal("writing", owned, (), owned_reads, (), created)
                 self._write_settings(result, raw)
@@ -299,9 +299,26 @@ class ClaudeHookInstaller:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def _delete_settings(self) -> None:
-        """The file this installation made, now empty of anything but its own containers."""
-        self.settings.unlink(missing_ok=True)
+    def _delete_settings(self, expected: bytes) -> None:
+        """The file this installation made, now empty of anything but its own containers.
+
+        It is first moved aside in one atomic rename, so a writer after that point makes a new
+        file; then the moved bytes must be the ones read, or the file is put back (or kept beside
+        a new one) and nothing is lost (Elian's review of e911326, finding 3).
+        """
+        aside = self.settings.with_name(f".anamnema-removing-{os.getpid()}-{self.settings.name}")
+        os.rename(self.settings, aside)
+        descriptor = os.open(aside, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as stream:
+            moved = stream.read(self.policy.max_settings_bytes + 1)
+        if moved != expected:
+            if not os.path.lexists(self.settings):
+                os.rename(aside, self.settings)
+                raise SetupError("Claude settings changed during uninstall; kept, retry")
+            raise SetupError(
+                f"Claude settings changed during uninstall; your earlier file is kept at {aside}"
+            )
+        aside.unlink()
         self._sync(self.settings.parent)
 
     @staticmethod

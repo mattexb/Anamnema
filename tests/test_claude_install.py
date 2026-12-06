@@ -279,3 +279,47 @@ def test_a_created_settings_file_keeps_hooks_the_user_added(
     settings.write_text(json.dumps(document), encoding="utf-8")
     installer.remove()
     assert _read(settings) == {"hooks": {"Stop": [FOREIGN]}}
+
+
+def test_an_edit_made_during_removal_is_never_deleted(tmp_path: Path) -> None:
+    """Elian's review of e911326, finding 3: a write after the read is kept, not deleted."""
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path))
+    journal = installer._journal  # pyright: ignore[reportPrivateUsage]
+
+    def edit_then_journal(*args: Any) -> None:
+        settings.write_text(json.dumps({"permissions": {"deny": ["Bash(rm:*)"]}}))
+        journal(*args)
+
+    installer._journal = edit_then_journal  # type: ignore[method-assign]
+    with pytest.raises(SetupError, match="changed during uninstall; kept"):
+        installer.remove()
+    assert _read(settings) == {"permissions": {"deny": ["Bash(rm:*)"]}}
+    assert installer.receipt.exists()
+
+
+def test_a_file_written_after_the_move_keeps_both(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path))
+    rename = os.rename
+
+    def rename_then_write(source: Path, target: Path) -> None:
+        rename(source, target)
+        Path(target).write_text('{"model": "opus"}', encoding="utf-8")
+        settings.write_text('{"model": "sonnet"}', encoding="utf-8")
+
+    monkeypatch.setattr("anamnema.claude_install.os.rename", rename_then_write)
+    with pytest.raises(SetupError, match="earlier file is kept at"):
+        installer.remove()
+    assert _read(settings) == {"model": "sonnet"}
+    kept = [p for p in claude.iterdir() if p.name.startswith(".anamnema-removing-")]
+    assert len(kept) == 1
+    assert json.loads(kept[0].read_text(encoding="utf-8")) == {"model": "opus"}
