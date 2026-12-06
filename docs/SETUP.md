@@ -385,7 +385,8 @@ and model services, MongoDB and Neo4j with their data, configuration, apt source
 and signing key, the database passwords and the four access tokens in the
 keyring, the system packages the installation added (dependencies included;
 packages that were already there before it stay), MongoDB's `mongodb` account and
-its log folder when the installation created them, the installer's state and the
+its log folder when the installation created them (it creates the account itself, before
+the package, so it knows the account is its own), the installer's state and the
 models, and last the folders named in `owned_roots` (here `$C`, `$D` and `$S`).
 `~/.claude/settings.json` goes too when the installation created it and nothing of
 yours was added to it; the systemd folders it brought into your home

@@ -24,6 +24,16 @@
     "service": "mongod.service",
     "shell": "mongosh",
     "account": "mongodb",
+    "account_create": [
+      "adduser",
+      "--system",
+      "--group",
+      "--home",
+      "/var/lib/mongodb",
+      "--no-create-home",
+      "--disabled-password",
+      "--disabled-login"
+    ],
     "leftovers": [
       "/var/log/mongodb"
     ],

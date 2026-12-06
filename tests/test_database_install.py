@@ -56,6 +56,10 @@ class Host:
             self.installed |= {a.split("=")[0] for a in argv if a.startswith(("mongodb", "neo4j"))}
             if any(a.startswith("mongodb") for a in argv):
                 self.accounts.setdefault("mongodb", 117)
+        if verb == "adduser":
+            if argv[-1] in self.accounts:
+                return Ran(1, b"")
+            self.accounts[argv[-1]] = 117
         if verb == "userdel":
             self.accounts.pop(argv[-1], None)
         if verb == "cat":
@@ -427,7 +431,44 @@ def test_an_account_made_by_someone_after_a_failed_install_is_kept(setup):
     installer.apply("mongodb")
     installer.remove("mongodb")
     assert host.accounts == {"mongodb": 501}
-    assert not any(c["argv"][2:3] == ["userdel"] for c in host.calls)
+    assert not any(c["argv"][2:3] in (["userdel"], ["adduser"]) for c in host.calls)
+
+
+def test_the_install_creates_the_account_itself_and_records_it_before_the_package(setup):
+    """Elian's re-check of 1fa635b: ownership comes from our own creation, recorded at once."""
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    verbs = [c["argv"][2] for c in host.calls if len(c["argv"]) > 2]
+    assert verbs.index("adduser") < max(i for i, v in enumerate(verbs) if v == "env")
+    receipt = Receipt.model_validate_json((installer.state / "mongodb.json").read_text())
+    assert (receipt.account_name, receipt.account_uid) == ("mongodb", 117)
+
+
+def test_a_failed_account_creation_stops_and_owns_nothing(setup):
+    installer, host, _vault = setup
+    host.fail = {"adduser"}
+    with pytest.raises(SetupError, match="account creation"):
+        installer.apply("mongodb")
+    receipt = Receipt.model_validate_json((installer.state / "mongodb.json").read_text())
+    assert receipt.account_uid is None
+
+
+def test_an_account_the_creation_did_not_leave_behind_is_refused(setup, monkeypatch):
+    installer, host, _vault = setup
+    monkeypatch.setattr(host, "account_uid", lambda _name: None)
+    with pytest.raises(SetupError, match="was not created; nothing owned"):
+        installer.apply("mongodb")
+
+
+def test_removal_deletes_the_recorded_account_not_the_policy_name(setup):
+    """Elian's re-check, finding 2: the policy's name may change; the receipt's name counts."""
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    host.accounts["other"] = 117
+    renamed = installer.policy.mongodb.model_copy(update={"account": "other"})
+    installer.policy = installer.policy.model_copy(update={"mongodb": renamed})
+    installer.remove("mongodb")
+    assert host.accounts == {"other": 117}
 
 
 def test_an_account_replaced_after_the_install_is_kept(setup):
@@ -577,3 +618,33 @@ def test_gpg_and_mongosh_keep_their_files_in_the_installer_state(setup):
             assert call["env"] == {"HOME": str(tools), "GNUPGHOME": str(tools / "gnupg")}
     assert (tools / "gnupg").is_dir()
     assert any(call["argv"][0] == "mongosh" for call in host.calls)
+
+
+def test_an_e911326_receipt_is_accepted_and_owns_nothing(setup):
+    """Elian's re-check of 1fa635b, finding 3: the parent's schema and hash, migrated."""
+    installer, host, _vault = setup
+    installer.apply("mongodb")
+    receipt = installer.state / "mongodb.json"
+    data = json.loads(receipt.read_text())
+    for field in ("account_name", "account_uid", "owned_leftovers"):
+        data.pop(field)
+    legacy = {**data, "inputs": installer._legacy_inputs, "account_preexisting": False}  # pyright: ignore[reportPrivateUsage]
+    receipt.write_text(json.dumps(legacy))
+    assert installer.apply("mongodb")["complete"] is True
+    receipt.write_text(json.dumps(legacy))
+    before = len(host.calls)
+    assert installer.remove("mongodb")["removed"] is True
+    removal = [" ".join(c["argv"][2:]) for c in host.calls[before:]]
+    assert not any("/var/log/mongodb" in line or "userdel" in line for line in removal)
+    assert host.accounts == {"mongodb": 117}
+
+
+def test_the_old_hash_without_the_parent_field_is_still_refused(setup):
+    installer, _host, _vault = setup
+    installer.apply("mongodb")
+    receipt = installer.state / "mongodb.json"
+    data = json.loads(receipt.read_text())
+    data["inputs"] = installer._legacy_inputs  # pyright: ignore[reportPrivateUsage]
+    receipt.write_text(json.dumps(data))
+    with pytest.raises(SetupError, match="made for other settings"):
+        installer.remove("mongodb")

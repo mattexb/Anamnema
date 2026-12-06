@@ -3,7 +3,7 @@
 # the vendors and are not credentials; gitleaks' generic-api-key rule matches the field name
 # key_fingerprint. Exactly these two lines are exempt, nothing broader.
 src/anamnema/config/debian_databases.json:generic-api-key:14
-src/anamnema/config/debian_databases.json:generic-api-key:37
+src/anamnema/config/debian_databases.json:generic-api-key:47
 
 # Local, git-ignored files that the required whole-tree scan still reads (SHIP.md, Every Commit).
 # The same two vendor fingerprints, frozen into the guest's database policy for a native-install replay:

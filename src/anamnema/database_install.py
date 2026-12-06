@@ -62,6 +62,10 @@ class Source(StrictModel):
     # What the package leaves behind when purged: its system account and its folders (the
     # clean VM test of 0.3.0 found MongoDB's `mongodb` account and /var/log/mongodb left).
     account: Nonempty | None = None
+    # The command (without the name) that creates the account before the package installs, so
+    # the account's creation is this installation's own operation (Elian's re-check of
+    # 1fa635b: probes around apt cannot prove who created it).
+    account_create: tuple[Nonempty, ...] = ()
     leftovers: tuple[Path, ...] = ()
 
 
@@ -140,7 +144,10 @@ class Receipt(StrictModel):
     # e911326): the uid of the package account that appeared during its own package step, and
     # the leftover folders that were absent when the receipt was first saved. Uninstall deletes
     # only these; a receipt made before the fields existed owns neither.
+    account_name: Nonempty | None = None
     account_uid: int | None = None
+    # Written only by e911326 (development); its presence marks that receipt's schema.
+    account_preexisting: bool | None = None
     owned_leftovers: tuple[Path, ...] = ()
 
 
@@ -230,23 +237,13 @@ class DatabaseInstaller:
         # so it is left out of the bound inputs (receipts made before it existed still match).
         # account and leftovers are left out for the same reason: what they let uninstall
         # delete is what the receipt itself records as owned, never the current policy.
-        descriptive = {"key_provenance", "account", "leftovers"}
-        self.inputs = digest(
-            {
-                "policy": policy.model_dump(
-                    mode="json",
-                    exclude={
-                        "mongodb": descriptive,
-                        "neo4j": descriptive,
-                        "ready_wait_seconds": True,
-                        "ready_poll_seconds": True,
-                    },
-                ),
-                "targets": targets.model_dump(mode="json"),
-                "uid": os.getuid(),
-            }
-        )
+        self.inputs = self._digest({"key_provenance", "account", "account_create", "leftovers"})
+        # e911326 (development only) bound account and leftovers into the hash and wrote
+        # account_preexisting; its receipts are accepted under that hash and own nothing new
+        # (Elian's re-check of 1fa635b).
+        self._legacy_inputs = self._digest({"key_provenance", "account_create"})
         self._done: list[Step] = []
+        self._account_name: str | None = None
         self._account_uid: int | None = None
         self._owned_leftovers: tuple[Path, ...] = ()
         self.clock, self.sleep = clock, sleep
@@ -280,12 +277,13 @@ class DatabaseInstaller:
                 if self._foreign(name):
                     raise SetupError(f"{name} is already installed or has data; refused untouched")
                 # _foreign refused any leftover that exists, so all of them are this install's.
-                self._account_uid = None
+                self._account_name, self._account_uid = None, None
                 self._owned_leftovers = getattr(self.policy, name).leftovers
                 self._save(name, [])
-            elif receipt.inputs != self.inputs:
+            elif not self._matches(receipt):
                 raise SetupError(f"{name} receipt was made for other settings; nothing changed")
             else:
+                self._account_name = receipt.account_name
                 self._account_uid = receipt.account_uid
                 self._owned_leftovers = receipt.owned_leftovers
             self._done = list(receipt.done) if receipt else []
@@ -313,7 +311,7 @@ class DatabaseInstaller:
             receipt = self._load(name)
             if receipt is None:
                 return {"database": name, "removed": False}
-            if receipt.inputs != self.inputs:
+            if not self._matches(receipt):
                 # The paths below come from the current policy; a receipt made under other
                 # settings may own other paths, so nothing is deleted on its word.
                 raise SetupError(f"{name} receipt was made for other settings; nothing removed")
@@ -339,8 +337,9 @@ class DatabaseInstaller:
                 self._root(["rm", "-rf", "--one-file-system", "--", *map(str, paths)]),
                 f"{name} file removal",
             )
-            account, uid = source.account, receipt.account_uid
-            # Only the account this install's package step created, still the same account.
+            # Only the account this installation created, by the name and uid it recorded then,
+            # never the current policy's name; still the same account.
+            account, uid = receipt.account_name, receipt.account_uid
             if account and uid is not None and self.probe.account_uid(account) == uid:
                 self._must(self._root(["userdel", "--", account]), f"{name} account removal")
             cleared = 0
@@ -349,6 +348,30 @@ class DatabaseInstaller:
                 cleared += self.secrets.clear(entry, field)
             (self.state / f"{name}.json").unlink()
             return {"database": name, "removed": True, "credentials_cleared": cleared}
+
+    def _digest(self, descriptive: set[str]) -> str:
+        return digest(
+            {
+                "policy": self.policy.model_dump(
+                    mode="json",
+                    exclude={
+                        "mongodb": descriptive,
+                        "neo4j": descriptive,
+                        "ready_wait_seconds": True,
+                        "ready_poll_seconds": True,
+                    },
+                ),
+                "targets": self.targets.model_dump(mode="json"),
+                "uid": os.getuid(),
+            }
+        )
+
+    def _matches(self, receipt: Receipt) -> bool:
+        """This installation's settings; or an e911326 receipt, recognised by its field and its
+        hash, which carries no recorded ownership and so owns no account and no leftover."""
+        if receipt.inputs == self.inputs:
+            return True
+        return receipt.account_preexisting is not None and receipt.inputs == self._legacy_inputs
 
     # Shared steps -------------------------------------------------------------------------
 
@@ -451,13 +474,24 @@ class DatabaseInstaller:
             *marker,
             *source.packages,
         ]
-        # The account is this install's only if it is absent right before our own package
-        # command and present right after it; one that was already there is never adopted.
-        account = source.account
-        absent = account is not None and self.probe.account_uid(account) is None
+        self._account(source)
         self._must(self._root(install), "package install")
-        if absent and account is not None and self._account_uid is None:
-            self._account_uid = self.probe.account_uid(account)
+
+    def _account(self, source: Source) -> None:
+        """Create the package's account ourselves when it is absent, and record it by name and
+        uid before anything else runs; the package then finds and reuses it. An account that
+        already exists is never created, owned or removed."""
+        account = source.account
+        if not account or not source.account_create or self._account_uid is not None:
+            return
+        if self.probe.account_uid(account) is not None:
+            return
+        self._must(self._root([*source.account_create, account]), "account creation")
+        uid = self.probe.account_uid(account)
+        if uid is None:
+            raise SetupError(f"account {account} was not created; nothing owned")
+        self._account_name, self._account_uid = account, uid
+        self._save("mongodb" if source is self.policy.mongodb else "neo4j", self._done)
 
     def _start(self, source: Source, port: int) -> None:
         """Start, then wait for the loopback listener before any bootstrap logs in: a JVM opens
@@ -668,6 +702,7 @@ class DatabaseInstaller:
             database=name,
             inputs=self.inputs,
             done=tuple(done),
+            account_name=self._account_name,
             account_uid=self._account_uid,
             owned_leftovers=self._owned_leftovers,
         )
