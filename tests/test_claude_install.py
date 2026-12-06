@@ -214,7 +214,7 @@ def test_an_interrupted_write_takes_out_either_recorded_read_set(tmp_path: Path)
     )
     installer.receipt.write_text(interrupted.model_dump_json(), encoding="utf-8")
     assert installer.remove()["read_rules_removed"] == 2
-    assert _read(settings)["permissions"] == {"allow": []}
+    assert "permissions" not in _read(settings)
 
 
 def test_a_receipt_written_before_read_rules_still_loads(tmp_path: Path) -> None:
@@ -323,3 +323,65 @@ def test_a_file_written_after_the_move_keeps_both(
     kept = [p for p in claude.iterdir() if p.name.startswith(".anamnema-removing-")]
     assert len(kept) == 1
     assert json.loads(kept[0].read_text(encoding="utf-8")) == {"model": "opus"}
+
+
+def test_containers_added_to_an_existing_file_leave_with_the_hooks(tmp_path: Path) -> None:
+    """The third clean VM test of 0.3.0: a settings file holding only env kept empty hooks and
+    allow after uninstall; the containers the install added go when left empty."""
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    settings.write_text(json.dumps({"env": {"KEY": "value"}}), encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.remove()
+    assert _read(settings) == {"env": {"KEY": "value"}}
+
+
+def test_containers_that_were_there_before_stay_even_empty(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    before = {"env": {"KEY": "value"}, "hooks": {}, "permissions": {"allow": []}}
+    settings.write_text(json.dumps(before), encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.remove()
+    assert _read(settings) == before
+
+
+def test_an_added_allow_goes_but_permissions_the_user_had_stay(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    settings.write_text(json.dumps({"permissions": {"deny": ["Bash(rm:*)"]}}), encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.remove()
+    assert _read(settings) == {"permissions": {"deny": ["Bash(rm:*)"]}}
+
+
+def test_a_receipt_without_recorded_containers_keeps_them(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    settings.write_text(json.dumps({"env": {"KEY": "value"}}), encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path))
+    data = json.loads(installer.receipt.read_text(encoding="utf-8"))
+    data.pop("created_containers")
+    installer.receipt.write_text(json.dumps(data), encoding="utf-8")
+    installer.remove()
+    assert _read(settings) == {"env": {"KEY": "value"}, "hooks": {}}
+
+
+def test_an_empty_permissions_the_user_had_stays_when_the_added_allow_goes(tmp_path: Path) -> None:
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    settings.write_text(json.dumps({"permissions": {}}), encoding="utf-8")
+    installer = ClaudeHookInstaller(settings, tmp_path / "state", claude_hook_policy())
+    installer.apply(_bindings(tmp_path), ("Read(//state/**)",))
+    installer.remove()
+    assert _read(settings) == {"permissions": {}}
