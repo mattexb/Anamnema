@@ -173,7 +173,13 @@ class LessonWriter:
         payload: dict[str, JsonValue] = {
             "concepts": dict(offered),
             "notes": [
-                {"label": f"n{i}", "text": note["text"], "source": note["source"]}
+                # Where a rule was said is its condition.
+                {
+                    "label": f"n{i}",
+                    "text": note["text"],
+                    "project": note.get("project") or "no project",
+                    "source": note["source"],
+                }
                 for i, note in enumerate(notes, 1)
             ],
             "existing": [

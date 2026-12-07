@@ -7,7 +7,7 @@ tool input, so the same call delivered twice (the hook, then a rescue) is one ca
 genuine repeat search is another. The capture is masked (``speech.scrub_prose``, a password-shape
 heuristic, not a secret scanner), written owner-only to a temporary name and renamed into place,
 under the install's own state folder. A write that fails leaves a marker and the call goes on:
-the transcript still holds the result, and ``anamnema web rescue`` saves it again from the
+the transcript still holds the result, and ``anamnema web-rescue`` saves it again from the
 session's transcript or its subagents'.
 """
 
@@ -232,7 +232,7 @@ class WebCapture:
             raise SetupError(f"web capture {target.name} cannot be written") from exc
 
     def mark_failed(self, call: WebCall, reason: str) -> None:
-        """Leave a marker for a call whose save failed, so ``web pending`` lists it.
+        """Leave a marker for a call whose save failed, so ``web-rescue`` lists it.
 
         Raises:
             SetupError: When even the marker cannot be written.
@@ -343,6 +343,37 @@ def add_web_capture_hook(parser: argparse.ArgumentParser) -> None:
     # The chain's arguments (web_chain.add_chain_arguments) are added beside these by the CLI.
 
 
+def add_web_rescue(parser: argparse.ArgumentParser) -> None:
+    """``anamnema web-rescue --web-dir DIR [--session ID --transcript FILE]``."""
+    parser.add_argument("--web-dir", type=Path, required=True)
+    parser.add_argument("--web-policy", type=Path)
+    parser.add_argument("--session", help="the session whose web searches to save again")
+    parser.add_argument("--transcript", type=Path, help="that session's transcript file")
+
+
+def run_web_rescue(args: argparse.Namespace) -> dict[str, Any]:
+    """Without a session, the saves that failed; with one, save its web searches again from its
+    transcript (and its subagents'), clearing their failure markers.
+
+    Raises:
+        SetupError: When only one of session and transcript is given, or a file cannot be read
+            or written.
+    """
+    capture = WebCapture(args.web_dir, web_capture_policy(args.web_policy), speech_policy())
+    if args.session is None and args.transcript is None:
+        return {"failed": capture.failed()}
+    if args.session is None or args.transcript is None:
+        raise SetupError("web-rescue needs both --session and --transcript, or neither")
+    return {"session": args.session, "saved": capture.rescue(args.session, args.transcript)}
+
+
+def rescue_hint(payload: dict[str, Any], web_dir: Path) -> str:
+    """The command that saves this session's web searches again, as the user can run it."""
+    session = str(payload.get("session_id") or "<session id>")
+    transcript = str(payload.get("transcript_path") or "<transcript file>")
+    return f"anamnema web-rescue --web-dir {web_dir} --session {session} --transcript {transcript}"
+
+
 def run_web_capture(
     args: argparse.Namespace,
     stream: TextIO,
@@ -359,12 +390,14 @@ def run_web_capture(
         if len(raw.encode("utf-8")) > policy.max_input_bytes:
             raise SetupError("Claude hook input exceeds configured bound")
         capture = WebCapture(args.web_dir, policy, speech_policy())
-        outcome = capture_payload(json.loads(raw), capture, policy)
+        payload = json.loads(raw)
+        outcome = capture_payload(payload, capture, policy)
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"web-capture ERROR: {type(exc).__name__}", file=sys.stderr)
         return {"systemMessage": f"Web search not saved for memory: {exc}"}
     print(f"web-capture SUCCESS: {outcome}", file=sys.stderr)
     if outcome.startswith(("save failed", "save and marker")):
-        return {"systemMessage": f"Web search not saved for memory ({outcome}); run web rescue"}
+        hint = rescue_hint(_object(payload), args.web_dir)
+        return {"systemMessage": f"Web search not saved for memory ({outcome}); run: {hint}"}
     notice = on_saved() if on_saved is not None and outcome == "saved" else None
     return {"systemMessage": notice} if notice else {}

@@ -38,9 +38,9 @@ from anamnema.setup_config import SetupError
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
 
-MANUAL_KINDS = ("fact", "failure", "principle")
+MANUAL_KINDS = ("fact", "failure", "principle", "rule")
 # The hand-written kinds a lesson is made of, placed at once when a lesson model is given.
-ADVICE_KINDS = ("failure", "principle")
+ADVICE_KINDS = ("failure", "principle", "rule")
 # What ``remember`` stores: the hand-written kinds, and the decision ``decide`` writes.
 ENTRY_KINDS = (*MANUAL_KINDS, "decision")
 MANUAL_SUBSTRATE = "manual"
@@ -62,6 +62,8 @@ class Entry:
     # belongs to when no record names one (the source project --project).
     event_time: str | None = None
     project: str | None = None
+    # Who stated a rule: a rule written down by the assistant is still its speaker's.
+    said_by: str | None = None
 
 
 def card_names(store: GraphStore, instance: str, asked: tuple[str, ...]) -> list[str]:
@@ -106,6 +108,7 @@ def manual_record(instance: str, entry: Entry, at: str) -> Record:
         "entities": list(entry.entities),
         "event_time": entry.event_time,
         "project": entry.project,
+        "said_by": entry.said_by,
     }
     return Record(
         instance=instance,
@@ -130,6 +133,8 @@ def remember(
     text = entry.text.strip()
     if entry.kind not in ENTRY_KINDS:
         raise SetupError(f"a manual entry is one of {', '.join(ENTRY_KINDS)}")
+    if entry.kind == "rule" and not (entry.said_by or "").strip():
+        raise SetupError("a rule names who stated it: --said-by NAME")
     if not text or len(text) > store.settings.max_note_characters:
         raise SetupError("a manual entry needs its text, within the note bound")
     if scrub(text, speech)[1]:
@@ -149,13 +154,14 @@ def remember(
             tuple(names),
             when,
             entry.project,
+            entry.said_by,
         ),
         at,
     )
     inserted = archive.write([original])
     archive.verify([original], inserted)
     identity = "manual-" + digest([instance, original.identity])[:24]
-    project = record_project([r.source for r in about]) or entry.project
+    project = record_project([r.source for r in about], facet_policy()) or entry.project
     vectors = encoder.embed_note(text)
     event_kinds = store.settings.rating.event_time_kinds
     note = MemoryNote(

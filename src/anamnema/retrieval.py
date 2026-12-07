@@ -10,6 +10,7 @@ from anamnema.graph_search import GraphSearch, fuse, words_of
 from anamnema.graph_store import GraphStore
 from anamnema.memory_models import Facet, MemoryInputError
 from anamnema.memory_rating import NoteRating, effective_trust, priority
+from anamnema.project_retire import RETIRED
 from anamnema.retrieval_config import RetrievalSettings
 from anamnema.search_log import SearchTrace, search_record, write_search
 from anamnema.setup_config import SetupError
@@ -203,6 +204,8 @@ class Retriever:
                 "status",
                 "superseded_by",
                 "said_at",
+                "event_time",
+                "project",
                 "source_ids",
             )
         }
@@ -253,9 +256,14 @@ def rating_of(note: dict[str, Any]) -> NoteRating:
 
 
 def replaced_line(note: dict[str, Any], characters: int) -> str:
-    """One line naming a note no longer active: when it was replaced, by what, how it began."""
+    """One line naming a note no longer active: when it was replaced, by what, how it began.
+
+    A decision retired with its project says so.
+    """
     when = str(note.get("checked_at") or "undated")[:10]
     by = note.get("superseded_by")
     text = " ".join(str(note.get("text") or "").split())
     cut = text if len(text) <= characters else text[: characters - 1].rstrip() + "…"
+    if note.get("status") == RETIRED:
+        return f"retired with project {note.get('retired_project')}: {cut} [{note['id']}]"
     return f"replaced {when}{f' by {by}' if by else ''}: {cut} [{note['id']}]"

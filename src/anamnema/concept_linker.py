@@ -47,6 +47,9 @@ class ConceptLinkPolicy(StrictModel):
     propose_instructions: Nonempty
     proposal_alias_min_characters: Annotated[int, Field(gt=0)]
     model_options: dict[str, JsonValue]
+    # The same call checks the kind of a decision or rule note against its rows: the
+    # assistant's proposal filed as the owner's decision was the commonest wrong kind.
+    kind_check_instructions: str = ""
     source: str = ""
 
 
@@ -63,11 +66,23 @@ def concept_link_policy(path: Path | None = None) -> ConceptLinkPolicy:
         raise SetupError(f"invalid concept link policy ({type(exc).__name__})") from exc
 
 
+CHECKED_KINDS = ("decision", "rule")
+RIGHT_KINDS = ("design", "outcome", "fact", "principle", "open", "cause", "failure", "decision")
+
+
+class KindCheck(StrictModel):
+    """A decision or rule note's right kind, as its rows show it."""
+
+    kind: str
+    why: str = ""
+
+
 class LinkAnswer(StrictModel):
     """The model's answer: concept ids per note label, and any proposed concepts."""
 
     links: dict[str, tuple[str, ...]]
     proposed: dict[str, ProposedConcept] = {}
+    kinds: dict[str, KindCheck] = {}
 
 
 @dataclass
@@ -79,6 +94,8 @@ class Links:
     proposals: list[Proposal] = field(default_factory=list[Proposal])
     rejected: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     model: str = ""
+    # Decision and rule notes whose rows show another kind: id, was, kind, reason.
+    kinds: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
 
 class ConceptLinker:
@@ -114,6 +131,11 @@ class ConceptLinker:
             + "\n"
             + self.policy.propose_instructions
             + "\n"
+            + (
+                self.policy.kind_check_instructions + "\n"
+                if self.policy.kind_check_instructions
+                else ""
+            )
             + scrub(canonical(payload).decode("utf-8"), self.speech)[0]
         )
 
@@ -146,7 +168,8 @@ class ConceptLinker:
             answer.proposed, vocabulary, decided, self.policy.proposal_alias_min_characters
         )
         known = set(vocabulary.concepts) | {p.concept.id for p in proposals}
-        return Links(*self._states(notes, answer, known), proposals, rejected, self.model)
+        kinds = kind_checks(answer, notes)
+        return Links(*self._states(notes, answer, known), proposals, rejected, self.model, kinds)
 
     def _states(
         self, notes: list[dict[str, Any]], answer: LinkAnswer, known: set[str]
@@ -171,6 +194,22 @@ class ConceptLinker:
                 reason = "judged: no concept applies"
                 states.append({"note": identity, "state": NO_FIT, "reason": reason})
         return bindings, states
+
+
+def kind_checks(answer: LinkAnswer, notes: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The answer's kind corrections kept: a note it was shown, of a checked kind, moved to a
+    different known kind."""
+    found: list[dict[str, str]] = []
+    for i, note in enumerate(notes, 1):
+        check = answer.kinds.get(f"n{i}")
+        was = str(note.get("kind") or "")
+        if check is None or was not in CHECKED_KINDS:
+            continue
+        if check.kind in RIGHT_KINDS and check.kind != was:
+            found.append(
+                {"id": str(note["id"]), "was": was, "kind": check.kind, "reason": check.why}
+            )
+    return found
 
 
 def source_rows(

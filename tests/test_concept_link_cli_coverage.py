@@ -89,6 +89,31 @@ def test_an_applied_call_stores_the_links_a_proposal_and_binds_its_lessons(graph
     assert [row["name"] for row in ConceptStore(graph).proposed(owner)] == ["log-rotation"]
 
 
+def test_a_rule_its_rows_show_is_a_proposal_becomes_a_design(graph: Any, owner: str):
+    """The kind check rides on the link call; the old kind stays beside the new one."""
+    answer = {
+        "links": {"n1": ["code-quality-gate"], "n2": []},
+        "proposed": {},
+        "kinds": {
+            "n1": {"kind": "design", "why": "the assistant proposed it"},
+            "n2": {"kind": "design", "why": "the assistant proposed it"},
+        },
+    }
+    judge, _ = linker(answer)
+    dry = run_link_concepts(arguments(owner, "--pending"), graph, None, judge)
+    assert [k["id"] for k in dry["calls"][0]["would_relabel"]] == ["rule-one"]
+    result = run_link_concepts(arguments(owner, "--pending", "--apply"), graph, None, judge)
+    assert result["calls"][0]["relabelled"] == 1
+    (row,) = graph.read(
+        f"MATCH (n:{graph.settings.note_label} {{instance:$owner, note_id:'rule-one'}}) "
+        "RETURN n.kind AS kind, n.kind_was AS was, n.kind_reason AS why",
+        owner=owner,
+    )
+    assert (row["kind"], row["was"]) == ("design", "rule")
+    assert row["why"].endswith("the assistant proposed it")
+    assert ConceptLinkGraph(graph).relabel(owner, [], "m") == 0
+
+
 def test_a_call_that_fails_is_reported_and_its_notes_stay_owed(graph: Any, owner: str):
     judge, _ = linker("not json at all")
     result = run_link_concepts(arguments(owner, "--pending", "--apply"), graph, None, judge)

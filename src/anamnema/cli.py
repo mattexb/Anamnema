@@ -39,7 +39,12 @@ from anamnema.setup_wizard import Questions, WizardCancelled, collect, review
 from anamnema.turn_review import add_flag, add_review_hook, run_flag, run_review_hook
 from anamnema.uninstall_cli import add_uninstall, run_uninstall
 from anamnema.usage_cli import add_usage, hook_bound, run_usage, timed_hook
-from anamnema.web_capture import add_web_capture_hook, run_web_capture
+from anamnema.web_capture import (
+    add_web_capture_hook,
+    add_web_rescue,
+    run_web_capture,
+    run_web_rescue,
+)
 from anamnema.web_chain import add_chain_arguments, add_web_run, chain_starter, run_web_run
 from anamnema.web_extract import add_web_extract, run_web_extract
 from anamnema.window_hook import add_window_hook, run_window_hook
@@ -102,6 +107,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_web_capture_hook(capture_parser)
     add_chain_arguments(capture_parser)
+    add_web_rescue(
+        commands.add_parser("web-rescue", help="list failed web saves, or save a session's again")
+    )
     add_web_run(commands.add_parser("web-run", help="extract and store waiting web searches"))
     add_web_extract(commands.add_parser("web-extract", help="turn saved web searches into facts"))
     add_result_hook(
@@ -259,6 +267,8 @@ def _route_workflows(args: argparse.Namespace) -> _Outcome | None:
         return run_continuity(args, sys.stdin), None, 0
     if args.command == "web-capture":
         return run_web_capture(args, sys.stdin, chain_starter(args)), None, 0
+    if args.command == "web-rescue":
+        return run_web_rescue(args), 2, 0
     if args.command == "web-run":
         return run_web_run(args), 2, 0
     if args.command == "web-extract":

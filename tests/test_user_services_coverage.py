@@ -109,7 +109,7 @@ def test_a_prepared_plan_cannot_be_removed_only_rolled_back(installation):
     installer, units = installation
     installer.apply(units)
     write_receipt(installer, {**read_receipt(installer), "phase": "prepared", "previous": {}})
-    with pytest.raises(SetupError, match="finish or rollback"):
+    with pytest.raises(SetupError, match="--rollback-services"):
         installer.remove()
 
 

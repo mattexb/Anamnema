@@ -39,6 +39,11 @@ def add_install(parser: argparse.ArgumentParser) -> None:
     mode.add_argument(
         "--status", metavar="JOB", help="offline journal status, not a live health claim"
     )
+    mode.add_argument(
+        "--rollback-services",
+        action="store_true",
+        help="undo an interrupted install of the background services: the previous ones back",
+    )
     parser.add_argument(
         "--state-root", type=Path, help="installation state root for offline status"
     )
@@ -69,6 +74,8 @@ def run_install(args: argparse.Namespace) -> dict[str, Any]:
     if args.state_root is not None or args.instance is not None:
         raise SetupError("install owner and state come from its profile, not status overrides")
     installer = NativeInstaller(install_profile(args.profile), args.profile)
+    if args.rollback_services:
+        return {"mode": "rollback-services", **installer.application_units.rollback()}
     if not args.apply:
         return installer.plan()
     return installer.apply(allow_downloads=args.allow_downloads, through=args.through)

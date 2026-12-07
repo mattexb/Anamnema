@@ -628,8 +628,8 @@ from a different account or unit directory. It never adopts a matching foreign
 file. Database package units are outside this helper's ownership.
 
 A private receipt is committed before unit files change. An interrupted file
-installation must finish its prepared plan or explicitly `rollback()` before
-an upgrade. Command failures keep installed files, previous working bodies and
+installation must finish its prepared plan or be undone with `anamnema install
+--profile PROFILE --rollback-services` before an upgrade. Command failures keep installed files, previous working bodies and
 the receipt for retry or rollback. Activation reloads the
 user manager, enables and restarts only the named units, then checks they are
 active. A successful unchanged replay checks activity without restarting workers.
@@ -637,7 +637,7 @@ An upgrade or failed activation retry can restart them, so workers must retain
 their own durable replay guarantees. Manager output is withheld and each command
 has a deadline; a refusal is visible, never reported as a successful install.
 
-`rollback()` restores the previous active bodies (or removes a first partial
+`--rollback-services` restores the previous active bodies (or removes a first partial
 installation). `remove()` stops/disables and compare-deletes only owned units,
 not application data or foreign files. Both journal their intent before changing
 files and can resume interruption. An inactive unchanged unit is reported with

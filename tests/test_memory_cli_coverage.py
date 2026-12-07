@@ -206,6 +206,11 @@ def test_a_note_can_be_rated_fitted_and_cleaned(
     code, shown, error = run(["clean", "--subject", f"note:{note}", *options], capsys)
     assert code == 0, error
     assert shown["applied"] is False, error
+    # a project's decisions retired from the command line, dry run.
+    retire = ["project", "--retire", "nowhere", "--reason", "deleted", *options]
+    code, shown, error = run(retire, capsys)
+    assert code == 0, error
+    assert shown["decisions"] == 0 and shown["applied"] is False
 
 
 def test_remembering_a_plain_fact_stores_it_without_a_lesson_step(
@@ -251,6 +256,37 @@ def test_a_correction_file_that_is_missing_or_too_large_is_refused(
     )
     assert code == 2
     assert "exceeds configured request bound" in error
+
+
+def test_an_applied_check_keeps_its_turn_so_the_review_does_not_ask_again(
+    memory_workflow: Any, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verdict hold: only an applied check is remembered."""
+    from anamnema import review_pace
+    from anamnema.memory_engine import MemoryEngine
+
+    options = workflow_options(memory_workflow, tmp_path)
+    correction = tmp_path / "check.json"
+    body = {"id": "c1", "note": "n1", "outcome": "right", "reason": "the source says so"}
+    body["against"] = ["r1"]
+    correction.write_text(json.dumps(body), encoding="utf-8")
+    state = tmp_path / "state"
+    state.mkdir()
+    for applied, expected in ((False, {}), (True, {"n1": 0})):
+        monkeypatch.setattr(
+            MemoryEngine,
+            "check",
+            lambda _self, _instance, check, applied=applied: {
+                "check": check.id,
+                "note": check.note,
+                "applied": applied,
+            },
+        )
+        arguments = ["check", "--file", str(correction), "--state-dir", str(state), *options]
+        code, shown, error = run(arguments, capsys)
+        assert code == 0, error
+        assert shown["applied"] is applied
+        assert review_pace.verdicts(state) == expected
 
 
 def test_a_service_needs_access_entries_and_then_serves_with_a_token_per_instance(

@@ -119,7 +119,7 @@ def link_batches(
             "model": judged.model,
         }
         if not write:
-            calls.append({**call, "would_link": judged.bindings})
+            calls.append({**call, "would_link": judged.bindings, "would_relabel": judged.kinds})
             continue
         for proposal in judged.proposals:
             concepts.write_proposed(
@@ -131,6 +131,7 @@ def link_batches(
             )
         texts = {str(n["id"]): str(n["text"]) for n in batch}
         call["written"] = links.write(instance, judged, texts, vocabulary.version)
+        call["relabelled"] = links.relabel(instance, judged.kinds, judged.model)
         memory = {str(row["name"]) for row in concepts.proposed(instance)}
         linked = {c for cs in judged.bindings.values() for c in cs if c in memory}
         call["lessons_bound"] = {

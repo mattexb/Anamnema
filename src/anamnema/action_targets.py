@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from anamnema.concepts import WRITE_TOOLS, Vocabulary, command_operators
+from anamnema.concepts import WRITE_TOOLS, Vocabulary, command_heads, command_operators
 
 FILE_KEYS = ("file_path", "notebook_path", "path")
 END_OF_OPTIONS = "--"
@@ -157,7 +157,8 @@ def action_concepts(vocabulary: Vocabulary, action: dict[str, Any]) -> set[str]:
     }
     target = target_of(tool, tool_input, None)
     operators = command_operators(target.command) if tool == "Bash" else frozenset[str]()
-    return vocabulary.of_action(tool, plain_words(target), target.file, operators)
+    heads = command_heads(target.command) if tool == "Bash" else frozenset[str]()
+    return vocabulary.of_action(tool, plain_words(target), target.file, operators, heads)
 
 
 def target_of(tool: str, tool_input: dict[str, Any], cwd: object) -> Target:

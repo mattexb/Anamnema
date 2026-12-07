@@ -376,6 +376,23 @@ def test_the_session_budget_counts_lines_only(tmp_path: Path) -> None:
     assert lines == [line]
 
 
+def test_a_note_waiting_on_the_check_queue_is_delivered_in_doubt(tmp_path: Path) -> None:
+    """A suspect note came worded like a fact and was acted on as one."""
+    from anamnema import check_queue
+    from anamnema.turn_review import turn_review_policy
+
+    queue = tmp_path / turn_review_policy().check_queue_file
+    check_queue.save(queue, [check_queue.Entry("n3", "contradicts a newer note", "review")])
+    suspected = recall_hook.suspected_notes(tmp_path / "s.recall.json")
+    assert suspected == {"n3": "contradicts a newer note"}
+    note = {"id": "n3", "text": "Port 8093.", "kind": "fact"}
+    lines, _ = note_lines([note], recall_policy(), 10_000, suspected)
+    assert lines[0].startswith("- IN DOUBT, not checked yet (contradicts a newer note): ")
+    assert note_lines([note], recall_policy(), 10_000, {})[0] == [
+        "- [fact] Port 8093. (date unknown) [n3]"
+    ]
+
+
 def test_quoted_text_is_not_counted_as_the_requests_words(tmp_path: Path, bearer: None) -> None:
     """A pasted quote plus 'fix this' is a short request (the source project)."""
 

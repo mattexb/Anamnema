@@ -64,11 +64,7 @@ def scrub(text: str, policy: SpeechPolicy) -> tuple[str, int]:
 
     def mask(match: re.Match[str]) -> str:
         word = match.group()
-        mixed = re.search(r"[a-z]", word) and re.search(r"[A-Z]", word) and re.search(r"\d", word)
-        shaped = re.search(policy.secret_symbol_pattern, word)
-        if mixed and (shaped or len(word) >= policy.secret_minimum_characters):
-            return policy.secret_mask
-        return word
+        return policy.secret_mask if secret_word(word, policy) else word
 
     result = re.sub(policy.secret_word_pattern, mask, cleaned)
     return result, int(result != text)
@@ -76,6 +72,16 @@ def scrub(text: str, policy: SpeechPolicy) -> tuple[str, int]:
 
 def _mixed(word: str) -> bool:
     return bool(re.search(r"[a-z]", word) and re.search(r"[A-Z]", word) and re.search(r"\d", word))
+
+
+def secret_word(word: str, policy: SpeechPolicy) -> bool:
+    """A password's shape, or a token's: one run of the minimum length between ``-``/``_``
+    joins, so a long name of short parts (a controller variable, ``gi32_RemainingCycleTime``)
+    stays readable while a key keeps its long random run masked."""
+    if re.search(policy.secret_symbol_pattern, word):
+        return _mixed(word)
+    parts = re.split(policy.web_name_join_pattern, word)
+    return any(len(p) >= policy.secret_minimum_characters and _mixed(p) for p in parts)
 
 
 def secret_in_prose(word: str, policy: SpeechPolicy) -> bool:

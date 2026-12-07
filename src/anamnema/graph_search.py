@@ -12,12 +12,20 @@ from anamnema.memory_models import Facet
 from anamnema.setup_config import SetupError
 
 LUCENE_SPECIAL = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
+LUCENE_WORDS = frozenset({"AND", "OR", "NOT"})
 COSINE_SCALE = 2.0
 
 
 def words_of(question: str, maximum: int) -> str:
-    """Escape Lucene operators and cap clauses, preserving the source query words."""
-    return " ".join(list(dict.fromkeys(LUCENE_SPECIAL.sub(" ", question).split()))[:maximum])
+    """Escape Lucene operators and cap clauses, preserving the source query words.
+
+    AND, OR and NOT in capitals are operators too: a question opening with "AND" failed to
+    parse; they go in lower case, as plain words.
+    """
+    words = (
+        w.lower() if w in LUCENE_WORDS else w for w in LUCENE_SPECIAL.sub(" ", question).split()
+    )
+    return " ".join(list(dict.fromkeys(words))[:maximum])
 
 
 def fuse(rankings: list[list[str]], k: int) -> dict[str, float]:

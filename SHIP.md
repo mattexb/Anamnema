@@ -143,9 +143,13 @@ goes in the release evidence.
 5. Make one coherent Conventional Commit per granted commit. End its body with:
 
    ```text
-   Signed-by: <author>
+   Signed-by: maintainer
    Commit-mode: direct
    ```
+
+   The signer is a role, never a person's or an assistant's name, and the git author
+   is the neutral `Anamnema maintainers` (worktree config); the merge passes
+   `--signed-by maintainer`. The gate checks every commit message for private names.
 
 6. Scan the resulting commit. Record hash/subject, gate results, unresolved
    findings and final `git status --short --branch`.

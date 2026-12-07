@@ -21,6 +21,9 @@ from pathlib import Path
 
 from anamnema import process_start
 
+sys.path.insert(0, str(Path(__file__).parent))
+import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the path
+
 FULL = (
     ("ruff", "check", "src", "tests"),
     ("ruff", "format", "--check", "src", "tests"),
@@ -135,6 +138,37 @@ def uncovered_changes(base: str, sources: Sequence[str]) -> dict[str, list[int]]
     return found
 
 
+def abstract(base: str | None, root: Path) -> int:
+    """The golden rule (2026-12-07): no private name in a public file.
+
+    The full gate reads every tracked file; ``--changed`` the lines and commit messages the
+    branch wrote.
+    """
+    try:
+        found = public_names.pattern(public_names.load_terms(public_names.list_path()))
+    except FileNotFoundError as missing:
+        print(f"gate: failed at public names: {missing}", flush=True)
+        return 1
+    if base is None:
+        texts = public_names.readable(root, _git("ls-files").splitlines())
+    else:
+        texts: list[tuple[str, str]] = []
+        for path, text in public_names.readable(root, changed_files(base)):
+            written = added_lines(base, path)
+            # Lines the branch did not write are blanked, so a finding keeps its real number.
+            kept = [line if n in written else "" for n, line in enumerate(text.splitlines(), 1)]
+            texts.append((path, "\n".join(kept)))
+        texts.append(("commit messages", _git("log", "--format=%B", f"{fork_point(base)}..HEAD")))
+    hits = public_names.findings(found, texts)
+    for hit in hits:
+        print(f"gate: private name: {hit}", flush=True)
+    if hits:
+        print(f"gate: failed at public names ({len(hits)} found)", flush=True)
+        return 1
+    print("gate: no private name", flush=True)
+    return 0
+
+
 def run(checks: Sequence[tuple[str, ...]]) -> int:
     """Run every check through the project's environment; the first failure ends the gate."""
     for check in checks:
@@ -153,6 +187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gate")
     parser.add_argument("--changed", metavar="BASE", help="check only what changed since BASE")
     arguments = parser.parse_args(argv)
+    if code := abstract(arguments.changed, Path.cwd()):
+        return code
     if arguments.changed is None:
         return run(FULL)
     files = changed_files(arguments.changed)

@@ -20,7 +20,13 @@ from pydantic import Field, ValidationError
 
 from anamnema.action_targets import SCRATCH_PREFIXES, plain_words, target_of
 from anamnema.concept_store import ConceptStore
-from anamnema.concepts import UNCONFIRMED, Vocabulary, command_operators, load_vocabulary
+from anamnema.concepts import (
+    UNCONFIRMED,
+    Vocabulary,
+    command_heads,
+    command_operators,
+    load_vocabulary,
+)
 from anamnema.condition_judge import ConditionCheck
 from anamnema.graph_store import GraphStore
 from anamnema.lesson_graph import LessonGraph, LessonPending
@@ -178,7 +184,8 @@ class ActionLessons:
             return [], [], []
         vocabulary = self.concepts.vocabulary(instance, self.vocabulary)
         operators = command_operators(target.command) if tool == "Bash" else frozenset[str]()
-        reached = vocabulary.of_action(tool, plain_words(target), target.file, operators)
+        heads = command_heads(target.command) if tool == "Bash" else frozenset[str]()
+        reached = vocabulary.of_action(tool, plain_words(target), target.file, operators, heads)
         reached -= spent
         unconfirmed = sorted(c for c in reached if vocabulary.concepts[c].status == UNCONFIRMED)
         if unconfirmed:
@@ -232,6 +239,9 @@ def _shown(lesson: dict[str, Any], score: float) -> dict[str, Any]:
         "similarity": score,
         "statement": lesson["statement"],
         "severity": lesson["severity"],
+        "scope": lesson.get("scope"),
+        "applies_to": lesson.get("applies_to"),
+        "wrong_reason": lesson.get("wrong_reason"),
         "routes": [
             {
                 "condition": route["condition"],

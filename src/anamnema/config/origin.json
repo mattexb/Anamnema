@@ -1,0 +1,7 @@
+{
+  "origin": {
+    "decision_kinds": ["decision", "rule"],
+    "decision_age_days": 90
+  },
+  "source": "A decision brought on its own says where it was decided, as a hint and never a filter; a rule given for one project is a decision too. A decision older than decision_age_days (three months) shows its age, counted from when it happened, else from when it was said."
+}

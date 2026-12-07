@@ -137,7 +137,7 @@ class MemoryLoader:
                                     *facets,
                                     *facets_of(
                                         note.text,
-                                        record_project([r.source for r in records]),
+                                        record_project([r.source for r in records], self.facets),
                                         self.facets,
                                     ),
                                 )

@@ -175,6 +175,9 @@ def test_malformed_flags_never_reach_graph(field, value):
 
 def test_query_preparation():
     assert words_of("retain + fourteen fourteen:(days)", 2) == "retain fourteen"
+    assert words_of("AND STOP OR NOT the interview, and AND again", 100) == (
+        "and STOP or not the interview, again"
+    )
     assert fuse([["a", "b"], ["b"]], 60)["b"] > fuse([["a", "b"], ["b"]], 60)["a"]
     with pytest.raises(SetupError):
         fuse([], 0)

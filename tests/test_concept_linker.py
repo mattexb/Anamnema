@@ -87,3 +87,23 @@ def test_an_answer_outside_the_schema_writes_nothing() -> None:
     vocabulary = load_vocabulary()
     with pytest.raises(SetupError, match="batch"):
         linker.link([], {}, vocabulary, {})
+
+
+def test_only_a_shown_decision_or_rule_moved_to_another_known_kind_is_kept() -> None:
+    answer = {
+        "links": {"n1": [], "n2": [], "n3": [], "n4": []},
+        "proposed": {},
+        "kinds": {
+            "n1": {"kind": "rule", "why": "unchanged"},
+            "n2": {"kind": "outcome", "why": "a result"},
+            "n3": {"kind": "design", "why": "a failure is not checked"},
+            "n4": {"kind": "opinion", "why": "not a kind"},
+            "n9": {"kind": "fact", "why": "not shown"},
+        },
+    }
+    linker, model = _linker(answer)
+    links = linker.link(NOTES, {}, load_vocabulary(), {})
+    assert links.kinds == [
+        {"id": "real-b", "was": "decision", "kind": "outcome", "reason": "a result"}
+    ]
+    assert concept_link_policy().kind_check_instructions in model.prompts[0]

@@ -375,7 +375,8 @@ note was checked after it was queued, or is gone. Every `review_every_turns` tur
 a session (a review stop), unless a job the session launched is still running or the
 turn answers the owner's go, the next `check_batch` entries and up to `review_notes`
 rules, failures and principles brought to the session go on a page to check against
-their sources. Each page holds the turn open once, with a pointer to its file and the
+their sources. A note waiting on the list is delivered by the recall and failure hooks
+marked `IN DOUBT, not checked yet (why)`, so it is not taken for a fact. Each page holds the turn open once, with a pointer to its file and the
 housekeeping line; a turn already held open is never held again. `anamnema flag
 --deployment FILE --note ID --reason TEXT` queues a suspect note, and `--defer` sets
 its open entries aside with a reason when its source cannot be read now.
