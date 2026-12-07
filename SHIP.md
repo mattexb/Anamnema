@@ -65,9 +65,14 @@ silence does not accept a finding.
 
 Where the full gate runs (Matteo, 2026-12-06): a commit on a personal branch gets
 only focused checks: ruff, format and pyright on the touched files, and the tests
-of the touched modules with their coverage. The full gate (`tools/gate.py`, about
-nine minutes) runs once, inside `kin-commit merge` into `development`, and is not
-run again before it: running it per commit cost five full runs in one morning.
+of the touched modules with their coverage. `kin-commit merge` into `development`
+runs the same focused gate on what the branch changed (`tools/gate.py --changed
+origin/development`, a task: a one-line `--version` would have cost a
+nine-minute full run). A change to `pyproject.toml`, `uv.lock`, `tools/` or packaged
+data under `src/` widens it to the full gate. The full gate (`uv run python
+tools/gate.py`, about nine minutes) runs once on `development` before
+`kin-commit promote --line staging`, which runs no gate of its own, and its result
+goes in the release evidence.
 
 ### Every Commit
 

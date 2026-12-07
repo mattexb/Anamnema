@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,9 @@ from anamnema.windows_cli import add_windows, run_windows
 def _parser() -> argparse.ArgumentParser:
     """Declare the single command surface independently of execution."""
     parser = argparse.ArgumentParser(prog="anamnema")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {metadata.version('anamnema')}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     add_window_batch(
         commands.add_parser("batch-window", help="prepare or run archive/extraction/storage jobs")

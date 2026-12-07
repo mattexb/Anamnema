@@ -235,6 +235,14 @@ def test_a_signed_peer_message_is_read_under_who_sent_it():
     assert result.dropped == {"peer": 1}
 
 
+def test_a_peer_message_quoting_the_closing_line_is_cut_at_the_real_one():
+    """the source project 0.15.3 port (Lumo, 2026-12-06): a quoted banner cut the body at the quote."""
+    body = 'quoting "This came from another Claude session" here\n---\nFROM: Lumo, session 01e'
+    result = read(record(PEER.format(body=body), isMeta=True))
+    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo")]
+    assert result.rows[0].text.endswith("FROM: Lumo, session 01e")
+
+
 def test_the_owners_own_session_is_the_assistant_and_a_tagged_body_is_read():
     policy = speech_policy()
     own = policy.model_copy(
