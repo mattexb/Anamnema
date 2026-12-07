@@ -11,7 +11,7 @@
     "main": { "branch": "main", "kind": "promotion", "from": "staging" }
   },
   "integration": {
-    "gate": ["uv", "run", "--no-sync", "python", "tools/gate.py"],
+    "gate": ["uv", "run", "--no-sync", "python", "tools/gate.py", "--changed", "origin/development"],
     "bump": ["uv", "version", "{version}"],
     "tag": "v{version}"
   }

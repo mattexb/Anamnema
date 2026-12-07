@@ -35,7 +35,7 @@ def _peer_body(text: str, schema: ClaudeSpeech) -> str:
     if not schema.peer_body_end:
         return ""
     rest = text[len(schema.peer_prefix) :]
-    end = rest.find(schema.peer_body_end)
+    end = rest.rfind(schema.peer_body_end)
     return (rest if end < 0 else rest[:end]).strip()
 
 
