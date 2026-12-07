@@ -87,8 +87,8 @@ def test_a_remembered_fact_joins_the_named_card_by_hand(manual: Any) -> None:
 def test_a_bad_entry_is_refused_before_anything_is_written(manual: Any) -> None:
     instance, graph, services = manual
     speech_rules = speech_policy()
-    unknown_kind_entry = Entry("rule", "No.", "matteo")
-    with pytest.raises(SetupError, match="one of fact, failure, principle"):
+    unknown_kind_entry = Entry("opinion", "No.", "owner")
+    with pytest.raises(SetupError, match="one of fact, failure, principle, rule"):
         remember(services, speech_rules, instance, unknown_kind_entry)
     speech_rules = speech_policy()
     unknown_entity_entry = Entry("fact", "X.", "m", entities=("Nobody",))

@@ -111,7 +111,10 @@ class UserServiceInstaller:
         if receipt is not None and receipt.desired == desired:
             return receipt
         if receipt is not None and receipt.phase != "active":
-            raise SetupError("finish the interrupted service plan or rollback() first")
+            raise SetupError(
+                "finish the interrupted service plan, or undo it: anamnema install --profile "
+                "<profile> --rollback-services"
+            )
         previous = receipt.desired if receipt is not None else {}
         prepared = self._receipt("prepared", previous, desired)
         self._save(prepared)
@@ -152,7 +155,10 @@ class UserServiceInstaller:
             if receipt is None:
                 return {"removed": False, "units": 0}
             if receipt.phase in {"prepared", "rolling_back"}:
-                raise SetupError("finish or rollback() the prepared user service plan first")
+                raise SetupError(
+                    "finish the prepared service plan, or undo it: anamnema install --profile "
+                    "<profile> --rollback-services"
+                )
             self._verify_files(receipt, receipt.desired)
             self._save(receipt.model_copy(update={"phase": "removing"}))
             self._remove_owned(receipt)

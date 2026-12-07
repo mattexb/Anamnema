@@ -41,10 +41,36 @@ DIGIT = re.compile(r"\d")
 
 
 class FacetPolicy(StrictModel):
-    """Spellings merged into one name, and the prefixes that make a word a tool name."""
+    """Spellings merged into one name, the prefixes that make a word a tool name, and projects.
+
+    A note's project is the first folder under one of ``project_roots``, else the last part of
+    its folder; ``renamed_projects`` gives an old project its present name, and a decision of a
+    project in ``unlabelled_projects`` names no project. With no
+    roots, a project is the folder's last part, as before.
+    """
 
     aliases: dict[str, str] = {}
     tool_prefixes: tuple[str, ...] = ()
+    project_roots: tuple[str, ...] = ()
+    renamed_projects: dict[str, str] = {}
+    unlabelled_projects: tuple[str, ...] = ()
+
+    def named(self, project: str | None) -> str | None:
+        """A project's present name; None stays None."""
+        return self.renamed_projects.get(project, project) if project else project
+
+    def project(self, path: str) -> str | None:
+        """The project of one folder: the first folder under a root, else its last part."""
+        clean = path.replace("\\", "/").rstrip("/")
+        if not clean.strip("/"):
+            return None
+        for root in self.project_roots:
+            prefix = root.replace("\\", "/").rstrip("/") + "/"
+            if clean + "/" == prefix:
+                return None
+            if clean.startswith(prefix):
+                return self.named(clean[len(prefix) :].split("/", 1)[0])
+        return self.named(clean.rsplit("/", 1)[-1])
 
 
 def facet_policy(path: Path | None = None) -> FacetPolicy:
@@ -85,14 +111,17 @@ def facets_of(text: str, project: str | None, policy: FacetPolicy) -> tuple[Face
     return tuple(Facet(kind=kind, value=value) for kind, value in sorted(found))
 
 
-def project_of(paths: list[str]) -> str | None:
-    """The project the records ran in: the last part of their most common folder."""
-    names = [path.rstrip("/").rsplit("/", 1)[-1] for path in paths if path and path.strip("/")]
+def project_of(paths: list[str], policy: FacetPolicy | None = None) -> str | None:
+    """The project the records ran in, the most common among their folders' projects."""
+    reading = policy or FacetPolicy()
+    names = [name for path in paths if path and (name := reading.project(path))]
     if not names:
         return None
     return max(sorted(set(names)), key=names.count)
 
 
-def record_project(sources: Sequence[Mapping[str, object]]) -> str | None:
+def record_project(
+    sources: Sequence[Mapping[str, object]], policy: FacetPolicy | None = None
+) -> str | None:
     """The project of these native records, from their ``cwd``."""
-    return project_of([str(s.get("cwd") or "") for s in sources])
+    return project_of([str(s.get("cwd") or "") for s in sources], policy)

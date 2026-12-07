@@ -31,16 +31,27 @@ class GrowthStore:
         self.entity, self.statement = store.settings.entity_label, store.settings.statement_label
 
     def set_aliases(self, instance: str, name: str, add: list[str], remove: list[str]) -> None:
-        """Add and remove spoken names of one live entity; its own name is never one of them."""
+        """Add and remove spoken names of one live entity.
+
+        Neither its own name nor another live entity's name is ever one of them: a family card
+        had gathered the names of tools and repositories, each then a "which one is meant"
+        doubt.
+        """
 
         def work(tx: ManagedTransaction) -> None:
             rows = query(
                 tx,
                 f"MATCH (e:{self.entity} {{id:$key, instance:$instance}}) "
                 "WHERE e.status <> 'dropped' "
-                "WITH e, [a IN coalesce(e.aliases, []) WHERE NOT toLower(a) IN $gone] AS kept "
+                f"OPTIONAL MATCH (o:{self.entity} {{instance:$instance}}) "
+                "WHERE o.status <> 'dropped' AND o <> e "
+                "AND toLower(o.name) IN [a IN $add | toLower(a)] "
+                "WITH e, collect(toLower(o.name)) AS taken "
+                "WITH e, taken, "
+                "[a IN coalesce(e.aliases, []) WHERE NOT toLower(a) IN $gone] AS kept "
                 "SET e.aliases = kept + [a IN $add WHERE NOT toLower(a) IN "
-                "[k IN kept | toLower(k)] AND toLower(a) <> toLower(e.name)], "
+                "[k IN kept | toLower(k)] AND toLower(a) <> toLower(e.name) "
+                "AND NOT toLower(a) IN taken], "
                 "e.updated_at = datetime() RETURN e.name AS name",
                 key=CardGraph.key(instance, name),
                 instance=instance,

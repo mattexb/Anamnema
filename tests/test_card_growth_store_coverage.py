@@ -88,3 +88,12 @@ def test_the_same_telling_is_counted_once(graph, owner):
     growth = GrowthStore(graph)
     assert growth.add_repeat(owner, "again", "root", "fixture-model") is True
     assert growth.add_repeat(owner, "again", "root", "fixture-model") is False
+
+
+def test_a_spoken_name_that_is_another_cards_name_is_not_added(graph, owner):
+    # a family card had gathered tool names as nicknames.
+    cards = CardGraph(graph, card_policy())
+    cards.create(owner, "Office Host", "machine", "fixture machine")
+    cards.create(owner, "Lab Host", "machine", "fixture machine")
+    GrowthStore(graph).set_aliases(owner, "Lab Host", ["office host", "the lab box"], [])
+    assert cards.entity(owner, "Lab Host")["aliases"] == ["the lab box"]

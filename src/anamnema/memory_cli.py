@@ -12,6 +12,7 @@ from typing import Any, Protocol, cast
 import uvicorn
 from pydantic import ValidationError
 
+from anamnema import review_pace
 from anamnema.archive_access import connect, keyring_secret, keyring_uri
 from anamnema.archive_mongo import MongoArchive
 from anamnema.binding import bindings
@@ -72,6 +73,7 @@ from anamnema.lesson_read import LessonReader
 from anamnema.local_model import local_model
 from anamnema.loop_cli import add_loop_arguments, run_loop_check
 from anamnema.manual_memory import ADVICE_KINDS, MANUAL_KINDS, Entry, remember
+from anamnema.memory_audit import add_audit_arguments, run_audit
 from anamnema.memory_config import load_memory
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_loader import MemoryLoader
@@ -86,6 +88,7 @@ from anamnema.nightly import lesson_notes
 from anamnema.notes_policy import notes_policy
 from anamnema.onnx_ranker import ONNXRanker, load_onnx
 from anamnema.processing import prepare
+from anamnema.project_cli import add_project_arguments, run_project
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.reranker_service import create_reranker_app
 from anamnema.retrieval import Retriever
@@ -126,6 +129,8 @@ COMMANDS = (
     "decide",
     "concept",
     "fit",
+    "project",
+    "audit",
     "rating",
     "identity",
     "image",
@@ -185,6 +190,8 @@ def add_memory_commands(commands: CommandParsers) -> None:
         "brief-ask": "a subject in words becomes a held briefing, unless one already covers it",
         "subject-report": "the session's subject requests and reminders, counted",
         "fit": "mark one subject link of a note incorrect, or restore it; the note is unchanged",
+        "project": "retire a deleted project's decisions, or restore them; dry-run default",
+        "audit": "apply a memory audit's corrections, or undo a batch; dry-run default",
         "rating": "a note's trust, usefulness and priority, for now or for the past",
         "turn": "what stands behind a turn line: one message's deliveries, by road",
         "loop-check": "does the self-correction loop work: one window's or one day's record",
@@ -276,6 +283,8 @@ _REVIEW_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
     "merge-lessons": add_merge_lessons_arguments,
     "brief-ask": add_brief_ask_arguments,
     "fit": add_fit_arguments,
+    "project": add_project_arguments,
+    "audit": add_audit_arguments,
     "rating": add_rating_arguments,
     "turn": add_turn_arguments,
     "link-concepts": add_link_concepts_arguments,
@@ -303,6 +312,7 @@ def _add_remember_arguments(command: argparse.ArgumentParser) -> None:
     )
     command.add_argument("--event-time", help="when the event happened (ISO), when known")
     command.add_argument("--project", help="the project it belongs to, without --record")
+    command.add_argument("--said-by", help="with --kind rule: who stated the rule")
 
 
 def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> None:
@@ -350,6 +360,12 @@ def _add_search_arguments(command: argparse.ArgumentParser) -> None:
 
 def _add_check_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--file", type=Path, required=True, help="correction JSON document")
+    command.add_argument(
+        "--state-dir",
+        type=Path,
+        help="the hooks' state folder: an applied verdict is kept there, so the next review "
+        "does not ask about the note again",
+    )
 
 
 def _add_reranker_arguments(command: argparse.ArgumentParser) -> None:
@@ -561,7 +577,7 @@ def _run_remember(
     sources: SourceLookup,
     encoder: CPUEncoder,
 ) -> dict[str, Any]:
-    """Write one fact, failure or principle by hand; an advice note is linked and placed at once."""
+    """Write one fact, failure, principle or rule by hand; advice is linked and placed at once."""
     graph.ensure_schema()
     entry = Entry(
         args.kind,
@@ -572,6 +588,7 @@ def _run_remember(
         tuple(args.entity),
         args.event_time,
         args.project,
+        getattr(args, "said_by", None),
     )
     # The lesson model is loaded before anything is written: a bad model or extraction
     # file refuses the command with nothing stored, never after the note exists.
@@ -731,6 +748,10 @@ def _graph_command(
         return run_subject_report(args)
     if args.command == "fit":
         return run_fit(args, graph)
+    if args.command == "project":
+        return run_project(args, graph)
+    if args.command == "audit":
+        return run_audit(args, graph)
     if args.command == "rating":
         return run_rating(args, graph)
     if args.command == "turn":
@@ -783,7 +804,10 @@ def _dispatch(
             raise SetupError(
                 f"correction file cannot be read/validated ({type(exc).__name__})"
             ) from exc
-        return engine.check(args.instance, correction)
+        result = engine.check(args.instance, correction)
+        if args.state_dir is not None and result.get("applied"):
+            review_pace.record_verdict(args.state_dir, str(result["note"]))
+        return result
     app = create_memory_app(engine, service, tokens, _condition_check(args))
     uvicorn.run(app, host=service.bind.host, port=service.bind.port, access_log=False)
     return {"status": "success", "service": "memory-stopped"}

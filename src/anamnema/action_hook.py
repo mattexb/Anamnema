@@ -153,6 +153,16 @@ def rendered(result: dict[str, Any], policy: ActionHookPolicy) -> tuple[str, lis
     return "\n\n".join(parts), shown
 
 
+def reach(lesson: dict[str, Any]) -> str:
+    """Where a lesson's rule holds: a kind of thing or a project; a general rule says nothing."""
+    where = str(lesson.get("applies_to") or "").strip()
+    if where and lesson.get("scope") == "project":
+        return f" (in project {where})"
+    if where and lesson.get("scope") == "kind_of_thing":
+        return f" (applies to {where})"
+    return ""
+
+
 def _blocks(
     lessons: list[dict[str, Any]], title: str, policy: ActionHookPolicy, shown: list[str]
 ) -> str:
@@ -160,7 +170,14 @@ def _blocks(
     used = len(title.encode("utf-8"))
     for lesson in lessons:
         statement = _clip(lesson.get("statement", ""), policy.max_route_characters)
-        lines = [f"- [lesson, {lesson.get('severity', 'normal')}] {statement} [{lesson.get('id')}]"]
+        # A wrong rule stays a rule and is shown as wrong, with why; a rule names where it holds.
+        wrong = str(lesson.get("wrong_reason") or "").strip()
+        standing = (
+            f"WRONG rule, kept as a warning: {wrong}"
+            if wrong
+            else (f"lesson, {lesson.get('severity', 'normal')}")
+        )
+        lines = [f"- [{standing}] {statement}{reach(lesson)} [{lesson.get('id')}]"]
         for route in cast(list[dict[str, Any]], lesson.get("routes") or []):
             mark = "EXCEPTION " if route.get("exception") is True else ""
             lines.append(

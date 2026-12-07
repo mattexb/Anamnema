@@ -176,6 +176,7 @@ def test_a_job_launched_long_ago_is_listed_as_unreconciled_on_the_check_page(
     check_queue.save(queue, [check_queue.Entry("n1", "looks stale", check_queue.SOURCE_FLAG)])
     store = ServiceNotes("http://x/notes", "b", notes_asking({"notes": [{"id": "n1"}]}), policy)
     turn = {
+        "instance": "assistant",
         "session": "s1",
         "due": True,
         "pushed": [],
@@ -187,6 +188,8 @@ def test_a_job_launched_long_ago_is_listed_as_unreconciled_on_the_check_page(
     assert "1 note(s) to check" in line
     page = (state_dir / "s1.check-review.md").read_text(encoding="utf-8")
     assert "Unreconciled jobs (no end notice): old" in page
+    # The command it prints runs as written, and keeps the verdict's turn.
+    assert f"anamnema check --instance assistant --state-dir {state_dir} --file" in page
 
 
 @pytest.mark.parametrize("failure", [SetupError("service down"), urllib.error.URLError("refused")])

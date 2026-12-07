@@ -53,7 +53,7 @@ def test_the_hook_tells_the_session_when_a_search_could_not_be_saved(tmp_path: P
     (tmp_path / "occupied").write_text("a file, not a folder", encoding="utf-8")
     args = Namespace(web_dir=tmp_path / "occupied" / "web", web_policy=None)
     answer = run_web_capture(args, io.StringIO(json.dumps(search_payload())))
-    assert "run web rescue" in answer["systemMessage"]
+    assert f"run: anamnema web-rescue --web-dir {args.web_dir} --session" in answer["systemMessage"]
     assert "save and marker failed" in answer["systemMessage"]
 
 

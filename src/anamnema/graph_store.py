@@ -322,7 +322,9 @@ RETURN n {{.*, query_vector:null, passage_vector:null, subject_vector:null, id:n
                  WHERE a.verdict IN ['same_claim','same_event'] AND coalesce(a.adds,'')<>''
                  | a.adds],
            created_at:toString(n.created_at), checked_at:toString(n.checked_at),
-           rewritten_at:toString(n.rewritten_at), subject_at:toString(n.subject_at)}} AS note
+           rewritten_at:toString(n.rewritten_at), subject_at:toString(n.subject_at),
+           project:head([(n)-[:IN_GROUP]->(g:{self.settings.group_label} {{kind:'project'}})
+                         | g.value])}} AS note
 """,
             key=digest([instance, identity]),
             instance=instance,

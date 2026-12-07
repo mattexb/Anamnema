@@ -104,6 +104,13 @@ class CardWriter:
                 continue
             if any(label not in ids for label in line.notes):
                 problems.append(f"statement {index}: unknown supporting labels dropped")
+            # A twin line (same words, any case) joins the first: a card carried every line
+            # twice under two ids.
+            twin = next((s for s in statements if s["text"].casefold() == text.casefold()), None)
+            if twin is not None:
+                twin["notes"] = list(dict.fromkeys([*twin["notes"], *cited]))
+                problems.append(f"statement {index}: twin of an earlier line, joined to it")
+                continue
             statements.append({"text": text, "notes": cited, "front": line.front})
         most = self.policy.statements * self.policy.factor(name)
         if len(statements) > most:

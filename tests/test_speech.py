@@ -277,3 +277,12 @@ def test_a_peer_message_stays_unread_under_a_policy_written_before_the_signature
     text = PEER.format(body="done\nFROM: Lumo, session 1, cwd /h")
     result = ClaudeSpeechReader(old).read(Window(boundary, (record(text, isMeta=True),)))
     assert result.rows == () and result.dropped == {"peer": 1}
+
+
+def test_a_long_name_of_short_parts_is_kept_and_a_token_is_masked() -> None:
+    """Controller variable names had been masked as tokens."""
+    policy = speech_policy()
+    assert scrub("gi32_RemainingRinseCycleTime and gb0_DoorOpenRequestPending", policy)[1] == 0
+    masked, count = scrub("key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv12 here", policy)
+    assert count == 1
+    assert "AbCdEf" not in masked

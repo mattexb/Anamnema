@@ -17,6 +17,7 @@ from anamnema.web_capture import (
     capture_payload,
     result_text,
     run_web_capture,
+    run_web_rescue,
     web_capture_binding,
     web_capture_policy,
 )
@@ -188,6 +189,22 @@ def test_rescue_clears_the_marker_of_a_call_it_saved(tmp_path, capture):
     capture.mark_failed(call, "SetupError")
     capture.rescue("s1", transcript)
     assert capture.failed() == []
+
+
+def test_the_rescue_command_lists_failed_saves_and_saves_a_session_again(tmp_path):
+    web = tmp_path / "web"
+    transcript = tmp_path / "s1.jsonl"
+    write_transcript(transcript, transcript_lines())
+    capture = WebCapture(web, POLICY, speech_policy())
+    (call,) = calls_in(transcript, "s1", POLICY)
+    capture.mark_failed(call, "SetupError")
+    listed = run_web_rescue(Namespace(web_dir=web, web_policy=None, session=None, transcript=None))
+    assert len(listed["failed"]) == 1
+    args = Namespace(web_dir=web, web_policy=None, session="s1", transcript=transcript)
+    assert run_web_rescue(args) == {"session": "s1", "saved": 1}
+    assert capture.failed() == []
+    with pytest.raises(SetupError, match="both --session and --transcript"):
+        run_web_rescue(Namespace(web_dir=web, web_policy=None, session="s1", transcript=None))
 
 
 def test_unreadable_transcript_is_an_error(tmp_path):

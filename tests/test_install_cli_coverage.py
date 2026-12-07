@@ -101,6 +101,31 @@ def test_apply_hands_its_consent_and_stop_point_to_the_installer(
     }
 
 
+def test_an_interrupted_service_install_is_undone_from_the_command_line(
+    installation: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The errors name this command; before it existed they named a method nobody could call."""
+
+    class Units:
+        def rollback(self) -> dict[str, Any]:
+            return {"rolled_back": True, "active": True, "units": 2}
+
+    class Installer:
+        def __init__(self, profile: Any, path: Path) -> None:
+            self.application_units = Units()
+
+    monkeypatch.setattr("anamnema.install_cli.NativeInstaller", Installer)
+    args = _parser().parse_args(
+        ["install", "--profile", str(installation.profile_path), "--rollback-services"]
+    )
+    assert run_install(args) == {
+        "mode": "rollback-services",
+        "rolled_back": True,
+        "active": True,
+        "units": 2,
+    }
+
+
 def test_a_profile_file_is_read_and_validated(installation: Any, tmp_path: Path) -> None:
     loaded = install_profile(installation.profile_path)
     assert loaded.instance == "fixture"

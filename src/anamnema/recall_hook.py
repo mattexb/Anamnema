@@ -14,12 +14,14 @@ import sys
 import time
 import urllib.parse
 from collections.abc import Callable
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self, TextIO, cast
 
 from pydantic import AliasChoices, Field, JsonValue, ValidationError, model_validator
 
+from anamnema import check_queue
 from anamnema.carryover import Carry, carry_context
 from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
 from anamnema.hook_merge import HookBinding
@@ -33,6 +35,7 @@ from anamnema.hook_session import (
 )
 from anamnema.ingest_config import archive_settings
 from anamnema.mention_hook import first_mentions
+from anamnema.note_origin import origin
 from anamnema.picture_lines import PICTURE, picture_mark
 from anamnema.secret_service import SecretService
 from anamnema.service_config import ServiceSettings, load_service
@@ -244,7 +247,7 @@ def _note_line(note: dict[str, Any], max_characters: int, web: WebNotesPolicy, t
         text = text[: max_characters - 1] + "…"
     if note.get("kind") == WEB_KIND:
         return web_line(note, text, today, web)
-    said = note.get("said_at") or "date unknown"
+    said = (note.get("said_at") or "date unknown") + origin(note, date.fromisoformat(today))
     status = "" if note.get("status") in (None, "active") else f", {note['status']}"
     # A note's pictures go right after its kind, so a cut line keeps them (the source project
     # ``with_pictures``); a found picture is a line of its own, with no date.
@@ -256,9 +259,15 @@ def _note_line(note: dict[str, Any], max_characters: int, web: WebNotesPolicy, t
 
 
 def note_lines(
-    notes: list[dict[str, Any]], policy: LineBounds, budget: int
+    notes: list[dict[str, Any]],
+    policy: LineBounds,
+    budget: int,
+    suspected: dict[str, str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """The lines and note ids that fit; a line goes whole or not at all, in rank order.
+
+    A note waiting on the check queue (``suspected``: id and why) says so first, so it is not
+    taken for a fact.
 
     ``max_context_bytes`` bounds this one context, header included; ``budget`` is what is left of
     the session's and counts the note lines only, as they are spent (the source project ``_deliver``).
@@ -271,6 +280,9 @@ def note_lines(
     today = time.strftime("%Y-%m-%d", time.gmtime())
     for note in cap_web(notes, web.max_per_prompt)[: policy.max_notes]:
         line = _note_line(note, policy.max_note_characters, web, today)
+        why = (suspected or {}).get(str(note.get("id")))
+        if why is not None:
+            line = check_queue.in_doubt(line, why)
         size = len(line.encode("utf-8")) + 1
         if used + size > policy.max_context_bytes or spent + size > budget:
             break
@@ -421,6 +433,14 @@ def retry_missed(
     return notes, tuple(kept)
 
 
+def suspected_notes(path: Path) -> dict[str, str]:
+    """The notes waiting on the check queue beside the session's state file, with why."""
+    # Read here, not at the top: turn_review imports this module.
+    from anamnema.turn_review import turn_review_policy
+
+    return check_queue.doubts(path.parent / turn_review_policy().check_queue_file)
+
+
 def session_context(question: str, path: Path, search: Search, policy: RecallPolicy) -> str:
     """The notes for a prompt that changes the subject, never one already brought this session,
     within what is left of the session's budget (the source project ``_prompt_notes``, ``_deliver``).
@@ -447,7 +467,9 @@ def session_context(question: str, path: Path, search: Search, policy: RecallPol
     unique = {str(n.get("id")): n for n in shown(notes, policy)}.values()
     fresh = [n for n in unique if n.get("id") not in state.pushed and not n.get("faded")]
     sunk = [str(n.get("id")) for n in unique if n.get("id") not in state.pushed and n.get("faded")]
-    lines, ids = note_lines(fresh, policy, policy.session_characters - state.injected)
+    lines, ids = note_lines(
+        fresh, policy, policy.session_characters - state.injected, suspected_notes(path)
+    )
     spent = sum(len(line.encode("utf-8")) + 1 for line in lines)
     record_session(
         path,

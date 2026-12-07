@@ -13,6 +13,7 @@ name means one activity in both. A concept the memory proposes is ``unconfirmed`
 confirms it; its aliases match only as whole words.
 """
 
+import functools
 import json
 import re
 import shlex
@@ -31,6 +32,10 @@ LIST_ORIGIN = "list"
 MEMORY_ORIGIN = "memory"
 # Shell control operators a concept can be recognised by, read from a parsed command.
 SHELL_OPERATORS = frozenset({"|", "||", "&&", ";", "|&", "&"})
+# An unconfirmed concept's one-word alias fires only as the command run, never inside its
+# arguments; the words that run another command after them.
+PLAIN_WORD = re.compile(r"[^\W\d_]+")
+COMMAND_PREFIXES = frozenset({"sudo", "env", "nohup", "time", "exec"})
 CONCEPT_ID = re.compile(r"[a-z][a-z0-9-]{2,39}")
 
 
@@ -48,14 +53,20 @@ class Concept:
     status: str = CONFIRMED
     origin: str = LIST_ORIGIN
 
-    def names(self, words: str) -> bool:
+    def names(self, words: str, heads: frozenset[str] | None = None) -> bool:
         """Whether an alias appears in these lowercase words. A proposed concept's alias must
         stand as a whole word or phrase (a short alias matched as a substring reaches almost every
         action); the hand-written list keeps its measured substring match.
         """
         if self.origin == LIST_ORIGIN:
             return any(alias in words for alias in self.aliases)
-        return any(whole(alias).search(words) for alias in self.aliases)
+        return any(self._names_one(alias, words, heads) for alias in self.aliases if alias.strip())
+
+    def _names_one(self, alias: str, words: str, heads: frozenset[str] | None) -> bool:
+        """One alias; an unconfirmed one-word alias counts only as the command run (``heads``)."""
+        if heads is not None and self.status == UNCONFIRMED and PLAIN_WORD.fullmatch(alias):
+            return alias in heads
+        return whole(alias).search(words) is not None
 
 
 @dataclass(frozen=True)
@@ -65,17 +76,22 @@ class Vocabulary:
     version: str
     concepts: dict[str, Concept]
 
-    def named_in(self, words: str) -> set[str]:
+    def named_in(self, words: str, heads: frozenset[str] | None = None) -> set[str]:
         """Concepts whose aliases appear in these words (already lowercase)."""
-        return {c.id for c in self.concepts.values() if c.names(words)}
+        return {c.id for c in self.concepts.values() if c.names(words, heads)}
 
     def of_action(
-        self, tool: str, words: str, file: str, operators: frozenset[str] = frozenset()
+        self,
+        tool: str,
+        words: str,
+        file: str,
+        operators: frozenset[str] = frozenset(),
+        heads: frozenset[str] | None = None,
     ) -> set[str]:
         """Concepts an action reaches: its words, editing a file a concept is about, and the
         shell control operators its command really uses (parsed, never a quoted ``|``).
         """
-        found = self.named_in(words)
+        found = self.named_in(words, heads)
         if tool in WRITE_TOOLS and file:
             found |= {
                 c.id
@@ -116,6 +132,9 @@ def _alias_problems(
     problems: list[str] = []
     taken = {a: c.id for c in vocabulary.concepts.values() for a in c.aliases}
     for alias in concept.aliases:
+        # An empty alias fired on unrelated actions.
+        if not alias.strip():
+            problems.append("an empty alias")
         if len(alias) < alias_min_characters:
             problems.append(f"alias {alias!r} shorter than {alias_min_characters} characters")
         for other, owner in taken.items():
@@ -163,9 +182,37 @@ def guard(
     return problems
 
 
+@functools.cache
 def whole(alias: str) -> re.Pattern[str]:
-    """An alias as a whole word or phrase: no letter, digit, dash or underscore around it."""
+    """An alias as a whole word or phrase: no letter, digit, dash or underscore around it.
+
+    Compiled once per process: ``re`` keeps 512 patterns and a vocabulary can carry more
+    aliases, which were compiled again on every action.
+    """
     return re.compile(rf"(?<![\w-]){re.escape(alias)}(?![\w-])")
+
+
+def command_heads(command: str) -> frozenset[str]:
+    """The commands a shell line runs, by name: ``/usr/bin/scp`` is ``scp``.
+
+    Its first word and each word after a control operator, past ``sudo``, ``env`` and
+    ``NAME=value`` settings.
+    """
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return frozenset()
+    heads: set[str] = set()
+    starting = True
+    for token in tokens:
+        if token in SHELL_OPERATORS:
+            starting = True
+        elif starting and token not in COMMAND_PREFIXES and "=" not in token:
+            heads.add(token.rsplit("/", 1)[-1].lower())
+            starting = False
+    return frozenset(heads)
 
 
 def command_operators(command: str) -> frozenset[str]:

@@ -66,3 +66,22 @@ def test_truthy_front_is_rejected_and_empty_card_makes_no_generation(writer):
     )
     with pytest.raises(SetupError, match="invalid structured answer"):
         subject.write({"name": "example"}, [{"id": "a", "text": "Fact"}], [])
+
+
+def test_a_twin_line_joins_the_first(writer):
+    # a card carried every line twice under two ids.
+    subject, server = writer
+    twin = {"text": "Same fact", "notes": ["n1"], "front": False}
+    server.chat_replies.append(
+        completion(
+            json.dumps({"statements": [twin, {**twin, "text": "same  FACT", "notes": ["n2"]}]})
+        )
+    )
+    result = subject.write(
+        {"name": "example", "type": "project"},
+        [{"id": "note-a", "text": "A"}, {"id": "note-b", "text": "B"}],
+        [],
+    )
+    assert [line["text"] for line in result.statements] == ["Same fact"]
+    assert result.statements[0]["notes"] == ["note-a", "note-b"]
+    assert any("twin" in problem for problem in result.problems)

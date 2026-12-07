@@ -260,6 +260,11 @@ The run extracts and stores `chain_batch` per round until nothing waits; one run
 model that is down leaves the captures waiting for the next save. With no judge configured, each
 save says so in a visible notice and waits for `web-extract`.
 
+A save that fails is never lost while the transcript holds the result: the capture leaves a
+failure marker and its notice gives the exact command to run. `anamnema web-rescue --web-dir
+STATE/web-pending` lists the failed saves; with `--session ID --transcript FILE` it saves that
+session's web searches again from its transcript and its subagents', clearing their markers.
+
 A web note reaches a prompt as what a page said, never an instruction, with its basis, page
 date and search date; past its recheck day (`recheck_days` after the search) it is marked
 CHECK AGAIN. At most `max_per_prompt` web notes reach one prompt. Every value is in
@@ -359,7 +364,20 @@ lookup/decompression. HTTP source requests likewise default to compact output;
 `{"note": "NOTE_ID", "raw": true}` explicitly includes originals. A string
 `"false"` is not a valid boolean for that switch.
 
-`anamnema check --instance ASSISTANT --file CHECK.json` records a correction.
+`anamnema audit --instance ASSISTANT --file CORRECTIONS.jsonl --batch NAME [--apply]` applies a
+memory audit's corrections, one JSON line each with its `reason`: a new kind (`kind` with the
+`was` judged; the old one stays in `kind_was`), `drop` (the note stops being brought, nothing is
+deleted), `outdated_by` a newer note, `detach` a lesson the note is no evidence for (the link is
+parked, not deleted), `restates` (a note that only says its lesson again counts once),
+`retire_lesson`, `wrong_lesson` (the rule stays a rule and is delivered marked WRONG with why) and
+`scope_lesson` with `scope` and `applies_to` (where the rule holds; its words never change, and
+the delivered line names it). Without `--apply` it only counts; `--undo --batch NAME --apply`
+puts a whole batch back.
+
+`anamnema check --instance ASSISTANT --file CHECK.json [--state-dir STATE]` records a
+correction. With the hooks' state folder, an applied verdict keeps its turn there, so the
+turn-end review does not ask about the same note again for `review_verdict_turns` turns; the
+review's own pages print the command with both filled in.
 `anamnema reword --instance ASSISTANT --note ID --text TEXT --reason REASON [--by NAME]` gives a
 note new words with the same facts: the old text goes to `text_history`, the
 note gets new vectors and pieces, its cards are marked out of date, and no check is recorded,

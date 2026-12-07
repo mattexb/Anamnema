@@ -170,7 +170,12 @@ def result_context(
         for n in cast(list[dict[str, Any]], found.get("notes") or [])
         if n.get("id") not in state.pushed
     ]
-    lines, ids = note_lines(notes, policy, policy.session_characters - state.injected)
+    lines, ids = note_lines(
+        notes,
+        policy,
+        policy.session_characters - state.injected,
+        recall_hook.suspected_notes(path),
+    )
     spent = sum(len(line.encode("utf-8")) + 1 for line in lines)
     record_session(path, ids, spent, result_vector=vector)
     held = [str(n.get("id")) for n in notes[: policy.max_notes] if str(n.get("id")) not in ids]

@@ -314,3 +314,19 @@ def test_rejudge_is_build_only_and_cli_flag_is_explicit():
     add_lesson_arguments("build-lessons", parser)
     assert parser.parse_args(["--note", "n"]).rejudge is False
     assert parser.parse_args(["--note", "n", "--rejudge"]).rejudge is True
+
+
+def test_the_model_reads_each_notes_project_and_the_rules_on_decisions_and_places(
+    lesson_workflow,
+):
+    # design decisions became lessons, and one project's rule met
+    # another's as a conflict.
+    owner, _, _, root, model, builder = lesson_workflow
+    model.chat_replies.append(completion(json.dumps({"lessons": {}, "notes": {"n1": []}})))
+    builder.build(owner, [root])
+    sent = json.dumps(model.calls[-1])
+    assert "A lesson guards against a mistake" in sent
+    assert "A rule holds where it was said" in sent
+    content = model.calls[-1]["messages"][-1]["content"]
+    notes = json.loads(content[content.index("{") :])["notes"]
+    assert all("project" in note for note in notes)

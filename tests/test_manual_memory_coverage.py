@@ -42,6 +42,19 @@ def test_an_entry_holding_a_secret_is_not_stored(manual: Any) -> None:
         remember(services, speech_rules, instance, secret_entry)
 
 
+def test_a_rule_names_who_stated_it(manual: Any) -> None:
+    """A rule written down by the assistant is still its speaker's; one without is refused."""
+    instance, graph, services = manual
+    anonymous = Entry("rule", "Every public file must be abstract.", "assistant")
+    with pytest.raises(SetupError, match="--said-by"):
+        remember(services, speech_policy(), instance, anonymous)
+    stated = Entry("rule", "Every public file must be abstract.", "assistant", said_by="owner")
+    result = remember(services, speech_policy(), instance, stated)
+    assert graph.note(instance, result["note"])["kind"] == "rule"
+    (original,) = services[1].restore(instance, "conversation", (result["manual_entry"],))
+    assert original.source["said_by"] == "owner"
+
+
 @pytest.mark.parametrize("fail", [False, True])
 def test_a_card_is_rebuilt_after_the_note_joins_it_and_a_failure_keeps_the_link(
     manual: Any, fail: bool

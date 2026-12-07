@@ -55,11 +55,17 @@ from anamnema.stale_check import stale_review
 from anamnema.stop_gate import read_gate
 from anamnema.turn_line import owner_line
 
-CHECK_USAGE = (
-    "anamnema check --file <check.json> (outcome right|partly|wrong|outdated, against the "
-    "source record ids, a reason saying what the source says; partly carries the full corrected "
-    "text in rewrite)"
-)
+
+def check_usage(instance: str, state_dir: Path) -> str:
+    """The check command as the assistant runs it: its instance, and the state folder where the
+    verdict's turn is kept so the next review does not ask about the note again."""
+    return (
+        f"anamnema check --instance {instance} --state-dir {state_dir} --file <check.json> "
+        "(outcome right|partly|wrong|outdated, against the source record ids, a reason saying "
+        "what the source says; partly carries the full corrected text in rewrite)"
+    )
+
+
 READING = (
     "brought to you in this session and never fading: read it with its source and say whether "
     "it still holds (right), needs new words (partly, with rewrite), was replaced (outdated) or "
@@ -333,7 +339,7 @@ def check_page(
     if not shown:
         return None
     remaining = sum(1 for e in entries if e.state == check_queue.PENDING and e not in shown)
-    lines = check_queue.batch_page(shown, remaining, CHECK_USAGE)
+    lines = check_queue.batch_page(shown, remaining, check_usage(turn["instance"], state_dir))
     if gate.unreconciled:
         lines += ["", f"Unreconciled jobs (no end notice): {', '.join(gate.unreconciled)}"]
     page = state_dir / f"{turn['session']}.check-review.md"
@@ -382,6 +388,7 @@ def turn_end(
         datetime.now(UTC),
     )
     turn = {
+        "instance": deployment.instance,
         "session": str(session),
         "due": due,
         "pushed": recent,

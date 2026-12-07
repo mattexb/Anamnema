@@ -92,7 +92,7 @@ class CaptureWriter:
     def _project(self, instance: str, source: str) -> str | None:
         """The project the marked line was written in: its record's folder (the source project)."""
         records = self.sources.records(instance, (source,))
-        return record_project([r.source for r in records])
+        return record_project([r.source for r in records], self.facets)
 
     def _insert_mark(
         self,

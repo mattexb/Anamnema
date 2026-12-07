@@ -30,6 +30,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
     config, deployment = str(folder / "config.json"), str(folder / "deployment.json")
     return {
         "web-run": ["web-run", "--web-dir", str(folder / "web")],
+        "web-rescue": ["web-rescue", "--web-dir", str(folder / "web")],
         "link-entities": ["link-entities", "--instance", "fixture"],
         "rebuild-session": [
             "rebuild-session",
@@ -62,6 +63,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
     ("command", "runner", "answer", "code"),
     [
         ("web-run", "run_web_run", {"stored": 2}, 0),
+        ("web-rescue", "run_web_rescue", {"failed": []}, 0),
         ("link-entities", "run_link_entities", {"linked": 3}, 0),
         ("rebuild-session", "run_rebuild_session", {"rebuilt": 1}, 0),
         ("usage", "run_usage", {"hooks": {}}, 0),

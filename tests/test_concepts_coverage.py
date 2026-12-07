@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from anamnema.concepts import (
+    MEMORY_ORIGIN,
     Concept,
     Vocabulary,
     command_operators,
@@ -100,3 +101,27 @@ def test_an_unreadable_vocabulary_is_a_setup_error(tmp_path: Path, content: obje
         path.write_text(content, encoding="utf-8")
     with pytest.raises(SetupError, match="concept vocabulary not readable"):
         load_vocabulary(path)
+
+
+def test_an_empty_alias_is_refused_and_never_matches():
+    # an empty alias fired on unrelated actions.
+    empty = Concept("blank-thing", "Something.", ("", "blank-cmd"), origin=MEMORY_ORIGIN)
+    assert "an empty alias" in problems(empty, fires="blank-cmd run")
+    assert not Concept("blank", "Nothing.", ("  ",), origin=MEMORY_ORIGIN).names("a  b")
+
+
+def test_an_unconfirmed_one_word_alias_fires_only_as_the_command_run():
+    # a word inside a command's arguments fired a proposed concept.
+    from anamnema.concepts import UNCONFIRMED, command_heads
+
+    proposed = Concept(
+        "remote-copy", "Copying.", ("scp", "rsync -a"), status=UNCONFIRMED, origin=MEMORY_ORIGIN
+    )
+    heads = command_heads("sudo /usr/bin/scp a b && FOO=1 env rsync -a c d | tee log")
+    assert heads == {"scp", "rsync", "tee"}
+    assert proposed.names("scp a b", heads)
+    question = 'memory recall "who ran scp last"'
+    assert not proposed.names(question, command_heads(question))
+    assert proposed.names("rsync -a c d", frozenset())
+    assert Concept("c", "C.", ("scp",), origin=MEMORY_ORIGIN).names(question, frozenset())
+    assert command_heads('echo "unclosed') == frozenset()
