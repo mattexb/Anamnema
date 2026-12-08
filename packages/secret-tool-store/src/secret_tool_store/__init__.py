@@ -5,6 +5,7 @@ An item is addressed by three attributes, ``service`` (the namespace), ``entry``
 ``store`` reads the value back and compares the exact bytes; ``clear`` confirms the item is gone.
 ``secret-tool`` exits 1 silently for an item that is not there, so any other failure, or any
 message on stderr (a locked keyring, no session bus), is an error, never read as absence.
+An error names the item as ``entry:field``, never its value.
 """
 
 import hmac
@@ -103,9 +104,9 @@ class SecretStore:
         """
         result = self._run(["lookup", *self.attributes(entry, field)])
         if result.returncode or not result.stdout:
-            raise self.error("credential unavailable; check the keyring entry and unlock")
+            raise self.error(f"{entry}:{field} is unavailable; check the keyring entry and unlock")
         if len(self._value_bytes(result.stdout)) > self.limits.max_value_bytes:
-            raise self.error("keyring value exceeds the configured byte limit")
+            raise self.error(f"{entry}:{field} exceeds the configured byte limit")
         return result.stdout
 
     def store(self, entry: str, field: str, value: str) -> None:
@@ -118,16 +119,19 @@ class SecretStore:
         attributes = self.attributes(entry, field)
         value_bytes = self._value_bytes(value)
         if not value or len(value_bytes) > self.limits.max_value_bytes or "\x00" in value:
-            raise self.error("keyring value is empty, contains NUL or exceeds the byte limit")
+            raise self.error(
+                f"{entry}:{field}: the value is empty, holds NUL or exceeds the byte limit"
+            )
         label = " ".join([self.limits.label_prefix, self.namespace, entry, field])
         if self._run(["store", "--label", label, *attributes], value).returncode:
-            raise self.error("keyring store failed; output withheld")
+            raise self.error(f"{entry}:{field}: keyring store failed; output withheld")
         try:
             stored = self.lookup(entry, field)
         except self.error as exc:
-            raise self.error("keyring may have changed; store verification failed") from exc
+            message = f"{entry}:{field}: keyring may have changed; store not verified"
+            raise self.error(message) from exc
         if not hmac.compare_digest(self._value_bytes(stored), value_bytes):
-            raise self.error("keyring may have changed; stored value differs on read-back")
+            raise self.error(f"{entry}:{field}: keyring may have changed; read-back differs")
 
     def clear(self, entry: str, field: str) -> bool:
         """Remove the item and confirm it is gone; True when one was there.
@@ -136,11 +140,12 @@ class SecretStore:
             SecretError: When the clear fails or the item is still found after it.
         """
         attributes = self.attributes(entry, field)
-        present = self._present(attributes)
+        name = f"{entry}:{field}"
+        present = self._present(attributes, name)
         if present and self._run(["clear", *attributes]).returncode:
-            raise self.error("keyring clear failed; output withheld")
-        if present and self._present(attributes):
-            raise self.error("keyring item is still present after clear")
+            raise self.error(f"{entry}:{field}: keyring clear failed; output withheld")
+        if present and self._present(attributes, name):
+            raise self.error(f"{entry}:{field} is still present after clear")
         return present
 
     def _value_bytes(self, value: str) -> bytes:
@@ -149,10 +154,10 @@ class SecretStore:
         except UnicodeError as exc:
             raise self.error("keyring value is not valid UTF-8 text") from exc
 
-    def _present(self, attributes: list[str]) -> bool:
+    def _present(self, attributes: list[str], name: str) -> bool:
         result = self._run(["lookup", *attributes])
         if not result.returncode and result.stdout:
             return True
         if result.returncode == NOT_FOUND and not result.stderr.strip():
             return False
-        raise self.error("keyring lookup failed; check the keyring is unlocked")
+        raise self.error(f"{name}: keyring lookup failed; check the keyring is unlocked")
