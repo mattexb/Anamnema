@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pymongo.errors import OperationFailure
 
-from anamnema import archive_access, cli, process_start, secret_service
+from anamnema import archive_access, cli, process_start
 from anamnema.archive_access import connect, keyring_uri
 from anamnema.ingest_config import archive_settings
 from anamnema.setup_config import SetupError, load_config
@@ -22,7 +22,7 @@ def test_neutral_keyring_attributes_and_session_bus(monkeypatch: pytest.MonkeyPa
         captured.update(command=command, **kwargs)
         return subprocess.CompletedProcess(command, 0, "mongodb://127.0.0.1:27017", "")
 
-    monkeypatch.setattr(secret_service.subprocess, "run", runner)
+    monkeypatch.setattr(process_start.subprocess, "run", runner)
     monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
     assert keyring_uri(load_config(), archive_settings()) == "mongodb://127.0.0.1:27017"
     assert captured["command"] == [
@@ -55,7 +55,7 @@ def test_keyring_failures_never_expose_output(
             raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, bait)
         return subprocess.CompletedProcess(command, 1 if failure == "returncode" else 0, "", bait)
 
-    monkeypatch.setattr(secret_service.subprocess, "run", runner)
+    monkeypatch.setattr(process_start.subprocess, "run", runner)
     loaded_config = load_config()
     keyring_settings = archive_settings()
     with pytest.raises(SetupError) as error:

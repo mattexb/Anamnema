@@ -27,7 +27,7 @@ import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
-ROOTS = ("src", "tests", "tools")
+ROOTS = ("src", "tests", "tools", "packages")
 BASELINE = Path("tools/layers_baseline.json")
 # The size under which a helper with one caller is counted: a longer one usually earns its name.
 SMALL_LINES = 8

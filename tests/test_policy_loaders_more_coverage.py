@@ -222,7 +222,7 @@ def test_keyring_attributes_must_be_nonempty_single_lines(tmp_path: Path):
 
 def test_a_looked_up_value_over_the_byte_limit_is_refused(tmp_path: Path):
     secrets = service(tmp_path, "far-too-long-for-the-limit", limit=8)
-    with pytest.raises(SetupError, match="exceeds configured byte limit"):
+    with pytest.raises(SetupError, match="exceeds the configured byte limit"):
         secrets.lookup("entry", "field")
     assert service(tmp_path, "short", limit=8).lookup("entry", "field") == "short"
 
