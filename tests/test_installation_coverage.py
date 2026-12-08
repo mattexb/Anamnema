@@ -11,6 +11,7 @@ import pytest
 from test_installation import installation as installation
 from test_runtime_install import installer as installer
 
+from anamnema import settings_files
 from anamnema.database_install import Ran
 from anamnema.installation import NativeInstaller
 from anamnema.judge_config import JudgeConfig
@@ -409,6 +410,8 @@ def test_a_credential_that_cannot_be_a_bearer_token_is_refused(system, token):
 def test_hooks_are_registered_in_the_claude_settings(system):
     report = system.apply(allow_downloads=False, through="hooks")
     assert report["completed"][-1] == "hooks"
+    record = json.loads(settings_files.text("installation.json"))
+    assert record["recall_deployment"] == str(system.profile.recall_deployment_file)
     settings = json.loads(system.profile.claude_settings.read_text(encoding="utf-8"))
     assert "UserPromptSubmit" in settings["hooks"]
     assert "--facts-dir" not in json.dumps(settings)

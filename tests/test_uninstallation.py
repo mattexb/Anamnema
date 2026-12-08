@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from test_installation import installation as installation
 from test_runtime_install import installer as installer
 
+from anamnema import settings_files
 from anamnema import uninstallation as uninstallation_module
 from anamnema.cli import main
 from anamnema.database_install import Ran
@@ -129,7 +130,10 @@ def test_the_plan_names_everything_and_changes_nothing(removal):
 
 def test_apply_removes_in_reverse_install_order_then_the_folders(removal):
     uninstaller, log, roots = removal
+    settings_files.save("installation.json", {"recall_deployment": "/x/recall.json"})
     report = uninstaller.apply()
+    assert report["installation_record_removed"] is True
+    assert settings_files.source("installation.json") is None
     privileged = " ".join(uninstaller.installer.databases.policy.privileged)
     assert log.steps == [
         "finishing timer",
@@ -155,7 +159,9 @@ def test_apply_removes_in_reverse_install_order_then_the_folders(removal):
 def test_no_added_packages_means_no_apt_command(removal):
     uninstaller, log, _roots = removal
     uninstaller.installer.packages = Packages(log, ())
-    assert uninstaller.apply()["packages_purged"] == 0
+    report = uninstaller.apply()
+    assert report["packages_purged"] == 0
+    assert report["installation_record_removed"] is False
     assert not any("apt-get" in step for step in log.steps)
 
 

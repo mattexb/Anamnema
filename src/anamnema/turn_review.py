@@ -41,6 +41,7 @@ from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import load_session, record_session, state_path
 from anamnema.image_policy import image_policy
 from anamnema.images_capture import stop_line
+from anamnema.installed import needs
 from anamnema.lesson_review import lesson_review
 from anamnema.private_files import PrivateFiles
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
@@ -51,15 +52,13 @@ from anamnema.stale_check import stale_review
 from anamnema.stop_gate import read_gate
 from anamnema.turn_line import owner_line
 
-
-def check_usage(instance: str, state_dir: Path) -> str:
-    """The check command as the assistant runs it: its instance, and the state folder where the
-    verdict's turn is kept so the next review does not ask about the note again."""
-    return (
-        f"anamnema check --instance {instance} --state-dir {state_dir} --file <check.json> "
-        "(outcome right|partly|wrong|outdated, against the source record ids, a reason saying "
-        "what the source says; partly carries the full corrected text in rewrite)"
-    )
+# The check command as the assistant runs it; the instance and the state folder where the
+# verdict's turn is kept come from the installation (installed.py).
+CHECK_USAGE = (
+    "anamnema check --file <check.json> (outcome right|partly|wrong|outdated, against the source "
+    "record ids, a reason saying what the source says; partly or wrong also name in risks what "
+    "in the source speaks against it; partly carries the full corrected text in rewrite)"
+)
 
 
 READING = (
@@ -316,7 +315,7 @@ def check_page(
     if not shown:
         return None
     remaining = sum(1 for e in entries if e.state == check_queue.PENDING and e not in shown)
-    lines = check_queue.batch_page(shown, remaining, check_usage(turn["instance"], state_dir))
+    lines = check_queue.batch_page(shown, remaining, CHECK_USAGE)
     if gate.unreconciled:
         lines += ["", f"Unreconciled jobs (no end notice): {', '.join(gate.unreconciled)}"]
     page = state_dir / f"{turn['session']}.check-review.md"
@@ -485,8 +484,9 @@ def run_review_hook(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
 
 
 def add_flag(parser: argparse.ArgumentParser) -> None:
-    """``anamnema flag --deployment FILE --note ID --reason TEXT [--defer]``."""
-    parser.add_argument("--deployment", type=Path, required=True)
+    """``anamnema flag --note ID --reason TEXT [--defer] [--deployment FILE]``."""
+    parser.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
+    needs(parser, "deployment")
     parser.add_argument("--note", required=True)
     parser.add_argument("--reason", required=True)
     parser.add_argument("--defer", action="store_true", help="the source cannot be read now")

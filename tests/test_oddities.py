@@ -79,7 +79,7 @@ def test_the_summary_counts_by_kind_and_week_newest_first(tmp_path: Path) -> Non
 def test_the_question_names_the_command_and_the_reply_line() -> None:
     asked = oddities.prompt()
     assert asked.startswith("Memory: name anything the memory did oddly")
-    assert "anamnema oddity --deployment FILE --kind" in asked
+    assert "anamnema oddity --kind" in asked
     assert "Nothing odd: write nothing about it" in asked
 
 

@@ -51,6 +51,7 @@ from anamnema.identity_store import add_identity_arguments, run_identity
 from anamnema.image_cli import add_image_arguments, run_image
 from anamnema.image_policy import image_policy
 from anamnema.ingest_config import ArchiveSettings, archive_settings
+from anamnema.installed import needs
 from anamnema.judge_config import judge_deployment
 from anamnema.lesson_cli import (
     LESSON_COMMANDS,
@@ -231,8 +232,9 @@ def _add_common_arguments(name: str, command: argparse.ArgumentParser) -> None:
         command.add_argument(f"--{option}", type=Path, help="complete nonsecret JSON configuration")
     if name not in ("serve", "serve-reranker"):
         command.add_argument(
-            "--instance", required=True, help="assistant owning this local operation"
+            "--instance", help="assistant owning this local operation (default: installed)"
         )
+        needs(command, "instance")
 
 
 def _add_topic_arguments(name: str, command: argparse.ArgumentParser) -> None:
@@ -272,7 +274,8 @@ def _add_model_arguments(name: str, command: argparse.ArgumentParser) -> None:
 
 def _add_subject_report_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--session", required=True)
-    command.add_argument("--deployment", type=Path, required=True)
+    command.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
+    needs(command, "deployment")
 
 
 _REVIEW_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {

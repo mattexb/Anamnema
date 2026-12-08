@@ -16,7 +16,7 @@ from anamnema.setup_config import SetupError
 from anamnema.turn_line import FADED, OMITTED
 
 TEXT_CHARACTERS = 160
-LESSON_HINT = "a lesson: anamnema lesson --instance {instance} --lesson {id}"
+LESSON_HINT = "a lesson: anamnema lesson --lesson {id}"
 
 
 def add_turn_arguments(parser: argparse.ArgumentParser) -> None:

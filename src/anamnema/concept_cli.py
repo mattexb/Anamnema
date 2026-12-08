@@ -15,7 +15,7 @@ from anamnema.graph_store import GraphStore
 from anamnema.setup_config import SetupError
 
 REVIEW_USAGE = (
-    'anamnema concept --instance <you> --confirm <id> --reason "..." | --fix <id> '
+    'anamnema concept --confirm <id> --reason "..." | --fix <id> '
     "[--definition ...] [--aliases ...] [--alias=--x] [--operators ...] [--write-suffixes ...] "
     '--reason "..." | --merge <id> --into <concept> --reason "..." | --drop <id> --reason "..."'
 )
