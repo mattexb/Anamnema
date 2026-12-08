@@ -24,6 +24,13 @@ uv build
 gitleaks dir --no-banner .
 ```
 
+`uv run python tools/gate.py` runs all of these, plus three repository checks: no
+private name in a public file, the settings page's style rules, and the layers
+ratchet (`tools/layers.py`). The ratchet counts, per file, functions that only
+forward a call, small helpers with one caller and modules only one other module
+imports; a count may fall but never rise. When you remove such a layer, record the
+lower count with `uv run python tools/layers.py --write` in the same change.
+
 The archive tests need a `mongod` executable and the memory tests need Docker,
 which they use to start a disposable Neo4j; both start, use and remove their own
 instance. [docs/SETUP.md](docs/SETUP.md) describes what each group of tests
