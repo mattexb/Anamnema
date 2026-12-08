@@ -77,19 +77,6 @@ class NativeProbe:
         except KeyError:
             return None
 
-    def installed_packages(self) -> frozenset[str]:
-        """Every package dpkg reports as installed: the before and after of the apt stages."""
-        result = self.runner(
-            [str(self.dpkg_query), "--show", "--showformat=${db:Status-Status} ${Package}\\n"],
-            None,
-            self.runner.policy.timeout_seconds,
-            None,
-        )
-        if result.code:
-            raise SetupError("native package list cannot be inspected")
-        rows = (line.split(" ") for line in result.stdout.decode("utf-8").splitlines())
-        return frozenset(row[1] for row in rows if len(row) == 2 and row[0] == "installed")
-
     def exists(self, path: Path) -> bool:
         return os.path.lexists(path)
 

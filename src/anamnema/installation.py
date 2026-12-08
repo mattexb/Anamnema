@@ -128,9 +128,6 @@ class NativeInstaller:
             profile.capture_policy_file,
             self.capture,
             self.capture_policy,
-            self.worker_policy,
-            scope="user",
-            account=None,
         )
         manager = profile.runtime.manager.model_copy(
             update={"state_directory": profile.state_root / "application-units"}

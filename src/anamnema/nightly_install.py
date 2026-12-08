@@ -18,6 +18,7 @@ from pydantic import Field, ValidationError, model_validator
 from anamnema import process_start
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
+from anamnema.worker_unit import quoted
 
 
 class NightlyTimerPolicy(StrictModel):
@@ -51,10 +52,6 @@ def nightly_timer_policy(path: Path | None = None) -> NightlyTimerPolicy:
     )
 
 
-def _quoted(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
-
-
 def render_nightly(
     executable: Path,
     nightly_config: Path,
@@ -77,7 +74,7 @@ def render_nightly(
             "",
             "[Service]",
             "Type=oneshot",
-            "ExecStart=:" + " ".join(_quoted(argument) for argument in command),
+            "ExecStart=:" + " ".join(quoted(argument) for argument in command),
             "WorkingDirectory=" + str(cwd).replace("%", "%%"),
             f"TimeoutStartSec={policy.timeout_start_seconds}",
             "KillMode=control-group",

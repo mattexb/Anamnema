@@ -67,7 +67,8 @@ def worker_unit_policy(path: Path | None = None) -> WorkerUnitPolicy:
     )
 
 
-def _quoted(value: str) -> str:
+def quoted(value: str) -> str:
+    """A systemd unit argument, quoted with its escapes and ``%`` doubled."""
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
@@ -82,7 +83,7 @@ def render_worker_unit(unit: WorkerUnit, policy: WorkerUnitPolicy) -> str:
         "",
         "[Service]",
         "Type=exec",
-        "ExecStart=:" + " ".join(_quoted(argument) for argument in unit.command),
+        "ExecStart=:" + " ".join(quoted(argument) for argument in unit.command),
         "WorkingDirectory=" + str(unit.cwd).replace("%", "%%"),
         "Restart=always",
         f"RestartSec={policy.restart_seconds:g}",

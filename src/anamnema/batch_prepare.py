@@ -2,7 +2,6 @@
 
 import hashlib
 import lzma
-import os
 from pathlib import Path
 from typing import Literal, Self
 
@@ -10,7 +9,7 @@ from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from anamnema.archive_models import Record, Snapshot, canonical, digest
 from anamnema.batch_models import ContentDigest
-from anamnema.private_files import PrivateFiles
+from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.processing import Window, prepare
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
@@ -239,11 +238,7 @@ class PreparedInputs:
             ):
                 raise SetupError("prepared payload changed; nothing removed")
             path.unlink()
-            descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+            sync_directory(folder)
         return True
 
     def load(self, instance: str, identity: str) -> Window:
