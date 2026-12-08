@@ -546,13 +546,29 @@ class NativeInstaller:
         self.hooks.apply(self._bindings(), self._reads())
         # The one fact a typed command needs to fill in everything else (installed.py).
         settings_files.save(
-            "installation.json", {"recall_deployment": str(self.profile.recall_deployment_file)}
+            "installation.json",
+            {
+                "profile": str(self.profile_path),
+                "recall_deployment": str(self.profile.recall_deployment_file),
+            },
         )
         return {"registered": len(self._bindings()), "read_rules": len(self._reads())}
 
     def _schedule(self) -> Metrics:
         self.timer.apply(self._timer_units())
         return {"timers": 1}
+
+    def check_health(self) -> None:
+        """Read-only: the memory service answers its health path with this install's token."""
+        self._health()
+
+    def application_units_wanted(self) -> list[str]:
+        """The names of the background services this installation runs."""
+        return sorted(self._units())
+
+    def hooks_changed(self) -> bool:
+        """Read-only: whether the assistant's hooks differ from what this installation wants."""
+        return bool(self.hooks.plan(self._bindings(), self._reads())["changed"])
 
     def _health(self) -> None:
         access = [item for item in self.service.access if item.instance == self.profile.instance]

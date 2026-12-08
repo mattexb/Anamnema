@@ -32,8 +32,9 @@ NEEDS = "installed_needs"
 
 
 class Installation(StrictModel):
-    """The recall deployment the installer wrote; None before an install."""
+    """The install profile and the recall deployment the installer wrote; None before an install."""
 
+    profile: Path | None = None
     recall_deployment: Path | None = None
 
 

@@ -20,6 +20,7 @@ from anamnema.capture_event_cli import add_capture_events, run_capture_events
 from anamnema.compaction_rebuild_cli import add_rebuild_session, run_rebuild_session
 from anamnema.config_cli import add_config, run_config
 from anamnema.continuity_cli import add_continuity, run_continuity
+from anamnema.doctor import add_doctor, run_doctor
 from anamnema.entity_link_cli import add_link_entities, run_link_entities
 from anamnema.import_cli import run_import
 from anamnema.install_cli import add_install, run_install
@@ -98,6 +99,7 @@ def _parser() -> argparse.ArgumentParser:
         commands.add_parser("install", help="plan or apply the native logged-in-user profile")
     )
     add_config(commands.add_parser("config", help="see, change or reset the settings in effect"))
+    add_doctor(commands.add_parser("doctor", help="whether every part of the memory is healthy"))
     add_uninstall(
         commands.add_parser("uninstall", help="plan or remove everything the install put here")
     )
@@ -250,6 +252,11 @@ def _nightly(args: argparse.Namespace) -> _Outcome:
 
 # Every command but the hooks, the memory commands and setup: what it prints, with its indent.
 # Grouped as the help lists them: batches and captures, web, finishing, reports, install.
+def _doctor(args: argparse.Namespace) -> _Outcome:
+    report = run_doctor(args)
+    return report, 2, 0 if report["healthy"] else 2
+
+
 _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "batch-window": lambda a: (run_window_batch(a), 2, 0),
     "briefing": lambda a: (run_briefing_delivery(a), 2, 0),
@@ -271,6 +278,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "oddities": lambda a: (run_oddities(a), None, 0),
     "install": lambda a: (run_install(a), None, 0),
     "config": lambda a: (run_config(a), 2, 0),
+    "doctor": _doctor,
     "uninstall": lambda a: (run_uninstall(a), None, 0),
     "briefing-refresh": lambda a: (run_briefing_refresh(a, sys.stdin), None, 0),
     "process": lambda a: (run_process(a), 2, 0),
