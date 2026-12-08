@@ -1,14 +1,13 @@
 """Saved web searches become memory with no hand on them.
 
-Ported from the source project (``web_chain.py``, 2026-11-29). The capture hook starts ``anamnema web-run``
-detached after each new save, with the install's facts folder, judge and memory arguments that the
-installer put on the hook's command line. The run takes ``chain.worker_lock`` in the capture folder
-without waiting: a run already holding it takes the new capture in its next round, so the start
-exits at once. Each round extracts up to ``chain.chain_batch`` waiting captures with the judge and
-stores up to as many facts files through ``anamnema web-store``, which opens the stores the way
-every memory command does; rounds repeat while either step did something. A round with a failed
-extraction, or a failed store, ends the run and the rest waits for the next start.
-"""
+The capture hook starts ``anamnema web-run`` detached after each new save, with the install's facts
+folder, judge and memory arguments that the installer put on the hook's command line. The run takes
+``chain.worker_lock`` in the capture folder without waiting: a run already holding it takes the new
+capture in its next round, so the start exits at once. Each round extracts up to
+``chain.chain_batch`` waiting captures with the judge and stores up to as many facts files through
+``anamnema web-store``, which opens the stores the way every memory command does; rounds repeat
+while either step did something. A round with a failed extraction, or a failed store, ends the run
+and the rest waits for the next start."""
 
 from __future__ import annotations
 
@@ -122,7 +121,7 @@ def run_chain(
 
     Once unlocked, a run that stopped with nothing waiting looks again: a capture saved after its
     last round, whose own start found the lock held, would otherwise wait for the next save
-    (Vela's review W-7).
+    (review W-7).
     """
     web_dir.mkdir(parents=True, exist_ok=True)
     while True:

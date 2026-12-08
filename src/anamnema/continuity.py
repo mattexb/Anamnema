@@ -64,7 +64,7 @@ class Continuity:
         total = 0
         for path in self.config.identity_files:
             # A boot file (anamnema identity) is checked against its header; a broken one falls
-            # back to its last good copy and says so (the source project load_boot).
+            # back to its last good copy and says so.
             data = (
                 boot_text(path)
                 if is_boot_file(path)

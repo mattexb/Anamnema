@@ -1,4 +1,4 @@
-"""The owner's turn line and what stands behind it (the source project turn_line port, feature 14)."""
+"""The owner's turn line and what stands behind it."""
 
 import argparse
 import json
@@ -19,10 +19,10 @@ from anamnema.turn_line import Turn, line, owner_line
 def test_the_line_counts_what_the_memory_sent_and_says_nothing_when_nothing() -> None:
     assert line(Turn()) is None
     told = line(
-        Turn(notes=3, lessons=1, cards=("Elian",), held_back=2, faded=1, waiting=1, turn_tokens=90)
+        Turn(notes=3, lessons=1, cards=("Elio",), held_back=2, faded=1, waiting=1, turn_tokens=90)
     )
     assert told == (
-        "memory: 3 notes, 1 lesson, 1 card (Elian) · 90 tokens of notes this turn, 0 of 0 since "
+        "memory: 3 notes, 1 lesson, 1 card (Elio) · 90 tokens of notes this turn, 0 of 0 since "
         "the compaction · 2 held back: the budget is spent · 1 left out: faded, never used · "
         "1 search got no answer yet"
     )
@@ -31,16 +31,16 @@ def test_the_line_counts_what_the_memory_sent_and_says_nothing_when_nothing() ->
 
 def test_each_line_counts_only_what_came_since_the_one_before(tmp_path: Path) -> None:
     path = tmp_path / "s1.recall.json"
-    save_session(path, SessionState(entity_cards=("Elian",), injected=400))
+    save_session(path, SessionState(entity_cards=("Elio",), injected=400))
     record_delivery(path, PROMPT_CHANNEL, (1, 0), ["a", "b"], ["worn"])
     record_delivery(path, ACTION_CHANNEL, (1, 0), [], lessons=["l1"])
-    first = owner_line(path, (None, "aura", "s1"), (40_000, 4))
+    first = owner_line(path, (None, "aurum", "s1"), (40_000, 4))
     assert first is not None
-    assert first.startswith("memory: 2 notes, 1 lesson, 1 card (Elian)")
+    assert first.startswith("memory: 2 notes, 1 lesson, 1 card (Elio)")
     assert "100 tokens of notes this turn, 100 of 10,000" in first
-    assert owner_line(path, (None, "aura", "s1"), (40_000, 4)) is None  # nothing new
+    assert owner_line(path, (None, "aurum", "s1"), (40_000, 4)) is None  # nothing new
     record_delivery(path, PROMPT_CHANNEL, (2, 0), ["c"])
-    second = owner_line(path, (None, "aura", "s1"), (40_000, 4))
+    second = owner_line(path, (None, "aurum", "s1"), (40_000, 4))
     assert second is not None
     assert second.startswith("memory: 1 note ·")
     assert load_session(path).line_rows == 3
@@ -51,9 +51,9 @@ def test_a_rebuild_is_told_once_and_never_what_came_before_the_line(tmp_path: Pa
     save_session(path, SessionState())
     folder = tmp_path / "nightly" / "rebuilds"
     folder.mkdir(parents=True)
-    record = folder / f"{digest(['aura', 's1'])}.100.json"
+    record = folder / f"{digest(['aurum', 's1'])}.100.json"
     record.write_text(json.dumps({"generation": "100", "status": "running", "members": ["b1"]}))
-    roots = (tmp_path / "nightly", "aura", "s1")
+    roots = (tmp_path / "nightly", "aurum", "s1")
     assert owner_line(path, roots, (40_000, 4)) is None  # the first look tells nothing
     record.write_text(json.dumps({"generation": "100", "status": "done", "members": ["b1"]}))
     assert owner_line(path, roots, (40_000, 4)) == "memory: rebuild done"

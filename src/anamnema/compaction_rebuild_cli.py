@@ -1,12 +1,10 @@
 """``anamnema rebuild-session``: the detached job a compaction starts (``compaction_rebuild``).
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``run_rebuild`` of
-``cli/briefings.py``, with its groups (``compaction_merge``). Under the finishing chain's lock it
-reads the recorded members, plans each from its first subjects looked up again, rebuilds the
-groups that moved through the chain's own briefing builds, and publishes only while the rebuild
-is still the session's newest and every member is still held: a merged page for this session,
-a member rebuilt alone for every session that holds it. It records what became of each.
-"""
+Under the finishing chain's lock it reads the recorded members, plans each from its first subjects
+looked up again, rebuilds the groups that moved through the chain's own briefing builds, and
+publishes only while the rebuild is still the session's newest and every member is still held: a
+merged page for this session, a member rebuilt alone for every session that holds it. It records
+what became of each."""
 
 import argparse
 import json

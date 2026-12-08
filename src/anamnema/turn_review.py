@@ -1,11 +1,7 @@
 """Stop: the turn-end review that makes the assistant check its memory against the sources.
 
-Ported from the source project (7b8d1c9, alignment feature 3, 2026-11-28): ``hooks.py`` ``stop``,
-``checkreview.py``, ``checkqueue.py`` (here ``check_queue``), ``review_pace.py``,
-``stopgate.py`` (here ``stop_gate``), ``stalecheck.py`` (here ``stale_check``) and the
-housekeeping line of ``cli/hook_events.py``. Before it Anamnema had ``check`` and ``source`` but
-nothing made the assistant use them (the source project, 2026-11-02: 0 checks in a day while about 20
-briefing suspects sat untouched).
+Before it Anamnema had ``check`` and ``source`` but nothing made the assistant use them (the
+original, 2026-11-02: 0 checks in a day while about 20 briefing suspects sat untouched).
 
 At every turn end, in this order:
 
@@ -75,7 +71,7 @@ FILES = PrivateFiles(0o700, 0o600, ".turn-review-")
 
 
 class TurnReviewPolicy(recall_hook.HookPolicy):
-    """the source project' hook settings for the turn-end review, under the same names."""
+    """The hook settings of the turn-end review."""
 
     native_event: Nonempty
     max_response_bytes: int = Field(gt=0)
@@ -105,7 +101,7 @@ class TurnReviewPolicy(recall_hook.HookPolicy):
     stale_rejudge_hours: float = Field(ge=0)
     stale_id_characters: int = Field(gt=0)
     stale_named_rejudge_minutes: float = Field(ge=0)
-    # The concept review page shows at most this many proposals (the source project).
+    # The concept review page shows at most this many proposals.
     concept_review_limit: int = Field(gt=0)
     # The oddity report at the review stop and its log in the state folder.
     oddity_report: bool = False
@@ -172,8 +168,8 @@ class ServiceNotes:
     """The note reads the review needs, through the memory service's batch route.
 
     One call reads up to ``max_notes_read`` notes, and each note is read once per turn end
-    (one call per note met the shared rate limit and the Stop timeout; the source project reads the
-    store in one query). At most ``max_note_calls`` calls are made per turn end.
+    (one call per note met the shared rate limit and the Stop timeout). At most ``max_note_calls``
+    calls are made per turn end.
     """
 
     def __init__(
@@ -185,7 +181,7 @@ class ServiceNotes:
         self._unconfirmed: list[dict[str, Any]] | None = None
 
     def entity_questions(self) -> dict[str, list[dict[str, Any]]]:
-        """The open entity questions, at most ``concept_review_limit`` of each (the source project)."""
+        """The open entity questions, at most ``concept_review_limit`` of each."""
         body: dict[str, JsonValue] = {"limit": self.policy.concept_review_limit}
         found = self.ask(self.routes.questions, body, self.bearer, self.policy)
         return {
@@ -194,7 +190,7 @@ class ServiceNotes:
         }
 
     def lesson_conflicts(self) -> list[dict[str, Any]]:
-        """The lessons in conflict, at most ``concept_review_limit`` (the source project 0.14.0)."""
+        """The lessons in conflict, at most ``concept_review_limit``."""
         body: dict[str, JsonValue] = {"limit": self.policy.concept_review_limit}
         found = self.ask(self.routes.conflicts, body, self.bearer, self.policy)
         return cast(list[dict[str, Any]], found.get("conflicts") or [])
@@ -344,11 +340,11 @@ def turn_end(
     page = state_dir / f"{session}.concept-review.md"
     owed = _owed(path, store, page)
     # Pasted pictures are saved at every turn end and asked about until each one is kept or
-    # dropped, a held turn included, as the source project ``stop_context`` does.
+    # dropped, a held turn included.
     pasted = stop_line(payload, image_policy(policy.images_policy), deployment.instance)
     if payload.get("stop_hook_active"):
         # A held turn ends only when every fired concept of the review has its decision
-        # (the source project 0.8.4) and every pasted picture its own; nothing else is asked of it.
+        # and every pasted picture its own; nothing else is asked of it.
         if not pasted:
             return owed
         return "\n".join(part for part in (owed, pasted, policy.housekeeping_reply) if part)
@@ -377,7 +373,7 @@ def turn_end(
         )
         record_session(path, (), 0, fired=(), review_owed=shown)
         concepts = line
-    # The entity questions come at a review stop too, once per new set (the source project).
+    # The entity questions come at a review stop too, once per new set.
     entities = (
         entity_review(store.entity_questions, deployment.instance, state_dir) if due else None
     )
@@ -395,9 +391,9 @@ def turn_end(
 
 
 def judge_use(path: Path, payload: dict[str, Any], store: ServiceNotes) -> None:
-    """Count whether this message's prompt notes were used, once per message (the source project noise
-    fix part 2): a turn held open stops again with a new answer, which may use a note, but the
-    notes came once, so their delivery is counted once. A failure never blocks the turn."""
+    """Count whether this message's prompt notes were used, once per message: a turn held open stops
+    again with a new answer, which may use a note, but the notes came once, so their delivery is
+    counted once. A failure never blocks the turn."""
     state = load_session(path)
     answer = str(payload.get("last_assistant_message") or "")
     notes = turn_notes(path, state.messages, state.windows)
@@ -447,14 +443,14 @@ def run_review(
         return {"systemMessage": f"Memory turn review skipped: {exc}"}
     print("review SUCCESS", file=sys.stderr)
     answer: dict[str, Any] = {"decision": "block", "reason": reason} if reason else {}
-    # The owner's turn line: shown in the owner's chat, never given to the assistant (the source project).
+    # The owner's turn line: shown in the owner's chat, never given to the assistant.
     return {**answer, "systemMessage": told} if told else answer
 
 
 def turn_told(
     payload: dict[str, Any], deployment: RecallDeployment, refresh: RefreshDeployment | None
 ) -> str | None:
-    """The owner's turn line for this session, or None (the source project ``turn_line``)."""
+    """The owner's turn line for this session, or None."""
     if deployment.state_dir is None:
         return None
     session = str(payload.get("session_id") or "")
@@ -500,7 +496,7 @@ def add_flag(parser: argparse.ArgumentParser) -> None:
 def run_flag(args: argparse.Namespace) -> dict[str, Any]:
     """Queue a suspect note for a check of its source, or defer its open entries with a reason.
 
-    the source project ``flag`` (checkqueue.py): a suspicion stays one until a source settles it.
+    a suspicion stays one until a source settles it.
     """
     policy = turn_review_policy(args.review_policy)
     deployment = recall_deployment(args.deployment)

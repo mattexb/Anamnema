@@ -1,6 +1,6 @@
 {
   "version": "anamnema-v1-2026-11-28",
-  "source": "The generic activities of the source project concepts.json v2-2026-10-29, with their aliases and file types. Left out: the activities naming one owner's hosts, machines, robots or tools (a robot model, a GPU server, a laptop, a portal, PLC, robot, camera, SD card and emulator activities) and peer-handoff, whose aliases were all one owner's own commands; the aliases naming that owner's own tools were dropped too. An operator adds their own; each name must also be in lessons.json concepts with the same definition.",
+  "source": "Generic activities, with their aliases and file types. Left out: the activities naming one owner's hosts, machines, robots or tools (a robot model, a GPU server, a laptop, a portal, PLC, robot, camera, SD card and emulator activities) and peer-handoff, whose aliases were all one owner's own commands; the aliases naming that owner's own tools were dropped too. An operator adds their own; each name must also be in lessons.json concepts with the same definition.",
   "concepts": {
     "commit-changes": {
       "definition": "Committing, staging or pushing code changes to a git repository.",

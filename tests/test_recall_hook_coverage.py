@@ -68,7 +68,7 @@ def test_deployment_paths_must_be_absolute() -> None:
     relative_cwd = Path("project")
     setup_file = Path("/setup.json")
     with pytest.raises(ValueError, match="paths must be absolute"):
-        RecallDeployment(instance="aura", cwd=relative_cwd, config=setup_file)
+        RecallDeployment(instance="aurum", cwd=relative_cwd, config=setup_file)
 
 
 def test_a_policy_file_that_is_missing_or_invalid_is_refused(tmp_path: Path) -> None:
@@ -143,16 +143,16 @@ def keyring(tmp_path: Path) -> Path:
 
 
 def test_the_bearer_comes_from_the_keyring_entry_named_for_the_instance(tmp_path: Path) -> None:
-    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=keyring(tmp_path))
-    access = Access(instance="aura", entry="memory/local", field="token")
+    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=keyring(tmp_path))
+    access = Access(instance="aurum", entry="memory/local", field="token")
     service = load_service().model_copy(update={"access": (access,)})
     assert service_bearer(deployment, service) == "fixture-bearer"
-    for entries in ((), (access, access.model_copy(update={"instance": "aura"}))):
+    for entries in ((), (access, access.model_copy(update={"instance": "aurum"}))):
         model_copy = load_service().model_copy(update={"access": entries})
         with pytest.raises(SetupError, match="no access entry for this instance"):
             service_bearer(deployment, model_copy)
     other = load_service().model_copy(
-        update={"access": (access.model_copy(update={"instance": "elian"}),)}
+        update={"access": (access.model_copy(update={"instance": "elio"}),)}
     )
     with pytest.raises(SetupError, match="no access entry for this instance"):
         service_bearer(deployment, other)
@@ -299,7 +299,7 @@ def test_a_carry_over_that_cannot_be_built_is_a_notice_on_the_prompt(
 def test_the_loop_reports_folder_needs_the_stores_memory_configuration(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="loop_reports needs memory_config"):
         RecallDeployment(
-            instance="aura",
+            instance="aurum",
             cwd=tmp_path,
             config=tmp_path / "setup.json",
             loop_reports=tmp_path / "reports",
@@ -307,7 +307,7 @@ def test_the_loop_reports_folder_needs_the_stores_memory_configuration(tmp_path:
 
 
 def test_a_harness_notice_is_no_prompt(tmp_path: Path) -> None:
-    """Port: a background task's notice or a hook's feedback is no one's message."""
+    """a background task's notice or a hook's feedback is no one's message."""
     policy = recall_policy()
     for text in ("<task-notification>\n<task-id>x</task-id>", "Stop hook feedback:\nread it"):
         payload = {"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": str(tmp_path)}

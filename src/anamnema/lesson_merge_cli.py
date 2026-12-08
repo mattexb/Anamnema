@@ -1,7 +1,6 @@
-"""``anamnema merge-lessons``: join lessons that are one lesson (the source project ``merge-lessons``).
+"""``anamnema merge-lessons``: join lessons that are one lesson.
 
-Ported from the source project (7b8d1c9, alignment feature 11, 2026-11-28): ``run_merge_lessons`` and its
-``_source_rows``. The judge is the assistant's own lesson model (``--lesson-model-file``); each
+The judge is the assistant's own lesson model (``--lesson-model-file``); each
 note comes with up to ``source_rows`` of its own source rows, the cited ones first. ``--dry-run``
 judges and checks the same way and changes nothing.
 """

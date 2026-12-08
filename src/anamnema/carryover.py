@@ -1,8 +1,6 @@
 """Which held briefings a compaction brings back loaded, and which wait for their subject.
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``carryover.py`` and the
-carry-over part of ``hooks.py`` (``_leave_unread``, ``_reached``, ``unread_line``,
-``reached_line``). Reading every briefing again after a compaction, whatever the work was,
+Reading every briefing again after a compaction, whatever the work was,
 cost 37,000 tokens in one measured case. Only the briefings on the subject of the
 last message come back loaded; each other one stays held as a title line, and is asked for by
 name when a later message reaches its subject: by meaning, by words found only in it, or by a
@@ -35,7 +33,7 @@ CITATION = re.compile(r"\[[^\]]*\]")
 
 
 class CarryPolicy(StrictModel):
-    """the source project's ``carry_similarity``, ``carry_words``, ``unread_line`` and ``reached_line``."""
+    """The ``carry_similarity``, ``carry_words``, ``unread_line`` and ``reached_line``."""
 
     carry_similarity: Annotated[float, Field(ge=-1, le=1)]
     carry_words: Annotated[int, Field(gt=0)]

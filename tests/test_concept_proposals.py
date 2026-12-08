@@ -1,7 +1,4 @@
-"""The open activity list: proposals, their guard, firings, review and the owed review page.
-
-the source project port, alignment feature 4 second half (2026-11-28).
-"""
+"""The open activity list: proposals, their guard, firings, review and the owed review page."""
 
 import argparse
 import io
@@ -55,7 +52,7 @@ def _propose(graph: Any, owner: str) -> ConceptStore:
 
 
 def test_the_lesson_writer_proposes_nothing_and_a_made_up_name_is_left_off(writer: Any) -> None:
-    """Only the note-to-concept linker proposes (the source project): the writer is asked for none, and a
+    """Only the note-to-concept linker proposes: the writer is asked for none, and a
     name it makes up anyway is refused and left off its lesson, never stored."""
     generator, model = writer
     body = output()
@@ -197,7 +194,7 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 
@@ -310,7 +307,7 @@ def test_the_store_lists_the_reviewed_names(lessons: Any) -> None:
 
 
 def test_a_met_target_brings_only_its_rule_lessons(lessons: Any) -> None:
-    """the source project returns before its advice for a target met in the window."""
+    """The returns before its advice for a target met in the window."""
     from test_action_lessons import save as save_near
 
     owner, graph = lessons

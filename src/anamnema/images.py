@@ -1,11 +1,10 @@
 """An assistant's pictures: the file in its folder and its record in the store.
 
-Ported from the source project (7b8d1c9, alignment feature 10, 2026-11-28): ``images.py`` and
-``settings_images.py``. A picture is kept once, under
-its content hash, in the folder of its place (an instance, or ``shared_place``) and kind:
-``<root>/<place>/<kind>/<sha256>.<ext>``. Its record carries who holds it, its status and, once
-replaced, the picture that replaced it. Each time an assistant meets a picture a sighting is
-written apart from the file, so history never depends on the bytes still being there.
+A picture is kept once, under its content hash, in the folder of its place (an instance, or
+``shared_place``) and kind: ``<root>/<place>/<kind>/<sha256>.<ext>``. Its record carries who holds
+it, its status and, once replaced, the picture that replaced it. Each time an assistant meets a
+picture a sighting is written apart from the file, so history never depends on the bytes still being
+there.
 
 - Identity pictures (``protected_kinds``) are never replaced or discarded.
 - A replaced or discarded picture keeps its record, marked, so old notes still lead somewhere;
@@ -14,8 +13,7 @@ written apart from the file, so history never depends on the bytes still being t
 - Nothing is read from a substrate's own image folders: a picture enters only when added.
 
 On one machine ``root`` is a local folder the operator names (``config/images.json``); it has
-no default, so pictures are off until it is set. the source project's share mount and its remote picture
-route exist for machines away from home and are not needed here.
+no default, so pictures are off until it is set.
 """
 
 import hashlib
@@ -131,7 +129,7 @@ class ImageRecords:
 
     def _clean(self, description: str) -> str:
         """A description is hand-written text delivered in recall lines, so one holding a
-        secret is refused as ``remember`` refuses it (the source project has no check)."""
+        secret is refused as ``remember`` refuses it."""
         if description and scrub(description, self.speech)[1]:
             raise SetupError("a picture description holding a secret is not stored")
         return description

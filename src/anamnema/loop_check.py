@@ -1,9 +1,7 @@
 """The loop check (memory plan step 12): does the self-correction loop work?
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): ``loop.py``. The
-system is not meant to make an assistant perfect; it is meant to
-let it correct itself. The check follows three links, from the store and the hooks' delivery
-log, with no model call:
+The system is not meant to make an assistant perfect; it is meant to let it correct itself. The
+check follows three links, from the store and the hooks' delivery log, with no model call:
 
 1. wrong notes get fixed: the checks made, each with its reason and the records it was judged
    against; a check of a handwritten note is flagged for a human, never taken as settled;

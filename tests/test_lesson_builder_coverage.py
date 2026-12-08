@@ -198,7 +198,7 @@ class _Activity:
 
 
 def test_a_ruling_also_meets_the_lessons_on_its_activity(lesson_workflow):
-    # the source project 0.14.0, a task: a decision note meets every lesson sharing its activity.
+    # a decision note meets every lesson sharing its activity.
     owner, _, _, root, model, builder = lesson_workflow
     answer(model)
     first = builder.build(owner, (root,))["lessons"][0]["lesson"]
@@ -220,7 +220,7 @@ def test_a_ruling_also_meets_the_lessons_on_its_activity(lesson_workflow):
 
 
 def test_every_note_of_a_batch_meets_its_own_nearest_lesson() -> None:
-    # the source project a task: the batch's lessons were filled note by note up to the cap, so the
+    # the batch's lessons were filled note by note up to the cap, so the
     # first note's nearest took every place and the other notes never met their twin.
     from anamnema.lesson_search import nearest_lessons
 
@@ -231,7 +231,7 @@ def test_every_note_of_a_batch_meets_its_own_nearest_lesson() -> None:
 
 
 def test_a_lesson_just_made_goes_to_the_birth_merge_and_a_rejudge_does_not(lesson_workflow):
-    # the source project a task: a new lesson meets the merge judge with its twins in the same run.
+    # a new lesson meets the merge judge with its twins in the same run.
     owner, _, _, root, model, builder = lesson_workflow
     born: list[dict[str, int]] = []
 

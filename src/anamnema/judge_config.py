@@ -59,7 +59,7 @@ class JudgePolicy(StrictModel):
         return self
 
 
-# A role marker in place of a model name: ``{model:light}`` (the source project settings_models).
+# A role marker in place of a model name: ``{model:light}``.
 ROLE_MARKER = re.compile(r"^\{model:([a-z][a-z0-9_-]*)\}$")
 ROLES = TypeAdapter(dict[str, Nonempty])
 
@@ -68,8 +68,8 @@ class JudgeConfig(StrictModel):
     """An operator chooses the executable, dedicated working directory and model explicitly.
 
     ``model`` is a model name, or a role marker such as ``{model:light}`` resolved through the
-    ``models`` file, a JSON object of role to model name (the source project model roles, alignment feature
-    15): a model its maker retires is one line to change for every judge naming that role.
+    ``models`` file, a JSON object of role to model name: a model its maker retires is one line
+    to change for every judge naming that role.
     """
 
     executable: Path

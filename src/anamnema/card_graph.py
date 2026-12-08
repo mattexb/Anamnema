@@ -144,7 +144,7 @@ class CardGraph:
                 "SET r.settled=true,r.pinned=coalesce($pinned,r.pinned,false),"
                 "r.reason=$reason,r.linked_at=datetime(),e.revision=e.revision+1,"
                 "e.card_valid=false,"
-                # A link set by hand lifts a refusal of the same entity (the source project settle_link).
+                # A link set by hand lifts a refusal of the same entity.
                 # Only a note with a refusal changes; null leaves the property absent.
                 "n.entity_refused=CASE WHEN n.entity_refused IS NULL THEN null "
                 "ELSE [x IN n.entity_refused WHERE x<>e.name] END,"
@@ -360,13 +360,13 @@ class CardGraph:
 
     def mention_card(self, instance: str, name: str) -> list[dict[str, Any]] | None:
         """Every line of a current card, page one marked ``front``, for a first mention; None
-        while its rebuild is pending or the entity is dropped (the source project ``entity_card``)."""
+        while its rebuild is pending or the entity is dropped."""
         try:
             self.card(instance, name)
         except CardPending, MemoryDenied:
             return None
-        # Each line carries the day of the newest note behind it (the source project "newest note":
-        # a date that says what it is).
+        # Each line carries the day of the newest note behind it, a date that
+        # says what it is.
         rows = self.store.read(
             f"MATCH (s:{self.store.settings.statement_label} {{instance:$instance}})-[:OF]->"
             f"(e:{self.store.settings.entity_label} {{id:$key}}) "

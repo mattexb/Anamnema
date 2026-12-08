@@ -24,7 +24,7 @@ from anamnema.window_hook import (
 
 def _deployment(tmp_path: Path, **changes: Any) -> RecallDeployment:
     values: dict[str, Any] = {
-        "instance": "aura",
+        "instance": "aurum",
         "cwd": tmp_path,
         "config": tmp_path / "setup.json",
         "state_dir": tmp_path / "state",

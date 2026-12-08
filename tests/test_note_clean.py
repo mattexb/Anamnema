@@ -1,4 +1,4 @@
-"""The cleanup pass over stored notes (the source project note_clean port, alignment feature 11)."""
+"""The cleanup pass over stored notes."""
 
 import argparse
 import uuid

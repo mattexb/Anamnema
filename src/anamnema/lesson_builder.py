@@ -31,7 +31,7 @@ class LessonBuilder:
         birth: Callable[[str, dict[str, int]], dict[str, Any]] | None = None,
     ) -> None:
         self.graph, self.writer, self.encoder, self.sources = graph, writer, encoder, sources
-        # Merges the lessons just born with their twins (``merge_at_birth``, a task).
+        # Merges the lessons just born with their twins.
         self.birth = birth
         if (
             max(
@@ -191,7 +191,7 @@ class LessonBuilder:
         """The lessons sharing an activity with the batch's rulings, beyond the nearest.
 
         A ruling meets every lesson on its activity, so a rule the owner changed puts each lesson
-        it contradicts in conflict (the source project 0.14.0, a task: a changed rule on chaining shell
+        it contradicts in conflict (a changed rule on chaining shell
         commands had met one of its three lessons).
         """
         policy = self.writer.policy

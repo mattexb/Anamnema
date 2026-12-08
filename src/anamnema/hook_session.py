@@ -1,9 +1,7 @@
 """What one session's prompt hook already did: the notes it brought, the context it spent, the
 subject of its last search and the searches that got no answer.
 
-Ported from the source project' hook state (``hook_state.py``, ``hooks.py`` ``_prompt_notes``, ``_deliver``
-and ``_missed_notes``, 2026-11-28): without it every prompt brought the same notes again with no
-ceiling. The state is one small JSON file per session under the deployment's state folder,
+The state is one small JSON file per session under the deployment's state folder,
 written whole through a temporary file, so a hook killed mid-write leaves the previous state.
 """
 
@@ -36,38 +34,37 @@ class SessionState(StrictModel):
     injected: int = Field(default=0, ge=0)
     last_vector: tuple[float, ...] = ()
     missed: tuple[MissedSearch, ...] = ()
-    # The last tool failure searched, so the same failure again brings nothing (the source project).
+    # The last tool failure searched, so the same failure again brings nothing.
     result_vector: tuple[float, ...] = ()
-    # After the service failed, the tool hooks rest until this time (the source project retry_seconds);
+    # After the service failed, the tool hooks rest until this time;
     # a prompt never rests.
     resting_until: float = 0.0
-    # The session's turns since its last review stop (the source project ``review_turns``).
+    # The session's turns since its last review stop.
     review_turns: int = Field(default=0, ge=0)
-    # The concept road, per context window (the source project ``components`` and ``advised``): the
-    # targets and operations already met, and how often each concept brought lessons.
+    # The concept road, per context window: the targets and operations already met, and how often
+    # each concept brought lessons.
     components: tuple[str, ...] = ()
     advised: dict[str, int] = {}
     # Unconfirmed concepts that fired since the last concept review, and the fired ones that
-    # review still owes a decision, with the shape each was shown in (the source project 0.8.4).
+    # review still owes a decision, with the shape each was shown in.
     fired: tuple[str, ...] = ()
     review_owed: dict[str, str] = {}
-    # The entity cards of this context window (the source project ``entity_cards``, ``entity_asked``,
-    # ``action_cards``): the names whose card came, the shared names asked about, and how many
-    # cards the assistant's own actions brought.
+    # The entity cards of this context window: the names whose card came, the shared names asked
+    # about, and how many cards the assistant's own actions brought.
     entity_cards: tuple[str, ...] = ()
     entity_asked: tuple[str, ...] = ()
     action_cards: int = Field(default=0, ge=0)
     # The owner's messages in this session, so a subject request is logged with the message
-    # it came at (the source project ``messages``).
+    # it came at.
     messages: int = Field(default=0, ge=0)
-    # The carry-over a compaction owes (the source project ``unread``, ``unread_vectors``): the subject the
-    # last message was on, the briefings left held as title lines, and their questions' vectors.
+    # The carry-over a compaction owes: the subject the last message was on, the briefings left held
+    # as title lines, and their questions' vectors.
     carry_pending: bool = False
     # The context windows of this session (a compaction starts the next) and the message whose
-    # prompt notes the turn end last judged, "window:message" (the source project ``judged``).
+    # prompt notes the turn end last judged, "window:message".
     windows: int = Field(default=0, ge=0)
     use_judged: str = ""
-    # Where the owner's turn line last stopped counting (the source project ``line_*``): the delivery log
+    # Where the owner's turn line last stopped counting: the delivery log
     # rows, the cards and the characters told so far, and the background states told (None
     # before the first line: what happened before the line existed is not news).
     line_rows: int = Field(default=0, ge=0)
@@ -152,7 +149,7 @@ def cosine(first: Sequence[float], second: Sequence[float]) -> float:
 
 def rest_after_failure(path: Path, seconds: float) -> None:
     """The tool hooks fire many times a turn: after a failure they rest, so an outage costs one
-    wait, not one per tool call (the source project ``retry_seconds``, 2026-10-26).
+    wait, not one per tool call.
     """
     with _locked(path):
         state = load_session(path)
@@ -172,8 +169,7 @@ def resting(state: SessionState) -> bool:
 
 def keep_missed(state: SessionState, question: str, retries: int, kept: int) -> SessionState:
     """Keep a search that got no answer: every search already waiting counts one more try, those
-    that reach ``retries`` are dropped, and at most ``kept`` wait, newest last (the source project
-    ``keep_missed``).
+    that reach ``retries`` are dropped, and at most ``kept`` wait, newest last.
     """
     waiting = [m.model_copy(update={"tries": m.tries + 1}) for m in state.missed]
     waiting = [m for m in waiting if m.tries < retries]
@@ -208,7 +204,7 @@ def record_action(
 
 
 def count_message(path: Path) -> int:
-    """One more owner message, under the lock; the count after it (the source project ``messages``)."""
+    """One more owner message, under the lock; the count after it."""
     with _locked(path):
         current = load_session(path)
         save_session(path, current.model_copy(update={"messages": current.messages + 1}))
@@ -216,16 +212,15 @@ def count_message(path: Path) -> int:
 
 
 def new_window(path: Path) -> SessionState:
-    """Forget what the compaction took out of the context (the source project ``session_start``): the
-    notes brought, the context spent, the last subjects searched and the concept road's
-    targets and counts. The concept review owed and the searches still missed are kept.
-    """
+    """Forget what the compaction took out of the context: the notes brought, the context spent, the
+    last subjects searched and the concept road's targets and counts. The concept review owed and
+    the searches still missed are kept."""
     with _locked(path):
         before = load_session(path)
         state = before.model_copy(
             update={
                 # The subject the last message was on, so the first prompt after it brings back
-                # only the briefings on it (the source project ``_leave_unread``).
+                # only the briefings on it.
                 "carry_pending": True,
                 "carry_vector": before.last_vector,
                 "windows": before.windows + 1,

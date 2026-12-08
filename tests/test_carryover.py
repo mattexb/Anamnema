@@ -1,4 +1,4 @@
-"""Held briefings carried over a compaction (the source project carryover port, alignment feature 12)."""
+"""Held briefings carried over a compaction."""
 
 from pathlib import Path
 from typing import Any

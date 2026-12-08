@@ -1,9 +1,8 @@
 """``anamnema image``: keep, read, link, replace or discard one of the assistant's pictures.
 
-Ported from the source project (7b8d1c9, alignment feature 10, 2026-11-28): ``cli/images.py``, with the
-same actions and flags. Anamnema runs on one machine, so it reads and writes the configured
-picture folder and the store directly; the source project's remote route through the memory service is not
-needed. ``--images-config`` replaces the packaged policy, which names no folder.
+Anamnema runs on one machine, so it reads and writes the configured
+picture folder and the store directly. ``--images-config`` replaces the packaged policy, which names
+no folder.
 """
 
 import argparse
@@ -40,7 +39,7 @@ PASTE_ACTIONS = ("pending", "keep", "drop")
 
 
 def add_image_arguments(image: argparse.ArgumentParser) -> None:
-    """The ``image`` command's arguments, as the source project names them."""
+    """The ``image`` command's arguments."""
     image.add_argument("action", choices=ACTIONS)
     image.add_argument("--id", help="The picture (show, link, replace, discard)")
     image.add_argument("--file", type=Path, help="The picture file (add, replace)")

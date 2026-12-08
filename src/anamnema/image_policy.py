@@ -1,7 +1,6 @@
 """The picture policy, and what a picture's bytes are, for the store and the hooks alike.
 
-Ported from the source project (7b8d1c9, alignment feature 10, 2026-11-28): ``settings_images.py`` and
-``recognise`` of ``images.py``. Kept apart from ``images`` so the turn-end hook, which never loads
+Kept apart from ``images`` so the turn-end hook, which never loads
 the store driver, can save pasted pictures. ``root`` and ``pending_dir`` have no default: pictures
 are off until the operator names their folders (``config/images.json``).
 """

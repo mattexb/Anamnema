@@ -199,7 +199,7 @@ def test_unreadable_chain_policy_is_an_error(tmp_path):
 
 
 def test_a_capture_saved_after_the_last_round_is_still_taken(tmp_path):
-    """Vela's review W-7: once unlocked, the run looks again and takes a late capture."""
+    """once unlocked, the run looks again and takes a late capture."""
     late = tmp_path / "s1" / "late.json"
     calls = []
 

@@ -10,7 +10,7 @@ from anamnema.setup_config import SetupError
 def nearest_lessons(ranked: list[list[str]], limit: int) -> list[str]:
     """Each note's nearest lessons taken in turn, rank by rank, at most ``limit`` in all.
 
-    the source project a task: the batch's lessons were filled note by note up to ``limit``, so the
+    the batch's lessons were filled note by note up to ``limit``, so the
     first note's nearest took every place and the other notes never met the lesson they
     repeated. Now every note's closest lesson is shown before any note's second.
     """
@@ -48,7 +48,7 @@ class LessonSearch:
     ) -> list[tuple[str, str, float]]:
         """Each valid owned lesson's k owned neighbours, with pair deduplication and a floor.
 
-        With ``lessons``, only the pairs of those lessons (the lessons just born, a task).
+        With ``lessons``, only the pairs of those lessons.
         """
         self._limit(instance, count)
         if not 0 <= floor <= 1:

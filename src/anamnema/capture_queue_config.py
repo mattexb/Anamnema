@@ -27,7 +27,7 @@ class CaptureDeployment(StrictModel):
     growth_config: Path | None = None
     cards_config: Path | None = None
     # With a lesson model, the worker places a capture's own advice notes in lessons right
-    # after the capture (the source project capture.chain); without one they wait for the finishing chain.
+    # after the capture; without one they wait for the finishing chain.
     lesson_model_file: Path | None = None
     extraction_config: Path | None = None
     lessons_config: Path | None = None

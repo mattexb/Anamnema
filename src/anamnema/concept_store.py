@@ -1,11 +1,9 @@
 """The concepts the memory proposes: stored unconfirmed, fired by live actions, reviewed.
 
-Ported from the source project (7b8d1c9, alignment feature 4, 2026-11-28): ``graph_lessons.py``
-``proposed_concepts``, ``write_proposed``, ``concept_fired``, ``review_concept``,
-``concept_notes`` and ``concept_reviews``. Open activity list: the
-packaged list is not closed. A proposal passes code's guard first (``concepts.guard``), is
-stored as ``unconfirmed`` and brings nothing before an action until a review confirms it; the
-first live action that reaches it is recorded, and only a concept that fired can be confirmed.
+Open activity list: the packaged list is not closed. A proposal passes code's guard first
+(``concepts.guard``), is stored as ``unconfirmed`` and brings nothing before an action until a
+review confirms it; the first live action that reaches it is recorded, and only a concept that fired
+can be confirmed.
 
 Anamnema links lessons, not notes, to concepts (the lesson writer chooses them), so merging or
 dropping a proposal moves or removes it on its lessons: the ``APPLIES_WHEN`` link and the
@@ -31,8 +29,8 @@ from anamnema.graph_store import GraphStore, query
 from anamnema.setup_config import SetupError
 
 DECISIONS = ("confirm", "fix", "merge", "drop")
-# What a fix can change: the definition and how the action is recognised (the source project SHAPE_FIELDS
-# without the examples, which only the guard reads).
+# What a fix can change: the definition and how the action is recognised, without the
+# examples, which only the guard reads.
 FIXABLE = ("definition", "aliases", "write_suffixes", "operators")
 MAX_ACTION_CHARACTERS = 300
 
@@ -268,7 +266,7 @@ class ConceptStore:
             into=into,
             target=self._key(instance, into) if into else "",
         )
-        # The notes linked to it (the source project review_concept): a merge moves each link to the
+        # The notes linked to it: a merge moves each link to the
         # target with its origin kept and where it came from; a drop removes it and records on
         # the note that its concept was dropped.
         query(

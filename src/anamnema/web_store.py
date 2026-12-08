@@ -1,10 +1,9 @@
 """Extracted web facts become notes of kind ``web`` (web memory, parts 3 and 4).
 
-Ported from the source project (``web_store.py``, ``web_merge.py``, 2026-11-29). Each fact is archived as its
-own original record (substrate ``web``), so the note rests on a source like every other note and
-``anamnema source`` shows it; the capture itself, with the search words, stays in the install's
-own folder. The note keeps the fact's text, and its ``web_origin`` keeps the source, the basis,
-the date the page gives, when it was searched and when to check it again.
+Each fact is archived as its own original record (substrate ``web``), so the note rests on a source
+like every other note and ``anamnema source`` shows it; the capture itself, with the search words,
+stays in the install's own folder. The note keeps the fact's text, and its ``web_origin`` keeps the
+source, the basis, the date the page gives, when it was searched and when to check it again.
 
 Before a fact is written, the notes' own repeat judge compares it with the web notes already
 stored, and only with those (``WebRepeatMerger``): a page's fact never folds into something a
@@ -16,7 +15,7 @@ with a date not stated, or one date inside the other, both stay.
 
 A note is written once: its id comes from the fact's stable id, so storing a facts file again
 writes nothing twice. The file moves to ``stored`` only after every note is written and placed.
-Differences from the source project: one user, so no sharing between assistants.
+Differences from one user, so no sharing between assistants.
 """
 
 from __future__ import annotations
@@ -92,7 +91,7 @@ def recheck_date(searched_at: str, days: int) -> str:
 def stated(given: str, policy: WebStorePolicy) -> bool:
     """Whether a page date is one of the three shapes and the calendar has it.
 
-    "2026-02-30" or "2026-13", a model's typo, is not stated (Vela's review W-5).
+    "2026-02-30" or "2026-13", a model's typo, is not stated (review W-5).
     """
     if not re.fullmatch(policy.page_date_pattern, given):
         return False
@@ -210,7 +209,7 @@ class WebStorer:
         return {**totals, **dated}
 
     def _refuse(self, path: Path, exc: Exception) -> None:
-        """A file wrong in itself moves to the stuck folder with its error (Vela's review W-4):
+        """A file wrong in itself moves to the stuck folder with its error (review W-4):
         one bad file never stops every later run."""
         target = path.parent / self._policy.stuck_folder
         target.mkdir(exist_ok=True)

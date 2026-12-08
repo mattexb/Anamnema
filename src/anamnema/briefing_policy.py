@@ -29,7 +29,7 @@ class BriefingPolicy(StrictModel):
     instructions: Nonempty
     combine_instructions: Nonempty
     condense_instructions: Nonempty
-    # The header lines of a broad build and of one past the read limit (the source project).
+    # The header lines of a broad build and of one past the read limit.
     broad_warning: Nonempty
     partial_warning: Nonempty
 

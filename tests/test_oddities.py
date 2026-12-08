@@ -46,7 +46,7 @@ def test_an_oddity_is_appended_in_the_state_folder_and_never_rewrites_it(
     kinds = [json.loads(line)["kind"] for line in after.splitlines()]
     assert kinds == ["delivered-outdated", "wrong-card"]
     assert first["logged"]["session"] == "s-1"
-    assert first["logged"]["instance"] == "aura"
+    assert first["logged"]["instance"] == "aurum"
 
 
 @pytest.mark.parametrize(("kind", "what"), [("", "x"), (" !! ", "x"), ("wrong card", " ")])

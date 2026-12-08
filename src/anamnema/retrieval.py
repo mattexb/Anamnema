@@ -37,7 +37,7 @@ class Retriever:
         self.search = GraphSearch(store)
         self.ranker = ranker
         self.facets = facet_policy()
-        # Which notes faded by use, so the prompt hook leaves them out (the source project).
+        # Which notes faded by use, so the prompt hook leaves them out.
         self.usefulness = usefulness_policy()
         if (
             max(
@@ -62,7 +62,7 @@ class Retriever:
         """Deliver one source-linked page; outages are errors, not archive-absence claims.
 
         ``floor`` raises the similarity floor for this search, never lowers it: the hooks push
-        only notes at least the source project' ``push_similarity`` close (0.85 against 0.78 by hand).
+        only notes at least ``push_similarity`` close (0.85 against 0.78 by hand).
         """
         s = self.settings
         if not question.strip() or len(question) > s.max_question_characters or page < 1:
@@ -74,7 +74,7 @@ class Retriever:
         similarity = dict(scored)
         meaning = list(similarity)
         words = self.search.words(instance, words_of(question, s.max_words), s.text_candidates)
-        # The exact names the question itself holds join the asked ones (the source project recall).
+        # The exact names the question itself holds join the asked ones.
         facets = tuple(
             {
                 (f.kind, f.value): f for f in (*facets, *facets_of(question, None, self.facets))
@@ -156,9 +156,9 @@ class Retriever:
     ) -> tuple[list[tuple[float, int, dict[str, Any]]], list[str]]:
         """The notes still worth bringing, one per text, by place, then priority.
 
-        A question about now gets the current notes; one no longer active (outdated, replaced) is
-        only named, in one line after them, and a question about a past date still reads it whole
-       . The hooks search about now, so none of them pushes it.
+         A question about now gets the current notes; one no longer active (outdated, replaced) is
+         only named, in one line after them, and a question about a past date still reads it whole
+        . The hooks search about now, so none of them pushes it.
         """
         now = datetime.now(UTC)
         kept: dict[str, tuple[float, int, dict[str, Any]]] = {}
@@ -166,7 +166,7 @@ class Retriever:
         for identity in pool:
             note = self.store.note(instance, identity)
             if note.get("repeat_of"):
-                # A repeat the cleanup pass marked is never brought again (the source project recall).
+                # A repeat the cleanup pass marked is never brought again.
                 continue
             said = datetime.fromisoformat(note["said_at"]) if note.get("said_at") else None
             if at is not None and said is not None and said > at:

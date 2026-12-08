@@ -1,11 +1,8 @@
 """``anamnema concept``: the review of the memory's proposed activity concepts.
 
-Ported from the source project (7b8d1c9 and 0.8.4, alignment feature 4, 2026-11-28): ``cli/parser.py``
-``_add_concept_command`` and ``cli/lessons.py`` ``run_concept``. One decision per call: confirm a
-proposal that fired and recognised its action rightly, fix its definition or recognition, merge
-it into another concept, or drop it. ``--status`` counts the decisions: many
-merges and drops mean the memory makes bad concepts.
-"""
+One decision per call: confirm a proposal that fired and recognised its action rightly, fix its
+definition or recognition, merge it into another concept, or drop it. ``--status`` counts the
+decisions: many merges and drops mean the memory makes bad concepts."""
 
 import argparse
 import json
@@ -25,7 +22,7 @@ REVIEW_USAGE = (
 
 
 def add_concept_arguments(parser: argparse.ArgumentParser) -> None:
-    """One decision per call, as the source project' ``concept`` command."""
+    """One decision per call."""
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--status", action="store_true", help="every proposal and its log")
     action.add_argument("--show", metavar="ID", help="one proposal with its lessons")
@@ -42,7 +39,7 @@ def add_concept_arguments(parser: argparse.ArgumentParser) -> None:
         ("--operators", "the shell operators"),
     ):
         parser.add_argument(flag, nargs="*", help=f"with --fix: {what}")
-    # One alias per flag, so one starting with a dash fits: --alias=--re-add (the source project 0.8.4).
+    # One alias per flag, so one starting with a dash fits: --alias=--re-add.
     parser.add_argument(
         "--alias", action="append", help="with --fix: one more alias; --alias=--x for a dash"
     )

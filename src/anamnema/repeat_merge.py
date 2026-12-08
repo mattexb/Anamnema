@@ -34,7 +34,7 @@ class MergeResult:
 def _mergeable(old: dict[str, Any], note: MemoryNote) -> bool:
     """An active, unflagged, not yet merged note of the same side: web with web, said with said."""
     # A page's fact and something a person said are never one claim, either way
-    # (Vela's review W-1, 2026-11-29): web notes pair only with web notes.
+    # (review W-1, 2026-11-29): web notes pair only with web notes.
     same_kind = (old.get("kind") == WEB_KIND) == (note.kind == WEB_KIND)
     return (
         old.get("status", "active") == "active"

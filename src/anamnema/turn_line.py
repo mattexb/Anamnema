@@ -1,10 +1,9 @@
 """One line in the owner's chat at the end of a turn: what the memory put before the assistant.
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): ``turn_line.py``. It makes
-the memory's work visible to the owner at each turn, who otherwise cannot see it. The line is
-counted from what the hooks already record and printed by the Stop hook as its
-``systemMessage``: it costs the assistant no tokens and it cannot forget it or word it. A turn
-in which the memory sent nothing prints nothing.
+It makes the memory's work visible to the owner at each turn, who otherwise cannot see it. The line
+is counted from what the hooks already record and printed by the Stop hook as its ``systemMessage``:
+it costs the assistant no tokens and it cannot forget it or word it. A turn in which the memory sent
+nothing prints nothing.
 
 Counted since the line before: the rows of the session's delivery log (notes, lessons,
 briefings, what the budget held back and what faded), the entity cards brought, the characters

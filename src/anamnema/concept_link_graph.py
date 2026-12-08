@@ -1,17 +1,13 @@
 """The notes' concept links in the graph: which notes are owed a judgement, the links, the states.
 
-Ported from the source project (7b8d1c9): ``pending_link_notes``, ``no_fit_notes``, ``bind_concepts``,
-``set_link_states``, ``link_counts`` and ``bind_lessons_to_concept`` of ``graph_lessons.py``. A
-note is owed a judgement when it was never judged, its last call failed, or it was judged by the
+A note is owed a judgement when it was never judged, its last call failed, or it was judged by the
 model under another vocabulary version or another text. The model's links are
 ``(note)-[:APPLIES_WHEN {origin:'model'}]->(concept)``, keyed like the lessons' links; a lesson's
 own are ``origin:'lesson'`` and those a proposal brought are ``origin:'proposal'``.
 
-Differences: a judgement is written only while the note still holds the judged text, as the
-entity links are; a link judged incorrect (``fit``) is kept through a new judgement, so the
-verdict survives, where the source project drops and remakes the edge; a note the model left out is tried
-again after the untried ones.
-"""
+Differences: a judgement is written only while the note still holds the judged text, as the entity
+links are; a link judged incorrect (``fit``) is kept through a new judgement, so the verdict
+survives; a note the model left out is tried again after the untried ones."""
 
 from typing import Any
 
@@ -167,8 +163,8 @@ class ConceptLinkGraph:
 
     def bind_lessons(self, instance: str, name: str, notes: list[str]) -> int:
         """Link a proposed concept to the lessons holding these notes, when the note itself is
-        linked to it: lessons formed before the proposal existed come with it (the source project
-        ``bind_lessons_to_concept``). The lesson's concept list follows its links."""
+        linked to it: lessons formed before the proposal existed come with it. The lesson's concept
+        list follows its links."""
         if not notes:
             return 0
 

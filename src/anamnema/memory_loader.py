@@ -128,7 +128,7 @@ class MemoryLoader:
                     event_time=event,
                     problems=note.problems,
                     candidate_evidence=note.candidate_evidence,
-                    # The names in its text and its records' project, by code (the source project).
+                    # The names in its text and its records' project, by code.
                     facets=tuple(
                         sorted(
                             {

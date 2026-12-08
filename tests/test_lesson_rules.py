@@ -1,5 +1,4 @@
-"""Ported from the source project tests/consolidate/test_lesson_rules.py (7b8d1c9, alignment feature 4).
-
+"""
 Match rules decide by fit, by code (lesson-delivery fix M4, 2026-11-27); the graph reads and
 writes are tested on Anamnema's LessonRoads.
 """
@@ -86,6 +85,6 @@ def test_a_field_that_is_not_a_list_holds_no_words() -> None:
 
 
 def test_wrappers_ending_at_a_separator_or_setting_variables_are_read_through() -> None:
-    assert _bash("sudo -u aura -- pytest -q").program[0] == "pytest"
+    assert _bash("sudo -u aurum -- pytest -q").program[0] == "pytest"
     assert _bash(f"env -C {TOOLS} PYTHONPATH=src pytest -q").program[0] == "pytest"
     assert _bash(f"env -C {TOOLS} PYTHONPATH=src pytest -q").folder == TOOLS

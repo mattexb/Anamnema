@@ -27,7 +27,7 @@ def timer_folder() -> Path:
 
 def inside_home(path: Path) -> bool:
     """Strictly under the home, lexically and in fact: no symbolic link on the way from the
-    home to it, and the nearest existing ancestor resolves inside the real home (Elian's
+    home to it, and the nearest existing ancestor resolves inside the real home (Elio's
     review of e911326, finding 4: a symlinked XDG_DATA_HOME led outside)."""
     home = Path.home()
     if path == home or not path.is_relative_to(home) or home.is_symlink():

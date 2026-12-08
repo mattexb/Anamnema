@@ -38,7 +38,7 @@ from anamnema.setup_config import Nonempty, SetupError, load_policy
 class ActionHookPolicy(recall_hook.HookPolicy):
     native_event: Literal["PreToolUse"]
     native_fields: dict[Literal["event", "tool", "input", "cwd", "session"], Nonempty]
-    # After the service failed the tool hooks rest, so an outage costs one wait (the source project).
+    # After the service failed the tool hooks rest, so an outage costs one wait.
     retry_seconds: float = Field(ge=0, allow_inf_nan=False)
     skip_tools: tuple[Nonempty, ...]
     action_fields: tuple[Nonempty, ...] = Field(min_length=1)
@@ -49,18 +49,18 @@ class ActionHookPolicy(recall_hook.HookPolicy):
     header: Nonempty
     # What is sent of the tool input, for the concept road and the match rules (feature 4).
     input_fields: tuple[Nonempty, ...]
-    # How many times per context window one concept brings lessons (the source project
-    # action_concept_budget: 326 lessons once hung on one concept).
+    # How many times per context window one concept brings lessons (326 lessons
+    # once hung on one concept).
     action_concept_budget: int = Field(ge=0)
     # The cards the assistant's own actions may bring: at once, and in a context window
-    # (the source project mention_cards_per_message, mention_cards_per_window).
+    # .
     mention_cards_per_message: int = Field(ge=0)
     mention_cards_per_window: int = Field(ge=0)
-    # The input fields whose words can name an entity (the source project: description, command,
+    # The input fields whose words can name an entity (description, command,
     # prompt).
     mention_fields: tuple[Nonempty, ...]
     rules_title: Nonempty
-    # A Bash command that only reads brings nothing, as in the source project (noise search row 2).
+    # A Bash command that only reads brings nothing (noise search row 2).
     read_commands: tuple[Nonempty, ...]
     write_words: tuple[Nonempty, ...]
     foreground_gate: GateCheckSettings
@@ -261,7 +261,7 @@ def run_action(
         service = load_service(deployment.service_config)
         base = service.bind.url()
         bearer = recall_hook.service_bearer(deployment, service)
-        # A name the action uses brings its card, a read's too (the source project pre_tool).
+        # A name the action uses brings its card, a read's too.
         said = " ".join(str(given.get(k) or "") for k in policy.mention_fields).strip()
         mentions = (f"{base}{service.mentions_path}", bearer, ask, policy)
         cards = (
@@ -295,8 +295,7 @@ def _advice_failed(
 ) -> dict[str, Any]:
     """The answer when the lessons could not be fetched: the warning and the cards, with a notice.
 
-    The cards already count as brought: they come with the notice, never lost (the source project builds
-    the whole answer before any of it counts).
+    The cards already count as brought: they come with the notice, never lost.
     """
     if rest is not None:
         rest_after_failure(rest, policy.retry_seconds)
@@ -320,7 +319,7 @@ def _gate_warning(
     tool: str, tool_input: dict[str, Any], data: dict[str, Any], policy: ActionHookPolicy
 ) -> str | None:
     """The foreground-gate warning, read here from the call itself: it never needs the
-    service, so it comes during an outage too (the source project gate_check, M3)."""
+    service, so it comes during an outage too."""
     if tool != "Bash":
         return None
     target = target_of(tool, tool_input, data.get(policy.native_fields["cwd"]))

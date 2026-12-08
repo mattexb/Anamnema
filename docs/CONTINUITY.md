@@ -76,7 +76,7 @@ each event below `hook_budget_fraction` of that timeout (half by default). On a
 clean Debian 13 machine, with a 300 MiB transcript: Stop 1.67 s, PreCompact
 1.56 s, End 1.56 s.
 
-A card grows in the dialogue (the source project card growth). When the capture deployment
+A card grows in the dialogue. When the capture deployment
 names `growth_judge_config` (a native judge deployment, as for briefings), a captured
 `fact(<name>): ...` line is judged, in one call per turn, against the owner's words of
 that turn and the lines of the card it names: a fact the owner did not say stays a plain
@@ -315,8 +315,7 @@ native transcript. Configuration contains `instance`, `state_root`, and
 nonsecret policy. No user paths, identity contents or service accounts are
 inferred. Native settings are neither read nor changed by these commands.
 
-The critical identity entries live in the store and reach a session through a boot file
-(the source project `identity`). `anamnema identity add --instance ID --file PATH --entity NAME --text
+The critical identity entries live in the store and reach a session through a boot file. `anamnema identity add --instance ID --file PATH --entity NAME --text
 TEXT` adds an entry about one live entity; `drop --id UUID --reason TEXT` takes it out, kept
 with why; `export` only writes. Every change rewrites the file at once from one read of the
 store, so it never lags by a forgotten export. The file is JSONL: a header with schema,
@@ -342,7 +341,7 @@ State paths must have no symlink ancestors. Anamnema runs on Linux (Debian 13).
 and brings related notes into the conversation. A message under `min_prompt_words`
 words of its own (quoted or pasted text not counted), or one starting with `/` or
 `<command-`, brings nothing. With the deployment's
-`state_dir`, each session keeps its own state, as in the source project: a note already brought
+`state_dir`, each session keeps its own state, as in a note already brought
 in the session never comes again; a message still on the last subject (its question
 vector at least `same_topic_similarity` close to the last one) brings nothing; all
 prompts share one budget of `session_characters`, a line going whole or not at all;
@@ -366,7 +365,7 @@ chosen by fit rather than a fixed count and, when the service runs a condition
 check, only those whose route condition holds ([MEMORY.md](MEMORY.md)), within a
 5-second hook timeout. An outage is a visible notice and never blocks the tool.
 `anamnema review-hook` runs on Stop with the same deployment file and the briefing
-refresh deployment (`--briefings`), as in the source project. When the assistant's last message
+refresh deployment (`--briefings`). When the assistant's last message
 calls a memory line brought in the session stale or wrong (a `stale_words` phrase and a
 `stale_memory_words` word in a sentence of its own, not in quotes or code), the notes
 closest to what it said are put on a page to settle now. The suspect notes of the
@@ -380,7 +379,7 @@ marked `IN DOUBT, not checked yet (why)`, so it is not taken for a fact. Each pa
 housekeeping line; a turn already held open is never held again. `anamnema flag
 --deployment FILE --note ID --reason TEXT` queues a suspect note, and `--defer` sets
 its open entries aside with a reason when its source cannot be read now.
-With `oddity_report` on (the packaged default; the source project 0.13.0, a task), a review stop
+With `oddity_report` on, a review stop
 also asks what the memory did oddly since the last one: an outdated note delivered, a card
 about the wrong person, a concept firing on the wrong action, a briefing missing the
 obvious. `anamnema oddity --deployment FILE --kind KIND --what TEXT [--note ID]` appends
@@ -392,7 +391,7 @@ At a review stop, when an unconfirmed proposed concept fired since the last revi
 a page lists every unconfirmed proposal (the fired ones first with the action that
 fired them, at most `concept_review_limit`); the fired ones shown are owed a decision,
 and until each is confirmed, fixed, merged or dropped the turn end is held again, a
-turn already held included (the source project 0.8.4: a partly answered page had let the turn
+turn already held included (a partly answered page had let the turn
 go). A decision is read from the store: the proposal gone, confirmed, or changed.
 `anamnema window-hook` runs on SessionStart after a compaction (`compact`) with the
 same deployment file: the compaction took the brought notes out of the context, so
@@ -415,8 +414,7 @@ and workers run, not the one project the memory serves. The clean VM test of 0.3
 found recall, capture and compaction silent or blocked in every real project while
 the hooks were tied to it.
 
-What the memory sent is visible (the source project turn line, delivery log, `turn`, `loop-check`,
-`usage`). Every road writes one row per delivery to the session's delivery log
+What the memory sent is visible (the turn line, delivery log, `turn`, `loop-check`, `usage`). Every road writes one row per delivery to the session's delivery log
 (`<session>.deliveries.jsonl`, 0600, beside the hook state): the prompt's notes with those the
 session budget held back (`omitted_for_budget`) and those left out as faded, the lessons shown
 before an action, the notes after a failing tool, and each briefing delivered by `brief-ask` or

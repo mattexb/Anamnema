@@ -51,7 +51,7 @@ def test_retrieval_limits_must_fit_the_store_and_a_question_must_be_a_question(g
     retriever = Retriever(graph, settings)
     for question, page in (("   ", 1), ("x" * (settings.max_question_characters + 1), 1), ("a", 0)):
         with pytest.raises(MemoryInputError, match="violates retrieval limits"):
-            retriever.recall("aura", question, NEAR, page=page)
+            retriever.recall("aurum", question, NEAR, page=page)
 
 
 def test_enabled_reranking_without_a_reranker_is_a_setup_error(graph: Any) -> None:
@@ -97,7 +97,7 @@ def test_a_lesson_carries_a_bounded_number_of_match_rules(graph: Any) -> None:
     rule = {"route": 0, "tools": ["Bash"], "programs": ["pytest"], "background": False}
     lesson_roads = LessonRoads(graph)
     with pytest.raises(SetupError, match=f"at most {MAX_RULES} match rules"):
-        lesson_roads.set_rules("aura", "lesson", [rule] * (MAX_RULES + 1))
+        lesson_roads.set_rules("aurum", "lesson", [rule] * (MAX_RULES + 1))
 
 
 def _archive(disposable_mongo: Any) -> MongoArchive:
@@ -107,9 +107,9 @@ def _archive(disposable_mongo: Any) -> MongoArchive:
 def _window(archive: MongoArchive, tmp_path: Path) -> Any:
     stamp = "2026-01-01T10:00:00Z"
     source: Any = {"type": "user", "timestamp": stamp, "message": "Retention is fourteen days."}
-    record = Record("aura", "claude", "session-one", "conversation", stamp, 1, source)
+    record = Record("aurum", "claude", "session-one", "conversation", stamp, 1, source)
     closing_source: Any = {"after": record.identity, "at": stamp}
-    closing = Record("aura", "claude", "session-one", "closing", stamp, 1, closing_source)
+    closing = Record("aurum", "claude", "session-one", "closing", stamp, 1, closing_source)
     snapshot = Snapshot(tmp_path / "synthetic.jsonl", "synthetic", (record, closing), 0, 0, True)
     import_snapshot(snapshot, archive)
     return prepare(snapshot).windows[0]
@@ -149,7 +149,7 @@ def test_a_window_reference_cannot_repeat_a_source_record() -> None:
         {
             "_id": digest([boundary, [first, first]]),
             "schema_version": 1,
-            "instance": "aura",
+            "instance": "aurum",
             "session": "session-one",
             "substrate": "claude",
             "boundary": boundary,
@@ -176,4 +176,4 @@ def test_a_driver_outage_while_saving_or_loading_a_window_is_redacted(
     key = str(window.report()["key"])
     archive.database = Flaky(real, {"find_one"})
     with pytest.raises(SetupError, match=r"lookup failed \(OperationFailure\)"):
-        store.load("aura", "session-one", "claude", key)
+        store.load("aurum", "session-one", "claude", key)

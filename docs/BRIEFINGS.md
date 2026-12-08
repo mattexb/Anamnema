@@ -53,7 +53,7 @@ held pages, not the complete native context token count.
 
 `brief-ask --instance NAME --session ID --subject "WORDS" --deployment RECALL.json
 --briefing-root DIR --stack-root DIR --continuity-config FILE --judge-config FILE [--under
-BRIEFING] [--refocus]` turns a subject in words into a briefing (the source project `brief-ask`). Code
+BRIEFING] [--refocus]` turns a subject in words into a briefing. Code
 turns the words into selectors: the notes at least `min_similarity` close in meaning (at most
 `max_notes`, `config/subject.json`), plus the topic groups and concepts holding at least
 `min_hits` of them and at most `max_holder_notes` notes, never a facet group. A subject with no
@@ -66,11 +66,9 @@ records the briefing it narrows. Each briefing records the notes each page cites
 judge itself left out as off its subject (never one it skipped, one lost in combining or one cut
 for size), and its parent, which is what the guard reads. Every request is logged in
 the deployment's `state_dir` (`<session>.subjects.jsonl`) with the owner's message it came at;
-`subject-report --session ID --deployment RECALL.json` counts requests by outcome. the source project
-builds detached and announces at a later prompt; with no job runner on one machine, the build
-runs in the call.
+`subject-report --session ID --deployment RECALL.json` counts requests by outcome. With no job runner on one machine, the build runs in the call.
 
-The prompt hook asks the subject question (the source project subject reminder) at the owner's first
+The prompt hook asks the subject question at the owner's first
 message of a session, the first after a compaction, and every `reminder_every` messages after it:
 one line naming the briefings held (when the recall deployment names its `briefing_root` and
 `stack_root`) and the `brief-ask` command. "Same" costs nothing. Each question shown is logged
@@ -93,8 +91,8 @@ the managed required-read instruction, never the nonce itself.
 `brief --rebuild BUNDLE` refreshes that immutable bundle's declared subject and
 selectors. An unchanged ready note snapshot under the same briefing, speech and
 judge policy reuses the verified bundle without another model call. A changed
-snapshot is regenerated only past the rebuild threshold (the source project task 113,
-`config/rebuild.json`): more than `min_changed_notes` notes, or more than
+snapshot is regenerated only past the rebuild threshold
+(`config/rebuild.json`): more than `min_changed_notes` notes, or more than
 `min_changed_share` of the notes it was built from, added, gone, or added, checked or
 rewritten after its build started (each build records when it started). Below the
 threshold the bundle stands and the result says what changed (`behind`); the finishing chain
@@ -119,12 +117,12 @@ continuity lock; a failure is a visible notice and never blocks the prompt.
 hours, day and night, `finish_timer.json`); `anamnema finish --finish-config FILE` runs the same
 chain by hand.
 
-A compaction rebuilds the held briefings at once (the source project memory plan step 10). When the
+A compaction rebuilds the held briefings at once. When the
 recall deployment names its `finish_config`, the `window-hook` at the compaction's
 SessionStart records the session's held set under a generation named by the transcript's size
 (a second start for the same compaction starts nothing; an earlier rebuild of the session still
 running is marked replaced) and launches `anamnema rebuild-session` detached. Under the finishing
-chain's lock, the job goes by groups, as the source project does: each held briefing travels with the held
+chain's lock, the job goes by groups: each held briefing travels with the held
 ones asked under it (`brief-ask --under`). Every member is planned from the subjects first asked
 behind it (a briefing keeps them as `origins`, so a rebuild never starts from the last rebuild's
 grown selectors), each looked up again in the store as it is now, so notes added since come in.
@@ -138,12 +136,11 @@ published when a later compaction's rebuild replaced this one or a member is no 
 When the store cannot be searched by meaning (the encoder is down), each subject is rebuilt from
 its first selectors and the record says `resolved: false`. The `briefing-refresh` hook says once
 that the rebuild is pending, that it failed (also when its job ended without finishing), or
-which briefings it left unchanged. Difference: the source project captures the window's marked lines first;
-here the capture queued at PreCompact stores them, so the rebuild reads what the capture worker
+which briefings it left unchanged. The capture queued at PreCompact stores the window's marked
+lines, so the rebuild reads what the capture worker
 has stored by then.
 
-After a compaction only the briefings on the last subject come back loaded (the source project
-carry-over). The compaction keeps the subject the last message was on; when
+After a compaction only the briefings on the last subject come back loaded. The compaction keeps the subject the last message was on; when
 the recall deployment names its `briefing_root`, `stack_root` and `continuity_config`, the first
 prompt after it compares each held briefing's question with that subject (through the service's
 `embed_path`): the closest, and any other at least `carry_similarity` close

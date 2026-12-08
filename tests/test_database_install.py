@@ -422,7 +422,7 @@ def test_an_account_that_was_there_before_the_install_is_kept(setup):
 
 
 def test_an_account_made_by_someone_after_a_failed_install_is_kept(setup):
-    """Elian's review of e911326, finding 1: absence at the first receipt is not ownership."""
+    """Elio's review of e911326, finding 1: absence at the first receipt is not ownership."""
     installer, host, _vault = setup
     host.fail = {"curl"}
     with pytest.raises(SetupError):
@@ -436,7 +436,7 @@ def test_an_account_made_by_someone_after_a_failed_install_is_kept(setup):
 
 
 def test_the_install_creates_the_account_itself_and_records_it_before_the_package(setup):
-    """Elian's re-check of 1fa635b: ownership comes from our own creation, recorded at once."""
+    """Elio's re-check of 1fa635b: ownership comes from our own creation, recorded at once."""
     installer, host, _vault = setup
     installer.apply("mongodb")
     verbs = [c["argv"][2] for c in host.calls if len(c["argv"]) > 2]
@@ -462,7 +462,7 @@ def test_an_account_the_creation_did_not_leave_behind_is_refused(setup, monkeypa
 
 
 def test_removal_deletes_the_recorded_account_not_the_policy_name(setup):
-    """Elian's re-check, finding 2: the policy's name may change; the receipt's name counts."""
+    """Elio's re-check, finding 2: the policy's name may change; the receipt's name counts."""
     installer, host, _vault = setup
     installer.apply("mongodb")
     host.accounts["other"] = 117
@@ -489,7 +489,7 @@ def test_an_account_already_gone_is_not_deleted_again(setup):
 
 
 def test_an_existing_leftover_folder_makes_the_database_foreign(setup):
-    """Elian's finding 2: a pre-existing /var/log/mongodb is refused before any effect."""
+    """Elio's finding 2: a pre-existing /var/log/mongodb is refused before any effect."""
     installer, host, _vault = setup
     host.paths.add("/var/log/mongodb")
     assert installer.plan()["mongodb"]["state"] == "foreign"
@@ -499,7 +499,7 @@ def test_an_existing_leftover_folder_makes_the_database_foreign(setup):
 
 
 def test_a_receipt_from_before_ownership_records_deletes_neither(setup):
-    """Elian's finding 5: the new policy fields leave the bound inputs alone, so a receipt
+    """Elio's finding 5: the new policy fields leave the bound inputs alone, so a receipt
     made by the previous version still matches, and it owns no account and no leftover."""
     installer, host, _vault = setup
     policy = installer.policy
@@ -622,7 +622,7 @@ def test_gpg_and_mongosh_keep_their_files_in_the_installer_state(setup):
 
 
 def test_an_e911326_receipt_is_accepted_and_owns_nothing(setup):
-    """Elian's re-check of 1fa635b, finding 3: the parent's schema and hash, migrated."""
+    """Elio's re-check of 1fa635b, finding 3: the parent's schema and hash, migrated."""
     installer, host, _vault = setup
     installer.apply("mongodb")
     receipt = installer.state / "mongodb.json"
@@ -652,7 +652,7 @@ def test_the_old_hash_without_the_parent_field_is_still_refused(setup):
 
 
 def test_an_account_created_by_someone_between_probe_and_creation_is_not_owned(setup, monkeypatch):
-    """Elian's re-check of 4b920b1: a competing creator wins after the absence probe; our
+    """Elio's re-check of 4b920b1: a competing creator wins after the absence probe; our
     useradd then fails on the existing name and nothing is recorded as owned."""
     installer, host, _vault = setup
     probe = host.account_uid

@@ -1,4 +1,4 @@
-"""Merging lessons that are one lesson (the source project merging port, alignment feature 11)."""
+"""Merging lessons that are one lesson."""
 
 import json
 from typing import Any

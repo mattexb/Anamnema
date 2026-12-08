@@ -1,16 +1,13 @@
 """``anamnema brief-ask``: a subject in words becomes a briefing; ``subject-report`` counts asks.
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``run_brief_ask``,
-``_already_held``, ``_start_brief`` and ``run_subject_report`` of ``cli/briefings.py``. A
-subject with no notes builds nothing and says so; one whose notes a ready held briefing already
-covers builds nothing and names it, unless ``--refocus``; one whose notes wait on a stored page
-not read yet is pointed at that page. Otherwise the briefing is built from the resolved
-selectors and its first page delivered into the session's stack as a required read.
+A subject with no notes builds nothing and says so; one whose notes a ready held briefing already
+covers builds nothing and names it, unless ``--refocus``; one whose notes wait on a stored page not
+read yet is pointed at that page. Otherwise the briefing is built from the resolved selectors and
+its first page delivered into the session's stack as a required read.
 
-On one machine there is no job runner, so the build runs in the call and the page is held when
-it returns, where the source project starts it detached and announces it at a later prompt. A briefing is
-named by its content-addressed bundle id; ``--under`` records the briefing it narrows.
-"""
+On one machine there is no job runner, so the build runs in the call and the page is held when it
+returns. A briefing is named by its content-addressed bundle id; ``--under`` records the briefing it
+narrows."""
 
 import argparse
 from pathlib import Path
@@ -122,7 +119,7 @@ def run_brief_ask(
         tail = continuation(held, found.notes, args.subject)
         if tail is not None:
             # Asked again while a held briefing left notes of it unread: read them now, under
-            # that briefing and with its question (the source project ``_start_tail``).
+            # that briefing and with its question.
             holder, left = tail
             found = Resolved([BriefSelector(kind="note", value=n) for n in left], left, [])
             args = argparse.Namespace(

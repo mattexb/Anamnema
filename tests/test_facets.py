@@ -1,4 +1,4 @@
-"""Exact facets by code (the source project facets.py port, alignment feature 7, 2026-11-28)."""
+"""Exact facets by code."""
 
 import uuid
 from typing import Any

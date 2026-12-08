@@ -1,8 +1,7 @@
 """``anamnema loop-check``: the loop check of one window or one day (``loop_check``).
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): the ``loop-check`` command
-and the detached start at a compaction (``cli/hook_events.py``). ``--session`` with
-``--transcript`` checks the window that ends now; ``--day`` a whole local day over every session.
+``--session`` with ``--transcript`` checks the window that ends now; ``--day`` a whole local day
+over every session.
 """
 
 import argparse

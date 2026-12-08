@@ -1,13 +1,11 @@
 """Reword a note: the same meaning in new words, the old words kept.
 
-Ported from the source project (``graph_reword`` and ``correction_reword``, 2026-12-02). Matteo: the memory
-speaks in one voice, so notes written in the first person are reworded into the assistant's
-name. A reword is not a check: nothing was wrong, so no check is recorded and no trust moves.
-The previous text goes to ``text_history`` with when, who and why; the note gets the new text's
-vectors and pieces, and the cards resting on it are marked out of date. Its links, subject,
-status, trust and checks stay as they are. One ownership-checked write transaction, applied only
-while the note still reads the words it was reworded from.
-"""
+the memory speaks in one voice, so notes written in the first person are reworded into
+the assistant's name. A reword is not a check: nothing was wrong, so no check is recorded and no
+trust moves. The previous text goes to ``text_history`` with when, who and why; the note gets the
+new text's vectors and pieces, and the cards resting on it are marked out of date. Its links,
+subject, status, trust and checks stay as they are. One ownership-checked write transaction, applied
+only while the note still reads the words it was reworded from."""
 
 from __future__ import annotations
 

@@ -1,12 +1,11 @@
 """The store's part of the cleanup pass over stored notes (``note_clean``).
 
-Ported from the source project (7b8d1c9, alignment feature 11, 2026-11-28): ``graph_clean.py`` and
-``note_clean_settings.py``. A repeat stays the note it was: marking it writes five properties on
+A repeat stays the note it was: marking it writes five properties on
 it and nothing else, so every check, link and source of it is still there, and clearing them
 undoes the mark. Verdicts go where the store-time merge keeps its own (``decision_label``), so a
 pair judged at store time is never judged again, and an undo is kept beside the verdict it
 reverses. Each pass is one record (``clean_pass_label``) holding each topic group's size, which
-is what "grew most" is counted from; the source project keeps these in two files.
+is what "grew most" is counted from.
 """
 
 import json

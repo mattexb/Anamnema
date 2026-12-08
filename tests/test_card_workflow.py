@@ -271,7 +271,7 @@ def test_actual_cli_entity_card_build_and_correction_refresh(
 
 
 def test_an_outdated_note_is_held_back_so_no_card_line_rests_on_it(linked_card):
-    # the source project 0.14.0, a task: a card line is pushed, so a replaced note never reaches one.
+    # a card line is pushed, so a replaced note never reaches one.
     instance, original, engine, _, root, _ = linked_card
     result = engine.check(
         instance,

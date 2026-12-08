@@ -56,7 +56,7 @@ def test_a_replaced_held_page_is_delivered_new_and_the_old_dropped(
 def test_a_merged_page_replaces_its_members_once_and_only_in_its_own_session(
     stack: Any, tmp_path: Path
 ) -> None:
-    """A compaction merged two held briefings into one page (the source project rebuild groups)."""
+    """A compaction merged two held briefings into one page."""
     first, second = bundle(stack), bundle(stack, "Narrower synthetic recall.\n")
     merged = bundle(stack, "Merged synthetic recall.\n")
     for session in ("session-one", "session-two"):

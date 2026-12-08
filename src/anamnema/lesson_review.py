@@ -1,10 +1,8 @@
 """The turn end's lessons in conflict: once per new set, a page and one line pointing at it.
 
-Ported from the source project 0.14.0 (a task, ``lesson_review.py``). A lesson in conflict has two notes
-asking for opposite actions in the same situation, so one side is wrong, and a wrong lesson
-misleads action (Matteo, 2026-12-04). It is never delivered while in conflict; the review stop
-brings it with the commands that settle it. A list that cannot be read never breaks the hook.
-"""
+A lesson in conflict has two notes asking for opposite actions in the same situation, so one side is
+wrong, and a wrong lesson misleads action. It is never delivered while in conflict; the review stop
+brings it with the commands that settle it. A list that cannot be read never breaks the hook."""
 
 import logging
 from collections.abc import Callable

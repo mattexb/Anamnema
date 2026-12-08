@@ -1,11 +1,8 @@
 """Which notes the prompt brought with which owner message: the log the turn end judges use from.
 
-Ported from the source project (7b8d1c9, alignment feature 13, 2026-11-28): the delivery rows of
-``loop.py`` and ``usefulness.turn_notes``. One line per delivery, with its channel, the owner's
-message and context window it came at, and the notes. The window keeps a compaction's message 6
-apart from the next window's message 6, so a note is never judged against an answer that had
-nothing to do with it (the source project, 2026-11-11). Store-free, for the hooks.
-"""
+One line per delivery, with its channel, the owner's message and context window it came at, and the
+notes. The window keeps a compaction's message 6 apart from the next window's message 6, so a note
+is never judged against an answer that had nothing to do with it. Store-free, for the hooks."""
 
 import json
 import os
@@ -33,9 +30,8 @@ def record_delivery(
     faded: Sequence[str] = (),
     **extra: Any,
 ) -> None:
-    """Append one delivery, naming the notes left out as faded (the source project ``_deliver``: the log
-    is how the fading level is checked, so a row is written when faded notes are its only
-    content); nothing when there is neither. The log is private, as the other session files."""
+    """Append one delivery, naming the notes left out as faded; nothing when there is neither. The
+    log is private, as the other session files."""
     if not notes and not faded and not any(extra.values()):
         return
     message, window = turn

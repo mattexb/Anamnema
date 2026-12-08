@@ -1,14 +1,11 @@
 """``anamnema fit`` and ``anamnema rating``: one link of a note judged, and a note's rating shown.
 
-Ported from the source project (7b8d1c9, alignment feature 13, 2026-11-28): ``cli/fit.py`` ``run_fit``,
-``graph.judge_fit`` and ``cli/notes.py`` ``run_rating`` with ``correction.describe_rating``.
-A note can be wrong for one subject and right for another. Source truth is judged once for the
-whole note
-(``check``); fit is judged per subject link and only when the link itself is incorrect: the note
-does not belong to that subject at all. The note is never changed, its other links are untouched,
-the verdict's check id, reason, author and time are kept on the link with the previous verdict,
-and ``--restore`` reverses it. An incorrect link no longer brings the note into that subject's
-search, briefing or cleanup pass.
+A note can be wrong for one subject and right for another. Source truth is judged once for the whole
+note (``check``); fit is judged per subject link and only when the link itself is incorrect: the
+note does not belong to that subject at all. The note is never changed, its other links are
+untouched, the verdict's check id, reason, author and time are kept on the link with the previous
+verdict, and ``--restore`` reverses it. An incorrect link no longer brings the note into that
+subject's search, briefing or cleanup pass.
 
 A verdict judges a note's ``group:<id>`` link to a topic group or its ``concept:<name>`` link to
 an activity (the note-to-concept linker's). An incorrect concept link stays through a new

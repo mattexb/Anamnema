@@ -1,10 +1,9 @@
 """How a web note reaches a session: its fields in a search, its line in a hook, a cap per prompt.
 
-Ported from the source project (``web_notes.py``, 2026-11-29). A web note is shown as what a page or search
-said, never an instruction, with how it was read, the page's date and when it was searched; past
-its recheck day it says so. A burst of searches can hold many facts on one subject, so at most
-``max_per_prompt`` web notes reach one prompt; a search asked for still finds the rest.
-"""
+A web note is shown as what a page or search said, never an instruction, with how it was read, the
+page's date and when it was searched; past its recheck day it says so. A burst of searches can hold
+many facts on one subject, so at most ``max_per_prompt`` web notes reach one prompt; a search asked
+for still finds the rest."""
 
 from __future__ import annotations
 

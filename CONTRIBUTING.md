@@ -32,8 +32,8 @@ covers, and [SHIP.md](SHIP.md) the release gates.
 ## How changes travel
 
 This repository is exported from the maintainers' working source. Maintainers
-record every public-only difference in `COPY_DIFFERENCES.json` and carry accepted
-fixes back by hand, so the two copies never drift apart unnoticed.
+track every public-only difference privately and carry accepted fixes back by
+hand, so the two copies never drift apart unnoticed.
 
 Maintainer replies posted from the owner's account end with the maintainer's
 name. Routine how-to, triage and fixes follow this workflow; security, licensing,

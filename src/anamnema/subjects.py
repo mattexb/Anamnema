@@ -1,11 +1,9 @@
 """The subject of a session: a subject in words as selectors, the guard against asking what a held
 briefing already tells, and the log of what was asked.
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``subjects.py`` with its
-coverage guard. Code turns
-the subject into selectors: the notes close in meaning, plus the topic groups and concepts that
-hold several of them, never a facet group (an exact name such as a project holds hundreds of
-notes on every subject); a subject with no notes gets "nothing stored yet" and no build.
+Code turns the subject into selectors: the notes close in meaning, plus the topic groups and
+concepts that hold several of them, never a facet group (an exact name such as a project holds
+hundreds of notes on every subject); a subject with no notes gets "nothing stored yet" and no build.
 
 The coverage guard: a request whose close notes a ready held briefing already accounted for
 (cited, or read and judged off its subject, with at least one cited) builds nothing and points to

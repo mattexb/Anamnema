@@ -1,10 +1,7 @@
 """The two roads to a lesson before an action that are not meaning: concepts and match rules.
 
-Ported from the source project (7b8d1c9, alignment feature 4, 2026-11-28): ``graph_lessons.py``
-``rule_lessons`` and ``set_match_rules``, and the concept road of ``hooks.py`` ``_advice``
-(an action's activity concepts bring the lessons linked to them). Match rules are kept on the
-lesson apart from its judged fields: writing one is no new lesson version.
-"""
+Match rules are kept on the lesson apart from its judged fields: writing one is no new lesson
+version."""
 
 import json
 from typing import Any
@@ -28,8 +25,7 @@ class LessonRoads:
         self, instance: str, names: set[str], vector: tuple[float, ...], limit: int
     ) -> list[tuple[str, float]]:
         """The owned valid lessons linked to any of these concepts, nearest the action first,
-        at most ``limit``, each with its similarity (the source project takes the nearest candidates of
-        the concepts an action reaches, never an order by id)."""
+        at most ``limit``, each with its similarity."""
         if not names:
             return []
         label = self.store.settings.lesson_label
@@ -77,7 +73,7 @@ class LessonRoads:
             limit=limit,
         )
         # One call meets at most one narrow activity whole plus one broad one's closest,
-        # narrow activities first (the source project a task: 40 rules over many activities gave the
+        # narrow activities first (40 rules over many activities gave the
         # judge 420 lessons when the cap held per activity).
         total = all_up_to + limit
         best: dict[str, float] = {}

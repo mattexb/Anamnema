@@ -1,13 +1,11 @@
 """``anamnema clean``: the cleanup pass over stored notes.
 
-Ported from the source project (7b8d1c9, alignment feature 11, 2026-11-28): ``cli/clean.py``. Without
-``--apply`` it only plans: how many notes it compares, the pairs it would judge, the model calls
-and the reading; nothing is written. ``--apply`` judges the pairs with the store-time merge's own
-judge and marks each extracted repeat. ``--undo NOTE --reason`` clears one mark, ``--list`` shows
-every note marked. A subject is a typed selector (``group:<id>``, ``concept:<name>``,
-``note:<id>``) until briefings by subject arrive (feature 12); with none, the topic groups that
-grew most since the last pass are taken.
-"""
+Without ``--apply`` it only plans: how many notes it compares, the pairs it would judge, the model
+calls and the reading; nothing is written. ``--apply`` judges the pairs with the store-time merge's
+own judge and marks each extracted repeat. ``--undo NOTE --reason`` clears one mark, ``--list``
+shows every note marked. A subject is a typed selector (``group:<id>``, ``concept:<name>``,
+``note:<id>``) until briefings by subject arrive (feature 12); with none, the topic groups that grew
+most since the last pass are taken."""
 
 import argparse
 from pathlib import Path

@@ -43,7 +43,7 @@ NOTES = {
 
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
-    return RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "setup.json")
+    return RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json")
 
 
 def _payload(tmp_path: Path, prompt: str, **extra: Any) -> io.StringIO:
@@ -182,7 +182,7 @@ def test_binding_uses_the_policy_timeout_and_absolute_paths(tmp_path: Path) -> N
         timeout_policy.model_validate({**model_dump, "request_timeout_seconds": 20.0})
 
 
-# Session state (the source project hook state port, 2026-11-28).
+# Session state.
 
 QUESTION = "Who set up the cluster in the server room last week?"
 OTHER = "Which port does the reranker service listen on these days?"
@@ -190,7 +190,7 @@ OTHER = "Which port does the reranker service listen on these days?"
 
 def _session(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 
@@ -323,7 +323,7 @@ def test_a_failed_retry_never_costs_the_answered_prompt(tmp_path: Path, bearer: 
 
 
 def test_every_waiting_search_is_tried_then_the_queue_empties(tmp_path: Path, bearer: None) -> None:
-    """the source project tries all, same-subject prompts included, then empties it."""
+    """The tries all, same-subject prompts included, then empties it."""
     path = state_path(tmp_path / "s", "s1")
     assert path is not None
     first, second = "first missed question here", "second missed question here"
@@ -394,7 +394,7 @@ def test_a_note_waiting_on_the_check_queue_is_delivered_in_doubt(tmp_path: Path)
 
 
 def test_quoted_text_is_not_counted_as_the_requests_words(tmp_path: Path, bearer: None) -> None:
-    """A pasted quote plus 'fix this' is a short request (the source project)."""
+    """A pasted quote plus 'fix this' is a short request."""
 
     def ask(*_args: Any) -> dict[str, Any]:
         raise AssertionError("no search expected")
@@ -413,7 +413,7 @@ def test_the_session_state_file_is_private(tmp_path: Path) -> None:
 
 
 def test_the_hook_floor_goes_with_every_search(tmp_path: Path, bearer: None) -> None:
-    """the source project pushes only notes at push_similarity 0.85, not the 0.78 floor."""
+    """The pushes only notes at push_similarity 0.85, not the 0.78 floor."""
     seen: list[dict[str, Any]] = []
 
     def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:

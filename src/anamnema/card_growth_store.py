@@ -1,11 +1,8 @@
 """The store side of a card growing in the dialogue: spoken names, a rename, one new line.
 
-Ported from the source project (7b8d1c9, alignment feature 6, 2026-11-28): ``graph_entities.py``
-``set_aliases`` and ``rename``, and ``graph_entity_links.py`` ``card_lines``,
-``insert_card_line`` and ``touch_card``. An entity's spoken names were read by the linker but
-never written, so they stayed empty. A new line joins a card by its rating without a word of the
-other lines changing; the card is then owed a rewrite (``card_owed``), which the finishing chain and
-``build-cards`` give it.
+An entity's spoken names were read by the linker but never written, so they stayed empty. A new line
+joins a card by its rating without a word of the other lines changing; the card is then owed a
+rewrite (``card_owed``), which the finishing chain and ``build-cards`` give it.
 
 Anamnema keys an entity by its name (``CardGraph.key``), so a rename moves the key: the entity,
 and the card moves that point at it by key, take the new one, and the old name stays a spoken
@@ -64,7 +61,7 @@ class GrowthStore:
         self.store.write(work)
 
     def rename(self, instance: str, old: str, new: str) -> None:
-        """The entity takes the new name; the old one stays a spoken name (the source project)."""
+        """The entity takes the new name; the old one stays a spoken name."""
         old_key, new_key = CardGraph.key(instance, old), CardGraph.key(instance, new)
 
         def work(tx: ManagedTransaction) -> None:
@@ -198,11 +195,10 @@ class GrowthStore:
         self.store.write(work)
 
     def add_repeat(self, instance: str, note: str, under: str, model: str) -> bool:
-        """The captured ``note`` says again what ``under`` holds: one occurrence under it, as
-        every repeat in Anamnema (the source project ``add_occurrences``). The note itself is stored
-        already, so the occurrence is marked ``grown`` and keeps no proposal to restore; its card
-        is owed a rebuild, as after any repeat. False when this telling was counted before.
-        """
+        """The captured ``note`` says again what ``under`` holds: one occurrence under it, as every
+        repeat in Anamnema. The note itself is stored already, so the occurrence is marked ``grown``
+        and keeps no proposal to restore; its card is owed a rebuild, as after any repeat. False
+        when this telling was counted before."""
         told = self.store.note(instance, note)
         raw: object = told.get("source_ids") or []
         listed = cast(list[object], raw) if isinstance(raw, list) else []

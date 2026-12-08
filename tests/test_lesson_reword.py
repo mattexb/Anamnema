@@ -89,8 +89,8 @@ def test_the_command_reads_a_checked_routes_file(lessons, tmp_path):
 
 
 def test_a_wrong_lesson_is_retired_once_with_its_history_kept(lessons):
-    # the source project 0.14.0, a task (Matteo, 2026-12-04): a lesson whose rule the owner changed is
-    # wrong; retired, it keeps its notes and history and is never written again.
+    # a lesson whose rule the owner changed is wrong; retired, it keeps its notes and history and is
+    # never written again.
     owner, graph = lessons
     graph.write(owner, document(), 0, tokens(owner, graph))
     answer = retire_lesson(graph, Encoder(), owner, "lesson-one", "the rule changed")
@@ -120,7 +120,7 @@ def test_a_conflict_is_listed_then_settled_by_hand_and_reworded(lessons):
         }
     ]
     args = Namespace(
-        instance=owner, lesson="lesson-one", reason="Matteo, 2026-11-30", statement="Reworded."
+        instance=owner, lesson="lesson-one", reason="the owner, 2026-11-30", statement="Reworded."
     )
     assert run_settle(args, graph.store, Encoder()) == {
         "lesson": "lesson-one",
@@ -157,7 +157,7 @@ def test_http_conflicts_route_lists_only_the_bearers_own(lessons):
 
 
 def test_files_written_before_the_new_keys_still_load(tmp_path):
-    # the source project 0.14.0 adds three optional keys; an operator file without them loads.
+    # Three optional keys were added; an operator file without them loads.
     for name, loader, key in (
         ("retrieval.json", load_retrieval, "replaced_characters"),
         ("memory_service.json", load_service, "lesson_conflicts_path"),
@@ -173,7 +173,7 @@ def test_files_written_before_the_new_keys_still_load(tmp_path):
 
 
 def test_retired_is_final_in_the_guarded_write_and_merge_pairing(lessons):
-    # Elian, 2026-12-04: retired must hold in the storage write, not only in the reads.
+    # Elio, 2026-12-04: retired must hold in the storage write, not only in the reads.
     owner, graph = lessons
     graph.write(owner, document(), 0, tokens(owner, graph))
     retire_lesson(graph, Encoder(), owner, "lesson-one", "the rule changed")

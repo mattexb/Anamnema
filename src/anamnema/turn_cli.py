@@ -1,10 +1,8 @@
 """``anamnema turn``: what stands behind a turn line.
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): ``cli/turn.py``. The owner's
-line at a turn end counts ("3 notes, 1 lesson · 1 left out: faded, never used") and names
-nothing. This prints the delivery log's rows of one message: which notes came on which road,
-which were left out as faded and which the budget held back, each with its text.
-"""
+The owner's line at a turn end counts ("3 notes, 1 lesson · 1 left out: faded, never used") and
+names nothing. This prints the delivery log's rows of one message: which notes came on which road,
+which were left out as faded and which the budget held back, each with its text."""
 
 import argparse
 from pathlib import Path

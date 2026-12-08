@@ -26,7 +26,7 @@ class RenderedBrief:
     tokens_estimated: tuple[int, ...]
     oversized_pages: tuple[int, ...]
     review: str
-    # The notes each page cites, page by page (the source project ledger ``cited`` and ``pages``).
+    # The notes each page cites, page by page.
     cited_pages: tuple[tuple[str, ...], ...] = ()
 
 

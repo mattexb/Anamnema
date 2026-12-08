@@ -37,7 +37,7 @@ class LessonPolicy(StrictModel):
     ruling_kinds: tuple[Nonempty, ...] = ("rule", "decision")
     concept_candidates: Annotated[int, Field(ge=0)] = 10
     # An activity with at most this many live lessons is given whole; a larger one only its
-    # ``concept_candidates`` closest (Matteo, 2026-12-04: never flood the writer).
+    # ``concept_candidates`` closest.
     concept_all_up_to: Annotated[int, Field(ge=0)] = 30
     # A lesson just made that has a twin at the merge similarity goes to the merge judge with it
     # in the same run; optional, so an older operator file still loads.

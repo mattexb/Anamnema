@@ -1,4 +1,4 @@
-"""A compaction's rebuild by groups (the source project rebuild groups, origins and keeps_focus)."""
+"""A compaction's rebuild by groups."""
 
 from typing import Any
 

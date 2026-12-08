@@ -1,9 +1,5 @@
 """The Stop hook's stale check: a memory line the synth called stale or wrong is settled now.
 
-Ported from the source project stalecheck.py (7b8d1c9, alignment feature 3, 2026-11-28): the quote filter
-is Anamnema's ``own_words``, the commands are Anamnema's, and only notes pushed in the session
-are matched until cards are delivered (feature 5); unchanged otherwise.
-
 A stale or wrong note left uncorrected spreads through every later recall, so the correction
 cannot depend on the assistant choosing to make it. In practice, card lines named stale in a
 reply went unrecorded although every memory block ended with the check usage.

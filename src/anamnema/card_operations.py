@@ -22,7 +22,7 @@ class EntityRequest(StrictModel):
     kind: Nonempty | None = None
     note: Nonempty | None = None
     pinned: bool | None = None
-    # With settle: the ambiguous name the note used, now known to mean ``name`` (the source project).
+    # With settle: the ambiguous name the note used, now known to mean ``name``.
     spoken: Nonempty | None = None
 
     @model_validator(mode="after")

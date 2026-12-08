@@ -1,15 +1,14 @@
 """One record per search, for measuring the reranker's cut on real use: a debug switch.
 
-Ported from the source project 0.9.4 (``search_log.py``, a task). The reranker's cut is judged after
-weeks of real searches, as broad-then-narrow pairs; without a record nothing of a search is
-kept but its time. With ``record_searches`` on, each search appends one line to the local day's
-file in ``searches``: the question (clipped), the candidates with their similarity, the first
-page before the reranker, its order with each score, where the cut fell, and what was
-delivered. Ids and numbers only besides the question; a note's text is read from the store.
+The reranker's cut is judged after weeks of real searches, as broad-then-narrow pairs; without a
+record nothing of a search is kept but its time. With ``record_searches`` on, each search appends
+one line to the local day's file in ``searches``: the question (clipped), the candidates with their
+similarity, the first page before the reranker, its order with each score, where the cut fell, and
+what was delivered. Ids and numbers only besides the question; a note's text is read from the store.
 
 Off by default: a record holds the owner's own questions, so an install writes none until its
 owner turns the switch on (the owner's rule, 2026-12-01: a debug switch, true or false, the same
-in the source project and here). The file is private (0600), as the memory log. Writing never fails a
+here). The file is private (0600), as the memory log. Writing never fails a
 search: a folder that cannot be written is logged and the search goes on.
 """
 

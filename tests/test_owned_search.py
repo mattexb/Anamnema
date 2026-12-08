@@ -111,7 +111,7 @@ def test_the_owner_filter_runs_inside_one_wrapped_statement():
 
 
 def test_a_small_assistant_gets_back_only_its_own_rows(graph, monkeypatch):
-    """the source project, 2026-11-30: an assistant with ten notes beside one with 43,000 widened to the
+    """an assistant with ten notes beside one with 43,000 widened to the
     whole index and every foreign row came back each round. Now each round brings back one row
     holding at most ``count`` own results, whatever the crowd."""
     owner, other = "small-" + uuid.uuid4().hex, "crowd-" + uuid.uuid4().hex

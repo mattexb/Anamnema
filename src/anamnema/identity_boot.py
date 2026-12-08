@@ -1,12 +1,10 @@
 """The identity boot file: an assistant's critical identity entries as JSONL, read at session start
 without any database.
 
-Ported from the source project (7b8d1c9, alignment feature 9, 2026-11-28): ``boot_core.py``. Its
-conditions (the source project): the file names its schema and the store revision it was read
-at; exports are serialized so an older one never replaces a newer file; count and content are
-checked against one coherent read; a failed export keeps the last good file, says the snapshot is
-stale and is retried idempotently; session start stays file-only and survives a malformed or
-truncated file.
+Its conditions: the file names its schema and the store revision it was read at; exports are
+serialized so an older one never replaces a newer file; count and content are checked against one
+coherent read; a failed export keeps the last good file, says the snapshot is stale and is retried
+idempotently; session start stays file-only and survives a malformed or truncated file.
 
 Line 1 is the header (``schema``, ``instance``, ``revision``, ``count``, ``sha256`` of the body
 lines, ``exported_at``); every further line is one entry (``uuid``, ``entity``, ``entity_type``,
@@ -122,7 +120,7 @@ def export_boot(
     """Write the boot file from one coherent read (``revision`` and ``rows``). Under the lock: a
     revision older than the file's is refused, an equal one leaves the file as it is, a newer one
     is written to a temporary file, checked, and moved in place, the old file kept as ``.prev``.
-    A failure leaves the last good file, marks it stale and is raised (the source project)."""
+    A failure leaves the last good file, marks it stale and is raised."""
     with _locked(path):
         stale = _sibling(path, ".stale")
         try:

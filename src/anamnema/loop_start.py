@@ -1,4 +1,4 @@
-"""The loop check's start at a compaction, detached (the source project ``cli/hook_events.py``).
+"""The loop check's start at a compaction, detached.
 
 Kept apart from ``loop_cli`` so the window hook, which never loads the store driver, can start
 the check of the window a compaction closed.

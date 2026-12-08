@@ -1,4 +1,4 @@
-"""The loop check of one window or one day (the source project loop port, alignment feature 14)."""
+"""The loop check of one window or one day."""
 
 import json
 import uuid

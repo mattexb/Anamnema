@@ -1,4 +1,4 @@
-"""The notes' concept links in an isolated store (the source project graph_lessons linker port)."""
+"""The notes' concept links in an isolated store."""
 
 import argparse
 import json
@@ -150,7 +150,7 @@ def _proposed(graph: Any, owner: str, name: str) -> ConceptStore:
 
 
 def test_a_merge_moves_the_note_links_and_a_drop_takes_them_off(graph: Any, owner: str) -> None:
-    """the source project review_concept: a merged concept's note links move to the target, keeping their
+    """a merged concept's note links move to the target, keeping their
     origin and where they came from; a dropped one's leave, and the note says why."""
     links = ConceptLinkGraph(graph)
     store = _proposed(graph, owner, "log-rotation")

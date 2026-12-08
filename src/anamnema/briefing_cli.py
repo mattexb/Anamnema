@@ -20,7 +20,7 @@ from anamnema.speech_policy import speech_policy
 
 
 class BriefOrigin(StrictModel):
-    """A subject as first asked, with the selectors it was first given (the source project ``origins``)."""
+    """A subject as first asked, with the selectors it was first given."""
 
     subject: Nonempty
     selectors: tuple[Nonempty, ...]

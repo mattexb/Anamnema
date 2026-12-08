@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anamnema"
-version = "0.3.1.dev10"
+version = "0.3.1.dev11"
 description = "Source-linked memory for AI collaborators"
 requires-python = ">=3.14"
 license = "Apache-2.0"
@@ -63,7 +63,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 "src/anamnema/process_start.py" = ["S603", "S606"]
 
 [tool.coverage.run]
-# Lines and branches (a task, 2026-12-01): 89% -> 99.8%. The floor only rises; what is
+# Lines and branches: 89% -> 99.8%. The floor only rises; what is
 # left uncovered is listed with its reason in docs/APPROVED_EXCEPTIONS.md.
 branch = true
 source = ["anamnema"]

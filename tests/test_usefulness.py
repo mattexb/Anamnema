@@ -1,4 +1,4 @@
-"""Whether a delivered note was used, and fading (the source project usefulness port, feature 13)."""
+"""Whether a delivered note was used, and fading."""
 
 import json
 import uuid
@@ -136,7 +136,7 @@ def test_the_turn_end_judges_a_message_once(tmp_path: Path) -> None:
 
 
 def test_an_incorrect_link_stops_bringing_the_note_and_restore_undoes_it(graph: Any) -> None:
-    """the source project fit: one link judged, the note unchanged, the verdict kept with its history."""
+    """one link judged, the note unchanged, the verdict kept with its history."""
     import argparse
 
     from anamnema.briefing_select import brief_selector, select_briefing
@@ -195,7 +195,7 @@ def test_an_incorrect_link_stops_bringing_the_note_and_restore_undoes_it(graph: 
 
 
 def test_a_faded_note_in_the_search_answer_is_named_in_the_log(tmp_path: Path) -> None:
-    """The log is how the fading level is checked (the source project _deliver)."""
+    """The log is how the fading level is checked."""
     import time
 
     from anamnema.recall_hook import Search, recall_policy, session_context
@@ -215,7 +215,7 @@ def test_a_faded_note_in_the_search_answer_is_named_in_the_log(tmp_path: Path) -
 def test_advice_kinds_never_come_with_a_prompt_and_are_never_judged_for_it(
     tmp_path: Path,
 ) -> None:
-    """the source project prompt_skip_kinds: a failure, principle or rule travels on the action road, as a
+    """a failure, principle or rule travels on the action road, as a
     lesson or a linked note before its action; a prompt brings only the other kinds, and the
     delivery log (what usefulness judges) names only what was shown."""
     import time

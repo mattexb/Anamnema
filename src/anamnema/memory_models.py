@@ -173,7 +173,7 @@ class Correction(StrictModel):
     superseded_by: Nonempty | None = None
     rewrite: Nonempty | None = None
     session: Nonempty | None = None
-    # the source project a task: a check is weighed like a decision. What in the source supports the
+    # a check is weighed like a decision. What in the source supports the
     # note, and each thing in it that speaks against; a partly or wrong check names at least one.
     case_for: Nonempty | None = None
     risks: tuple[Nonempty, ...] | None = None

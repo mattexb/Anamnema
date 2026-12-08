@@ -1,8 +1,5 @@
 """A gate or test suite started in the foreground gets a warning before it runs.
 
-Ported from the source project gate_check.py and gate_check_settings.py (7b8d1c9, alignment feature 4,
-2026-11-28); the settings are a model of Anamnema's action policy.
-
 Lesson-delivery fix M3 (2026-11-27). The rule "gate and suite runs go to the background" is seen in
 the call itself: what runs (``hooks_targets.run_context``) and the call's own ``run_in_background``
 field. So it is checked at the action, every time, and never depends on a lesson being recalled.

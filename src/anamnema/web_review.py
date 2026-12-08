@@ -1,13 +1,12 @@
 """Each fact of a web capture checked against the whole answer it came from.
 
-Ported from the source project (``web_review.py``, a task, 2026-12-02). Matteo, 2026-12-01, after the
-capture of two searches was rated: every fact was right and sourced, yet one read alone claimed
-more than the answer did (it lost the case it held in) and one said nothing at all. Splitting an
-answer into facts is where a condition gets lost, so a second judge call reads the facts beside
-the full answer and gives each a verdict: ``keep`` it, ``condition`` (its text again with the
-answer's condition, case, scope, subject or source put back), or ``drop`` (it says nothing a
-reader could use). The judge is the extraction's own: tool-free, answering a strict schema.
-"""
+The owner, 2026-12-01, after the capture of two searches was rated: every fact was right and
+sourced, yet one read alone claimed more than the answer did (it lost the case it held in) and one
+said nothing at all. Splitting an answer into facts is where a condition gets lost, so a second
+judge call reads the facts beside the full answer and gives each a verdict: ``keep`` it,
+``condition`` (its text again with the answer's condition, case, scope, subject or source put back),
+or ``drop`` (it says nothing a reader could use). The judge is the extraction's own: tool-free,
+answering a strict schema."""
 
 from __future__ import annotations
 

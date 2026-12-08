@@ -47,12 +47,12 @@ def append(path: Path, entry: dict[str, Any]) -> dict[str, Any]:
     if not str(entry.get("what") or "").strip():
         raise SetupError("an oddity needs what happened (--what)")
     line = {**entry, "kind": kind_slug(str(entry.get("kind") or ""))}
-    # The log can hold recalled private material, so it is the owner's only (Elian,
+    # The log can hold recalled private material, so it is the owner's only (Elio,
     # 2026-12-03); a failed write is said, never lost silently.
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Never through a symlink, and tightened on the open file itself, so a log that was
-        # already there with looser modes becomes the owner's only too (Elian).
+        # already there with looser modes becomes the owner's only too (Elio).
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
         descriptor = os.open(path, flags, 0o600)
         os.fchmod(descriptor, 0o600)

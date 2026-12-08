@@ -12,7 +12,7 @@ INIT_PID = 1
 
 
 def test_without_a_briefing_stage_nothing_is_recorded_or_started(tmp_path: Path) -> None:
-    config = _config(tmp_path, "aura")
+    config = _config(tmp_path, "aurum")
     assert config.briefings is None
     assert begin(config, "s1", "100") is None
     config_path = tmp_path / "nightly.json"
@@ -24,11 +24,11 @@ def test_without_a_briefing_stage_nothing_is_recorded_or_started(tmp_path: Path)
 
 
 def test_a_job_owned_by_another_user_still_counts_as_running(tmp_path: Path) -> None:
-    config = _nightly(tmp_path, "aura")
+    config = _nightly(tmp_path, "aurum")
     begin(config, "s1", "100")
-    path = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
+    path = compaction_rebuild.record_path(config.state_directory, "aurum", "s1", "100")
     compaction_rebuild.update(path, pid=INIT_PID)
-    told = lines(config.state_directory, "aura", "s1")
+    told = lines(config.state_directory, "aurum", "s1")
     assert len(told) == 1
     assert "b1, b2" in told[0]
     assert read_record(path)["status"] == RUNNING
@@ -37,13 +37,13 @@ def test_a_job_owned_by_another_user_still_counts_as_running(tmp_path: Path) -> 
 def test_a_finished_rebuild_that_left_nothing_unchanged_has_nothing_to_tell(
     tmp_path: Path,
 ) -> None:
-    config = _nightly(tmp_path, "aura")
+    config = _nightly(tmp_path, "aurum")
     begin(config, "s1", "100")
-    path = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
+    path = compaction_rebuild.record_path(config.state_directory, "aurum", "s1", "100")
     compaction_rebuild.update(path, status=DONE, unchanged=[])
-    assert lines(config.state_directory, "aura", "s1") == []
+    assert lines(config.state_directory, "aurum", "s1") == []
     compaction_rebuild.update(path, unchanged=["b1"])
-    told = lines(config.state_directory, "aura", "s1")
+    told = lines(config.state_directory, "aurum", "s1")
     assert len(told) == 1
     assert "b1 were not rebuilt" in told[0]
-    assert lines(config.state_directory, "aura", "s1") == []
+    assert lines(config.state_directory, "aurum", "s1") == []

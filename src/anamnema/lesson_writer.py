@@ -67,7 +67,7 @@ class ProposedExample(StrictModel):
 
 
 class ProposedConcept(StrictModel):
-    """An activity none of the listed concepts covers (the source project ``propose_instructions``)."""
+    """An activity none of the listed concepts covers."""
 
     definition: str
     aliases: tuple[str, ...] = ()
@@ -97,7 +97,7 @@ class Proposal:
 def answer_schema(policy: LessonPolicy) -> dict[str, Any]:
     """Expose configured vocabulary constraints to generation as well as local validation."""
     schema = LessonAnswer.model_json_schema()
-    # The writer chooses concepts from the list; proposing is the linker's (the source project).
+    # The writer chooses concepts from the list; proposing is the linker's.
     schema["properties"].pop("proposed", None)
     schema["$defs"]["PlacedEpisode"]["properties"]["evidence"]["enum"] = list(policy.evidence_types)
     schema["$defs"]["JudgedContent"]["properties"]["severity"]["enum"] = list(policy.severities)
@@ -209,7 +209,7 @@ class LessonWriter:
             schema=answer_schema(self.policy),
         )
         decided = closed or {}
-        # Only the note-to-concept linker proposes a concept, as in the source project: it reads every
+        # Only the note-to-concept linker proposes a concept, as in it reads every
         # advice note, where the lesson writer sees one batch. A name the writer makes up is
         # refused, never stored.
         rejected = [
@@ -306,7 +306,7 @@ class LessonWriter:
         allowed, refused, renamed = concepts
         result = [
             self._lesson(
-                # A concept whose proposal failed its guard is left off the lesson, as the source project
+                # A concept whose proposal failed its guard is left off the lesson
                 # keeps only known concepts. Any other unknown name rejects the answer.
                 content.model_copy(
                     update={
@@ -383,9 +383,9 @@ def checked_proposals(
     decided: dict[str, str],
     alias_min_characters: int,
 ) -> tuple[list[Proposal], list[dict[str, Any]]]:
-    """The proposals that pass the guard, and the rejected ones with why (the source project
-    ``Linker._proposals``). A name a review dropped or merged already exists as a decision; each
-    accepted one joins the list the next is checked against."""
+    """The proposals that pass the guard, and the rejected ones with why. A name a review dropped or
+    merged already exists as a decision; each accepted one joins the list the next is checked
+    against."""
     accepted: list[Proposal] = []
     rejected: list[dict[str, Any]] = []
     working = vocabulary

@@ -1,15 +1,11 @@
 """The pace of the turn-end reviews, counted in turns and never by the clock.
 
-Ported from the source project review_pace.py (7b8d1c9, alignment feature 3, 2026-11-28), unchanged but
-for the explicit types Anamnema's checker asks.
-
 Review pace is counted in turns, not in time. The suspect batch used to rest 30 minutes and a
-verdict to hold 30
-days; the concept and entity questions came at any turn end. Now one review stop comes every
-``hooks.review_every_turns`` turns of a session and holds all of them, and a verdict holds for
-``hooks.review_verdict_turns`` turns of the synth. The numbers come from the windows processed
-so far: 261 windows, 36 turns each on average, 25 in the middle one, so one stop in a typical
-window. A memory line called stale is still settled at once (``stalecheck``).
+verdict to hold 30 days; the concept and entity questions came at any turn end. Now one review stop
+comes every ``hooks.review_every_turns`` turns of a session and holds all of them, and a verdict
+holds for ``hooks.review_verdict_turns`` turns of the synth. The numbers come from the windows
+processed so far: 261 windows, 36 turns each on average, 25 in the middle one, so one stop in a
+typical window. A memory line called stale is still settled at once (``stalecheck``).
 
 Two counts. A session counts its own turns since its last review stop (``HookState``). The
 synth counts every turn of every session in one file, which is the clock a verdict is held by:

@@ -33,7 +33,7 @@ def owned_nearest(fetch: Callable[[int], list[dict[str, Any]]], count: int) -> l
     ``fetch(limit)`` runs an ``owned_rows`` statement under that candidate budget. Each round
     brings back only the owner's rows: before, every candidate came back to Python, so an
     assistant with ten notes beside one with 43,000 widened to the whole index and received all
-    of them each round (the source project, 2026-11-30: a word search of 3.5 s against a 5 s hook budget).
+    of them each round.
     """
     if count <= 0:
         return []

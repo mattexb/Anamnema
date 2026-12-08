@@ -1,7 +1,6 @@
 """``anamnema usage`` and the hooks' timed runs (``usage``).
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): ``cli/usage`` and the timing
-lines of ``cli/hook_events.py``. A hook run through the command line is timed here and logged
+A hook run through the command line is timed here and logged
 when its recall deployment names a ``log_file``; the hook itself is unchanged.
 """
 

@@ -1,15 +1,14 @@
 """``anamnema link-concepts``: link advice notes to the activities they matter before.
 
-Ported from the source project (7b8d1c9): ``run_link``, ``LinkTarget``, ``_link_batches`` and
-``_dry_link_call`` of ``cli/lessons.py``, and the ``link`` parser. ``--pending`` takes the notes
-owed a judgement, ``--no-fit`` those judged to fit none (for another pass now that one may be
-proposed), ``--notes`` the ones named; ``--status`` only counts. One call per ``batch`` notes.
-Without ``--apply`` every note is judged and nothing is written, not even a proposal. With it,
-each guarded proposal is stored unconfirmed before any link names it, every judged note gets its
-state and links, and the lessons holding notes linked to a proposed concept are linked to it.
+``--pending`` takes the notes owed a judgement, ``--no-fit`` those judged to fit none (for another
+pass now that one may be proposed), ``--notes`` the ones named; ``--status`` only counts. One call
+per ``batch`` notes. Without ``--apply`` every note is judged and nothing is written, not even a
+proposal. With it, each guarded proposal is stored unconfirmed before any link names it, every
+judged note gets its state and links, and the lessons holding notes linked to a proposed concept are
+linked to it.
 
 The command is ``link-concepts`` beside ``link-entities``; it is dry-run by default as that one
-is, where the source project writes unless ``--dry-run``.
+is.
 """
 
 import argparse
@@ -182,7 +181,7 @@ def link_now(
     ids: list[str],
 ) -> dict[str, Any]:
     """Link these notes at once if they are owed it (a capture's or a remembered note); a step
-    that cannot run says so and leaves them owed (the source project ``_chain``)."""
+    that cannot run says so and leaves them owed."""
     if linker is None:
         return {"notes": len(ids), "linked": False, "reason": "no linking model given"}
     try:

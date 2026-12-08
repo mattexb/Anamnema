@@ -3,8 +3,8 @@
 Routes reworded, a wrong lesson retired, a conflict settled.
 
 A route condition too narrow for the action it names keeps a fitting lesson away: in the
-the source project replay of 2026-11-28 a condition naming only "the full gate" kept the lint-first lesson
-from every scoped gate run, and no command could reword it. The reword goes through the same
+In one replay a condition naming only "the full gate" kept a lint-first lesson from every scoped
+gate run, and no command could reword it. The reword goes through the same
 revision- and evidence-guarded judgement write as a model judgement: every route still cites the
 lesson's own episode notes, each note's current source token is checked again, and the passage
 embedding is computed from the new text.
@@ -67,8 +67,7 @@ def retire_lesson(
     """Retire a lesson that is wrong now: never delivered again, its notes and history kept.
 
     A lesson whose rule the owner later changed, or that was a one-time task already done, is
-    wrong, not outdated, and a wrong lesson misleads action (Matteo, 2026-12-04; the source project
-    0.14.0, a task).
+    wrong, not outdated, and a wrong lesson misleads action.
 
     Raises:
         SetupError: No reason.

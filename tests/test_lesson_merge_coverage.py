@@ -240,7 +240,7 @@ def _wide(services: Any) -> None:
 def test_a_lesson_born_with_a_twin_is_judged_beside_it_and_one_without_costs_nothing(
     two: Any,
 ) -> None:
-    # the source project a task: only a lesson just made with a twin at the similarity is judged.
+    # only a lesson just made with a twin at the similarity is judged.
     owner, graph = two
     services, provider = _services(graph, {"merges": [_merge()]})
     _wide(services)
@@ -258,7 +258,7 @@ def test_a_lesson_born_with_a_twin_is_judged_beside_it_and_one_without_costs_not
 
 
 def test_a_newborn_revised_since_or_not_reviewed_is_never_merged_at_birth(two: Any) -> None:
-    # Elian, 2026-12-04: the newborn's eligibility is rechecked, and a lesson in conflict waits
+    # Elio, 2026-12-04: the newborn's eligibility is rechecked, and a lesson in conflict waits
     # for its review instead of being folded into another.
     owner, graph = two
     services, provider = _services(graph, {"merges": [_merge()]})
@@ -346,7 +346,7 @@ def test_an_absorb_of_a_changed_or_retired_lesson_is_refused_whole(two: Any) -> 
 def test_a_birth_merge_that_fails_after_a_merge_reports_what_is_stored(
     two: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Elian, 2026-12-04: after partial progress the result must describe the persisted state.
+    # Elio, 2026-12-04: after partial progress the result must describe the persisted state.
     from anamnema import lesson_merge
 
     owner, graph = two
@@ -410,7 +410,7 @@ def _raw(graph: Any, owner: str, identity: str) -> dict[str, Any]:
 def test_a_merge_that_fails_after_the_kept_write_commits_nothing(
     two: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Elian, 2026-12-04: the kept write, the absorbs and the flags are one transaction.
+    # Elio, 2026-12-04: the kept write, the absorbs and the flags are one transaction.
     from anamnema import lesson_merge
 
     owner, graph = two

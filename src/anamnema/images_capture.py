@@ -1,13 +1,12 @@
 """Pasted pictures waiting for a keep decision.
 
-Ported from the source project (7b8d1c9, alignment feature 10, 2026-11-28): ``images_capture.py``. A picture the owner pastes reaches the
-transcript as a base64 image block on the owner's message, with ``imagePasteIds``; Claude Code's
-own copy vanishes. At each turn end the Stop hook reads the transcript lines written since the
-last turn and saves each new pasted picture, bytes only, to ``<pending_dir>/<session>/<sha256>.
-<ext>`` with a sidecar naming its record and time. Nothing is described or indexed here: the
-assistant keeps a picture (kind and description) or drops it, and the hook blocks the turn until
-it has. Local, so a paste is never lost while the picture folder is out of reach.
-"""
+#A picture the owner pastes reaches the transcript as a base64 image block on the owner's message,
+with ``imagePasteIds``; Claude Code's own copy vanishes. At each turn end the Stop hook reads the
+transcript lines written since the last turn and saves each new pasted picture, bytes only, to
+``<pending_dir>/<session>/<sha256>. <ext>`` with a sidecar naming its record and time. Nothing is
+described or indexed here: the assistant keeps a picture (kind and description) or drops it, and the
+hook blocks the turn until it has. Local, so a paste is never lost while the picture folder is out
+of reach."""
 
 import base64
 import json

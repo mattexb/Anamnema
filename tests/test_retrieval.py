@@ -152,8 +152,8 @@ def test_an_unwritable_search_folder_is_logged_not_raised(tmp_path, caplog):
 
 
 def test_about_now_a_replaced_note_is_one_line_and_a_past_date_reads_it_whole(graph):
-    # the source project 0.14.0, a task (Matteo, 2026-12-03): the current note comes first; the
-    # replaced one is only named, so no hook pushes it, and a past date still reads it.
+    # the current note comes first; the replaced one is only named, so no hook pushes it, and a past
+    # date still reads it.
     instance = "replaced-" + uuid.uuid4().hex
     old = note(instance, "note-one", text="Retention is seven days. " + "x" * 300)
     new = note(instance, "note-two", text="Retention is fourteen days.")

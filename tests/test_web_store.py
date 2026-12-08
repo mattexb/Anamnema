@@ -218,7 +218,7 @@ def test_at_most_the_cap_of_web_notes_reach_a_prompt() -> None:
 
 
 def test_one_bad_facts_file_moves_aside_and_the_next_is_stored(web: Any, tmp_path: Path) -> None:
-    """Vela's review W-4: a file wrong in itself goes to stuck with its error; storing goes on."""
+    """a file wrong in itself goes to stuck with its error; storing goes on."""
     _, _, storer, _ = web
     bad = facts_file(tmp_path, "bad", [fact("Broken.")])
     data = json.loads(bad.read_text(encoding="utf-8"))
@@ -234,14 +234,14 @@ def test_one_bad_facts_file_moves_aside_and_the_next_is_stored(web: Any, tmp_pat
 
 @pytest.mark.parametrize("typo", ["2026-02-30", "2026-13", "2026-00-10"])
 def test_a_date_the_calendar_lacks_is_not_stated(typo: str) -> None:
-    """Vela's review W-5: a model's typo is kept as not stated and orders nothing."""
+    """a model's typo is kept as not stated and orders nothing."""
     assert not stated(typo, POLICY)
     assert page_date(typo, POLICY) == POLICY.not_stated
     assert older_of(typo, "2025-01", POLICY) is None
 
 
 def test_a_said_note_never_pairs_with_a_web_note(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Vela's review W-1: the ordinary repeat merge leaves web notes out for a non-web note."""
+    """the ordinary repeat merge leaves web notes out for a non-web note."""
     stored = {
         "web-1": {"id": "web-1", "kind": "web", "status": "active"},
         "fact-1": {"id": "fact-1", "kind": "fact", "status": "active"},

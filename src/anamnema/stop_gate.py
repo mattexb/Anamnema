@@ -14,8 +14,6 @@ The batch waits in two cases, both observable:
 An explicit stop or pause from the owner wins over the batch: the Stop hook never runs while a
 turn is already held open, and a block only points at a file.
 
-Ported from the source project stopgate.py (7b8d1c9, alignment feature 3, 2026-11-28), unchanged but
-for the quote filter, which is Anamnema's ``own_words``.
 """
 
 from __future__ import annotations
@@ -157,13 +155,12 @@ def read_gate(
     """Read the transcript: open launches, unreconciled ones, and whether this turn is a go.
 
     The whole transcript is never read: at 499 MB it took 4.5-5 s and the Stop hook missed its
-    deadline.
-    ``cache`` keeps what was found and where the last read ended, so each turn reads only what
-    the transcript gained since; without one, or on the first read, only the last
-    ``FIRST_SCAN_BYTES`` are read (a launch older than that is past ``stale_hours`` anyway).
-    Only lines carrying a marker are parsed. The owner's last message is read from the tail. An
-    unreadable transcript opens the gate: the batch must never be withheld for good because a
-    file could not be read.
+    deadline. ``cache`` keeps what was found and where the last read ended, so each turn reads only
+    what the transcript gained since; without one, or on the first read, only the last
+    ``FIRST_SCAN_BYTES`` are read (a launch older than that is past ``stale_hours`` anyway). Only
+    lines carrying a marker are parsed. The owner's last message is read from the tail. An
+    unreadable transcript opens the gate: the batch must never be withheld for good because a file
+    could not be read.
     """
     try:
         size = transcript.stat().st_size

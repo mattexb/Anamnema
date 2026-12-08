@@ -43,7 +43,7 @@ from anamnema.subject_reminder import subject_reminder
 from anamnema.web_notes import WEB_KIND, WebNotesPolicy, cap_web, web_line, web_notes_policy
 
 WORD = re.compile(r"\w+")
-# Text a prompt quotes rather than says (the source project dialogue.py, 2026-10-26).
+# Text a prompt quotes rather than says.
 FENCED = re.compile(r"```(?:(?!```)(?!\n\Z).)*(?:```|$)", re.DOTALL)
 QUOTED_LINE = re.compile(r"^\s*>.*$", re.MULTILINE)
 QUOTED_SPAN = re.compile(r"\"[^\"\n]+\"|“[^”\n]+”")
@@ -98,7 +98,7 @@ class RecallPolicy(HookPolicy):
     missed_kept: int = Field(gt=0)
     push_similarity: float = Field(gt=0, le=1)
     # Advice kinds never brought with a prompt: they travel on the action road, as lessons and
-    # linked notes before the action they matter for (the source project prompt_skip_kinds).
+    # linked notes before the action they matter for.
     prompt_skip_kinds: tuple[Nonempty, ...] = ("failure", "principle", "rule")
     max_response_bytes: int = Field(gt=0)
     max_notes: int = Field(gt=0)
@@ -117,18 +117,18 @@ class RecallDeployment(StrictModel):
     service_config: Path | None = None
     # Where each session's hook state lives; without it every prompt is searched afresh.
     state_dir: Path | None = None
-    # Where the session's briefings are held, so the subject question names them (the source project).
+    # Where the session's briefings are held, so the subject question names them.
     briefing_root: Path | None = None
     stack_root: Path | None = None
-    # The nightly chain's configuration, so a compaction rebuilds the held briefings (the source project).
+    # The nightly chain's configuration, so a compaction rebuilds the held briefings.
     finish_config: Path | None = Field(
         default=None, validation_alias=AliasChoices("finish_config", "nightly_config")
     )
     # The continuity deployment the session's briefing reads are owed under (carry-over).
     continuity_config: Path | None = None
-    # Where the loop check of each window closed by a compaction is written (the source project loop).
+    # Where the loop check of each window closed by a compaction is written.
     loop_reports: Path | None = None
-    # The memory log each hook run appends one line to, for ``usage`` (the source project ``log_file``).
+    # The memory log each hook run appends one line to, for ``usage``.
     log_file: Path | None = None
     # The store's memory configuration, for the commands a hook starts (the loop check).
     memory_config: Path | None = None
@@ -188,7 +188,7 @@ def recall_binding(
 def in_session_folder(cwd: object) -> bool:
     """Whether a hook names the absolute folder its Claude session works in.
 
-    The memory serves the user in every project, as the source project does: a session is not
+    The memory serves the user in every project: a session is not
     tied to the deployment ``cwd``, which is only where the services and workers run.
     The clean VM test of 0.3.0 found recall, notes and lessons silent in every real
     project while they were tied to it. A hook with no usable folder stays quiet.
@@ -202,7 +202,7 @@ def question_of(payload: object, deployment: RecallDeployment, policy: RecallPol
     if prompt is None or len(prompt) < policy.min_prompt_characters:
         return None
     # A request too short to carry a subject ("yes, fix it") brings nothing, its quoted or
-    # pasted text left out of the count (the source project ``split_quoted``; in one measured evening,
+    # pasted text left out of the count (in one measured evening,
     # messages under 8 words brought 19 of 93 notes).
     if len(WORD.findall(own_words(prompt))) < policy.min_prompt_words:
         return None
@@ -212,8 +212,8 @@ def question_of(payload: object, deployment: RecallDeployment, policy: RecallPol
 def prompt_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
     """The owner's prompt, or None for a hook without a folder or a skipped prefix.
 
-    A short prompt still names people: a name brings its card whatever the prompt's length
-    (the source project: "a message under min_prompt_words brings no notes; a name still brings its card").
+     A short prompt still names people: a name brings its card whatever the prompt's length
+    .
     """
     if not isinstance(payload, dict):
         raise SetupError("Claude hook input must be an object")
@@ -264,9 +264,9 @@ def _note_line(note: dict[str, Any], max_characters: int, web: WebNotesPolicy, t
         return web_line(note, text, today, web)
     said = (note.get("said_at") or "date unknown") + origin(note, date.fromisoformat(today))
     status = "" if note.get("status") in (None, "active") else f", {note['status']}"
-    # A note's pictures go right after its kind, so a cut line keeps them (the source project
-    # ``with_pictures``); a found picture is a line of its own, with no date.
-    # What its repeats added (a date, a source, a caveat) follows the text.
+    # A note's pictures go right after its kind, so a cut line keeps them; a found picture is a line
+    # of its own, with no date. What its repeats added (a date, a source, a caveat) follows the
+    # text.
     also = f" also: {'; '.join(note['also'])}." if note.get("also") else ""
     head = f"- [{note.get('kind', 'note')}{status}{picture_mark(note)}] {text}{also}"
     dated = "" if note.get("kind") == PICTURE else f" ({said})"
@@ -285,7 +285,7 @@ def note_lines(
     taken for a fact.
 
     ``max_context_bytes`` bounds this one context, header included; ``budget`` is what is left of
-    the session's and counts the note lines only, as they are spent (the source project ``_deliver``).
+    the session's and counts the note lines only, as they are spent.
     """
     lines: list[str] = []
     ids: list[str] = []
@@ -420,10 +420,10 @@ def retry_missed(
     search: Search,
     policy: RecallPolicy,
 ) -> tuple[list[dict[str, Any]], tuple[MissedSearch, ...]]:
-    """Every search still waiting, tried against an answered prompt (the source project ``_missed_notes``).
+    """Every search still waiting, tried against an answered prompt.
 
     Its notes come only while the prompt is on its subject. A search that answers leaves the
-    queue either way, as in the source project (shown, or past its subject); one that fails again counts a
+    queue either way (shown, or past its subject); one that fails again counts a
     try and stays until ``missed_retries``; one the hook's time cannot reach waits untried.
     """
     notes: list[dict[str, Any]] = []
@@ -454,10 +454,10 @@ def suspected_notes(path: Path) -> dict[str, str]:
 
 def session_context(question: str, path: Path, search: Search, policy: RecallPolicy) -> str:
     """The notes for a prompt that changes the subject, never one already brought this session,
-    within what is left of the session's budget (the source project ``_prompt_notes``, ``_deliver``).
+    within what is left of the session's budget.
 
     A search that gets no answer is kept and retried at the next prompts; its notes come only
-    while the new prompt is still on its subject (the source project ``_missed_notes``).
+    while the new prompt is still on its subject.
     """
     state = load_session(path)
     try:
@@ -473,7 +473,7 @@ def session_context(question: str, path: Path, search: Search, policy: RecallPol
     notes = [] if same else list(cast(list[dict[str, Any]], found.get("notes") or []))
     earlier_notes, missed = retry_missed(state.missed, vector, search, policy)
     notes += earlier_notes
-    # A note that faded (judged often, never used) no longer comes on a message (the source project).
+    # A note that faded (judged often, never used) no longer comes on a message.
     # Before anything is counted: a skipped kind is never delivered nor judged for its use.
     unique = {str(n.get("id")): n for n in shown(notes, policy)}.values()
     fresh = [n for n in unique if n.get("id") not in state.pushed and not n.get("faded")]
@@ -489,7 +489,7 @@ def session_context(question: str, path: Path, search: Search, policy: RecallPol
         last_vector=state.last_vector if same else vector,
         missed=missed,
     )
-    # The notes the session's budget left out, named on the row (the source project omitted_for_budget).
+    # The notes the session's budget left out, named on the row.
     held = [str(n.get("id")) for n in fresh[: policy.max_notes] if str(n.get("id")) not in ids]
     turn = (state.messages, state.windows)
     record_delivery(path, PROMPT_CHANNEL, turn, ids, sunk, omitted_for_budget=held)
