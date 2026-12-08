@@ -76,7 +76,7 @@ def test_an_attribute_that_is_not_one_bounded_line_is_refused(store: SecretStore
 
 @pytest.mark.parametrize("value", ["", "a\x00b", "x" * 17])
 def test_an_empty_nul_or_oversize_value_is_never_stored(store: SecretStore, value: str) -> None:
-    with pytest.raises(SecretError, match="empty, contains NUL"):
+    with pytest.raises(SecretError, match="db:password: the value is empty, holds NUL"):
         store.store("db", "password", value)
 
 
@@ -86,16 +86,16 @@ def test_a_failed_or_unverified_store_is_an_error(store: SecretStore, tool: Fake
         store.store("db", "password", "s3cret")
     del tool.fail["store"]
     tool.change_on_store = True
-    with pytest.raises(SecretError, match="differs on read-back"):
+    with pytest.raises(SecretError, match="read-back differs"):
         store.store("db", "password", "s3cret")
     tool.change_on_store = False
     tool.fail["lookup"] = (1, "")
-    with pytest.raises(SecretError, match="store verification failed"):
+    with pytest.raises(SecretError, match="store not verified"):
         store.store("db", "password", "s3cret")
 
 
 def test_a_missing_or_oversize_value_is_not_returned(store: SecretStore, tool: FakeTool) -> None:
-    with pytest.raises(SecretError, match="credential unavailable"):
+    with pytest.raises(SecretError, match="db:password is unavailable"):
         store.lookup("db", "password")
     tool.items[("service", "demo", "entry", "db", "field", "password")] = "x" * 17
     with pytest.raises(SecretError, match="byte limit"):
@@ -116,7 +116,7 @@ def test_a_clear_that_fails_or_leaves_the_item_is_an_error(
     with pytest.raises(SecretError, match="clear failed"):
         store.clear("db", "password")
     tool.fail["clear"] = (0, "")
-    with pytest.raises(SecretError, match="still present"):
+    with pytest.raises(SecretError, match="db:password is still present"):
         store.clear("db", "password")
 
 
