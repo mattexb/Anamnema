@@ -407,6 +407,23 @@ def test_a_credential_that_cannot_be_a_bearer_token_is_refused(system, token):
         system.apply(allow_downloads=False, through="services")
 
 
+def test_doctor_reads_health_units_and_hooks_without_changing_them(system):
+    system.check_health()
+    assert system.health.requests == [(system.service.health_path, "Bearer synthetic-bearer")]
+    assert system.application_units_wanted() == [
+        "anamnema-capture.service",
+        "anamnema-memory.service",
+    ]
+    assert system.hooks_changed() is True
+    system.apply(allow_downloads=False, through="hooks")
+    assert system.hooks_changed() is False
+    assert record_profile(system) == str(system.profile_path)
+
+
+def record_profile(system) -> str:
+    return json.loads(settings_files.text("installation.json"))["profile"]
+
+
 def test_hooks_are_registered_in_the_claude_settings(system):
     report = system.apply(allow_downloads=False, through="hooks")
     assert report["completed"][-1] == "hooks"
