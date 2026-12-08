@@ -61,14 +61,14 @@ def first_mentions(
         found = ask(url, body, bearer, policy)
     except SetupError:
         return None
-    brought, asked = _names(found.get("brought")), _names(found.get("asked"))
+    brought, asked = answer_names(found.get("brought")), answer_names(found.get("asked"))
     record_cards(path, brought, asked, own=budget is not None)
     context = found.get("context")
     return context if isinstance(context, str) and context else None
 
 
-def _names(value: object) -> list[str]:
-    """Names from the service's answer; anything else is no name."""
+def answer_names(value: object) -> list[str]:
+    """The names in a service answer's list; anything else is no name."""
     if not isinstance(value, list):
         return []
     return [item for item in cast(list[object], value) if isinstance(item, str)]

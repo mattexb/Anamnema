@@ -15,9 +15,9 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Literal, Self, TextIO, cast
+from typing import Any, Literal, TextIO, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from anamnema import recall_hook
 from anamnema.delivery_log import RESULT_CHANNEL, record_delivery
@@ -32,13 +32,13 @@ from anamnema.hook_session import (
 )
 from anamnema.recall_hook import Fetch, RecallDeployment, note_lines, recall_deployment
 from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
+from anamnema.setup_config import Nonempty, SetupError, load_policy
 
 FAILURE_EVENT = "PostToolUseFailure"
 SUCCESS_EVENT = "PostToolUse"
 
 
-class ResultHookPolicy(StrictModel):
+class ResultHookPolicy(recall_hook.HookPolicy):
     native_events: tuple[Literal["PostToolUse", "PostToolUseFailure"], ...] = Field(min_length=1)
     native_fields: dict[Literal["event", "tool", "response", "error", "cwd", "session"], Nonempty]
     action_tools: tuple[Nonempty, ...] = Field(min_length=1)
@@ -52,9 +52,6 @@ class ResultHookPolicy(StrictModel):
     session_characters: int = Field(gt=0)
     push_similarity: float = Field(gt=0, le=1)
     retry_seconds: float = Field(ge=0, allow_inf_nan=False)
-    max_input_bytes: int = Field(gt=0)
-    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
-    hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_response_bytes: int = Field(gt=0)
     max_notes: int = Field(gt=0)
     max_note_characters: int = Field(gt=0)
@@ -62,12 +59,6 @@ class ResultHookPolicy(StrictModel):
     header: Nonempty
     failure_title: Nonempty
     warning_title: Nonempty
-
-    @model_validator(mode="after")
-    def request_inside_hook(self) -> Self:
-        if self.request_timeout_seconds >= self.hook_timeout_seconds:
-            raise ValueError("the service request must end before the hook timeout")
-        return self
 
 
 def result_hook_policy(path: Path | None = None) -> ResultHookPolicy:
@@ -187,11 +178,8 @@ def run_result(
     ask: Fetch = recall_hook.fetch,
 ) -> dict[str, Any]:
     """Native output: context, nothing, or a visible non-blocking notice on failure."""
-    raw = stream.read(policy.max_input_bytes + 1)
     try:
-        if len(raw.encode("utf-8")) > policy.max_input_bytes:
-            raise SetupError("Claude hook input exceeds configured bound")
-        payload = json.loads(raw)
+        payload = recall_hook.read_hook_input(stream, policy.max_input_bytes)
         found = failure_of(payload, deployment, policy)
         if found is None:
             return {}

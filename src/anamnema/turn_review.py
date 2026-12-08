@@ -27,11 +27,12 @@ is decided here: the assistant reads each source and records a check, or defers 
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Self, TextIO, cast
+from typing import Any, TextIO, cast
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, ValidationError
 
 from anamnema import check_queue, concept_review, oddities, recall_hook, review_pace
 from anamnema.archive_models import digest
@@ -48,8 +49,8 @@ from anamnema.lesson_review import lesson_review
 from anamnema.private_files import PrivateFiles
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.retrieval_config import load_retrieval
-from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
+from anamnema.service_config import ServiceSettings, load_service
+from anamnema.setup_config import Nonempty, SetupError, load_policy
 from anamnema.stale_check import stale_review
 from anamnema.stop_gate import read_gate
 from anamnema.turn_line import owner_line
@@ -73,13 +74,10 @@ READING = (
 FILES = PrivateFiles(0o700, 0o600, ".turn-review-")
 
 
-class TurnReviewPolicy(StrictModel):
+class TurnReviewPolicy(recall_hook.HookPolicy):
     """the source project' hook settings for the turn-end review, under the same names."""
 
     native_event: Nonempty
-    max_input_bytes: int = Field(gt=0)
-    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
-    hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_response_bytes: int = Field(gt=0)
     check_queue_file: Nonempty
     check_batch: int = Field(gt=0)
@@ -117,18 +115,6 @@ class TurnReviewPolicy(StrictModel):
     # which names no folder, so nothing is saved until the operator names one.
     images_policy: Path | None = None
 
-    @model_validator(mode="after")
-    def request_inside_hook(self) -> Self:
-        if self.request_timeout_seconds >= self.hook_timeout_seconds:
-            raise ValueError("the service request must end before the hook timeout")
-        return self
-
-
-class ReviewSettings(TurnReviewPolicy):
-    """The policy with the deployment's state folder, as the stale check reads them."""
-
-    state_dir: Path
-
 
 def turn_review_policy(path: Path | None = None) -> TurnReviewPolicy:
     return load_policy(
@@ -159,6 +145,29 @@ def review_binding(
     )
 
 
+@dataclass(frozen=True)
+class ServiceRoutes:
+    """Every memory-service route the turn-end review asks."""
+
+    notes: str
+    concepts: str
+    questions: str
+    conflicts: str
+    usefulness: str
+
+    @classmethod
+    def of(cls, service: ServiceSettings) -> ServiceRoutes:
+        """The routes of this service."""
+        base = service.bind.url()
+        return cls(
+            service.bind.url(service.notes_batch_path),
+            service.bind.url(service.concepts_path),
+            f"{base}{service.entity_questions_path}",
+            f"{base}{service.lesson_conflicts_path}",
+            f"{base}{service.usefulness_path}",
+        )
+
+
 class ServiceNotes:
     """The note reads the review needs, through the memory service's batch route.
 
@@ -168,28 +177,17 @@ class ServiceNotes:
     """
 
     def __init__(
-        self,
-        url: str,
-        bearer: str,
-        ask: Fetch,
-        policy: TurnReviewPolicy,
-        concepts_url: str | None = None,
+        self, routes: ServiceRoutes, bearer: str, ask: Fetch, policy: TurnReviewPolicy
     ) -> None:
-        self.url, self.bearer, self.ask, self.policy = url, bearer, ask, policy
-        self.concepts_url = concepts_url
-        self.questions_url: str | None = None
-        self.conflicts_url: str | None = None
-        self.usefulness_url: str | None = None
+        self.routes, self.bearer, self.ask, self.policy = routes, bearer, ask, policy
         self._read: dict[str, dict[str, Any] | None] = {}
         self._calls = 0
         self._unconfirmed: list[dict[str, Any]] | None = None
 
     def entity_questions(self) -> dict[str, list[dict[str, Any]]]:
         """The open entity questions, at most ``concept_review_limit`` of each (the source project)."""
-        if self.questions_url is None:
-            raise SetupError("the entity review needs the service's questions route")
         body: dict[str, JsonValue] = {"limit": self.policy.concept_review_limit}
-        found = self.ask(self.questions_url, body, self.bearer, self.policy)
+        found = self.ask(self.routes.questions, body, self.bearer, self.policy)
         return {
             kind: cast(list[dict[str, Any]], found.get(kind) or [])
             for kind in ("ambiguous", "unconfirmed", "moves")
@@ -197,30 +195,24 @@ class ServiceNotes:
 
     def lesson_conflicts(self) -> list[dict[str, Any]]:
         """The lessons in conflict, at most ``concept_review_limit`` (the source project 0.14.0)."""
-        if self.conflicts_url is None:
-            raise SetupError("the lesson review needs the service's conflicts route")
         body: dict[str, JsonValue] = {"limit": self.policy.concept_review_limit}
-        found = self.ask(self.conflicts_url, body, self.bearer, self.policy)
+        found = self.ask(self.routes.conflicts, body, self.bearer, self.policy)
         return cast(list[dict[str, Any]], found.get("conflicts") or [])
 
     def usefulness(self, answer: str, notes: list[str], first: bool) -> dict[str, Any]:
         """Judge one message's prompt notes against its answer, through the service."""
-        if self.usefulness_url is None:
-            raise SetupError("the use judgement needs the service's usefulness route")
         body: dict[str, JsonValue] = {
             "answer": answer,
             "notes": list[JsonValue](notes),
             "first": first,
         }
-        return self.ask(self.usefulness_url, body, self.bearer, self.policy)
+        return self.ask(self.routes.usefulness, body, self.bearer, self.policy)
 
     def unconfirmed(self) -> list[dict[str, Any]]:
         """The memory's unconfirmed proposals, read once per turn end."""
         if self._unconfirmed is None:
-            if self.concepts_url is None:
-                raise SetupError("the concept review needs the service's concepts route")
             body: dict[str, JsonValue] = {"unconfirmed_only": True}
-            found = self.ask(self.concepts_url, body, self.bearer, self.policy)
+            found = self.ask(self.routes.concepts, body, self.bearer, self.policy)
             self._unconfirmed = cast(list[dict[str, Any]], found.get("concepts") or [])
         return self._unconfirmed
 
@@ -233,7 +225,7 @@ class ServiceNotes:
             chunk = wanted[at : at + size]
             self._calls += 1
             body: dict[str, JsonValue] = {"notes": list[JsonValue](chunk)}
-            found = self.ask(self.url, body, self.bearer, self.policy)
+            found = self.ask(self.routes.notes, body, self.bearer, self.policy)
             notes = cast(list[dict[str, Any]], found.get("notes") or [])
             by_id = {str(n.get("id")): n for n in notes}
             for identity in chunk:
@@ -370,16 +362,7 @@ def turn_end(
     due = review_pace.due(state.review_turns + 1, policy.review_every_turns)
     record_session(path, (), 0, review_turns=0 if due else state.review_turns + 1)
     recent = list(state.pushed[-policy.max_notes_read :])
-    settings = ReviewSettings(**policy.model_dump(), state_dir=state_dir)
-    stale = stale_review(
-        store,
-        deployment.instance,
-        settings,
-        str(session),
-        payload,
-        (recent, []),
-        datetime.now(UTC),
-    )
+    stale = stale_review(store, policy, state_dir, str(session), payload, recent, datetime.now(UTC))
     turn = {
         "instance": deployment.instance,
         "session": str(session),
@@ -452,24 +435,15 @@ def run_review(
     ask: Fetch = recall_hook.fetch,
 ) -> dict[str, Any]:
     """Native Stop output: a block pointing at the review pages, or nothing; never an error."""
-    raw = stream.read(policy.max_input_bytes + 1)
     try:
-        if len(raw.encode("utf-8")) > policy.max_input_bytes:
-            raise SetupError("Claude hook input exceeds configured bound")
-        payload = json.loads(raw)
+        payload = recall_hook.read_hook_input(stream, policy.max_input_bytes)
         if not isinstance(payload, dict) or not recall_hook.in_session_folder(
             cast(dict[str, Any], payload).get("cwd")
         ):
             return {}
         service = load_service(deployment.service_config)
-        url = service.bind.url(service.notes_batch_path)
-        concepts = service.bind.url(service.concepts_path)
         bearer = recall_hook.service_bearer(deployment, service)
-        store = ServiceNotes(url, bearer, ask, policy, concepts)
-        base = service.bind.url()
-        store.questions_url = f"{base}{service.entity_questions_path}"
-        store.conflicts_url = f"{base}{service.lesson_conflicts_path}"
-        store.usefulness_url = f"{base}{service.usefulness_path}"
+        store = ServiceNotes(ServiceRoutes.of(service), bearer, ask, policy)
         reason = turn_end(cast(dict[str, Any], payload), deployment, refresh, policy, store)
         told = turn_told(cast(dict[str, Any], payload), deployment, refresh)
     except (SetupError, json.JSONDecodeError, OSError) as exc:

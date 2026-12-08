@@ -54,33 +54,39 @@ def record_delivery(
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def _prompt_row(line: str, message: int, window: int) -> dict[str, Any] | None:
-    """The log row of this prompt message and window, None for any other or unreadable line."""
-    try:
-        found = json.loads(line)
-    except ValueError:
-        return None
-    if not isinstance(found, dict):
-        return None
-    row = cast(dict[str, Any], found)
-    if row.get("channel") != PROMPT_CHANNEL or row.get("message") != message:
-        return None
-    if row.get("window") != window:
-        return None
-    return row
-
-
-def turn_notes(state_path: Path, message: int, window: int) -> list[str]:
-    """The notes the prompt delivered with this message of this window."""
-    path = delivery_path(state_path)
+def logged(path: Path) -> list[dict[str, Any]]:
+    """A JSON-lines log's rows, oldest first; a line that is not a row is skipped, and a log
+    that cannot be read has none."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
-    notes: list[str] = []
+    rows: list[dict[str, Any]] = []
     for line in lines:
-        row = _prompt_row(line, message, window)
-        for note in cast(list[object], row.get("notes") or []) if row else []:
-            if str(note) not in notes:
-                notes.append(str(note))
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(cast(dict[str, Any], row))
+    return rows
+
+
+def row_ids(row: dict[str, Any], key: str) -> list[str]:
+    """The ids a row lists under ``key``; anything but a list is none."""
+    value = row.get(key)
+    return [str(i) for i in cast(list[object], value)] if isinstance(value, list) else []
+
+
+def turn_notes(state_path: Path, message: int, window: int) -> list[str]:
+    """The notes the prompt delivered with this message of this window."""
+    notes: list[str] = []
+    for row in logged(delivery_path(state_path)):
+        if (row.get("channel"), row.get("message"), row.get("window")) != (
+            PROMPT_CHANNEL,
+            message,
+            window,
+        ):
+            continue
+        notes += [note for note in row_ids(row, "notes") if note not in notes]
     return notes

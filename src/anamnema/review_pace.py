@@ -19,6 +19,7 @@ synth counts every turn of every session in one file, which is the clock a verdi
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import tempfile
 from collections.abc import Generator
@@ -109,3 +110,17 @@ def held(note: str, known: dict[str, int], now: int, hold: int) -> bool:
     briefing review raises about it. A note with no verdict on record holds nothing.
     """
     return note in known and now - known[note] <= hold
+
+
+def new_page(folder: Path, name: str, key: list[str], text: str) -> Path | None:
+    """Write ``<name>.md`` in ``folder`` and return it, unless this same ``key`` set was shown
+    last time; a review is pointed at once per new set, never again for the same one."""
+    digest = hashlib.sha256(json.dumps(key).encode("utf-8")).hexdigest()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    seen = folder / f"{name}.seen"
+    if seen.exists() and seen.read_text(encoding="utf-8").strip() == digest:
+        return None
+    page = folder / f"{name}.md"
+    page.write_text(text, encoding="utf-8")
+    seen.write_text(digest, encoding="utf-8")
+    return page

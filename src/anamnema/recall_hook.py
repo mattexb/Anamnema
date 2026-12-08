@@ -51,10 +51,40 @@ UNREACHABLE = "memory service unreachable"
 HTTP_ERROR_FIRST = 400
 
 
-class RecallPolicy(StrictModel):
+class HookPolicy(StrictModel):
+    """What every hook that asks the memory service shares: its input bound and its time.
+
+    The service request must end before Claude Code's hook timeout, or the hook is killed with
+    the answer on the way.
+    """
+
+    max_input_bytes: int = Field(gt=0)
+    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+    hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def request_inside_hook(self) -> Self:
+        if self.request_timeout_seconds >= self.hook_timeout_seconds:
+            raise ValueError("the service request must end before the hook timeout")
+        return self
+
+
+def read_hook_input(stream: TextIO, max_bytes: int) -> Any:
+    """The hook's JSON input, refused past ``max_bytes``.
+
+    Raises:
+        SetupError: When the input is longer than ``max_bytes``.
+        json.JSONDecodeError: When it is not JSON.
+    """
+    raw = stream.read(max_bytes + 1)
+    if len(raw.encode("utf-8")) > max_bytes:
+        raise SetupError("Claude hook input exceeds configured bound")
+    return json.loads(raw)
+
+
+class RecallPolicy(HookPolicy):
     native_event: Literal["UserPromptSubmit"]
     native_fields: dict[Literal["event", "prompt", "cwd", "session"], Nonempty]
-    max_input_bytes: int = Field(gt=0)
     min_prompt_characters: int = Field(ge=0)
     min_prompt_words: int = Field(ge=0)
     max_question_characters: int = Field(gt=0)
@@ -70,19 +100,11 @@ class RecallPolicy(StrictModel):
     # Advice kinds never brought with a prompt: they travel on the action road, as lessons and
     # linked notes before the action they matter for (the source project prompt_skip_kinds).
     prompt_skip_kinds: tuple[Nonempty, ...] = ("failure", "principle", "rule")
-    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
-    hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_response_bytes: int = Field(gt=0)
     max_notes: int = Field(gt=0)
     max_note_characters: int = Field(gt=0)
     max_context_bytes: int = Field(gt=0)
     header: Nonempty
-
-    @model_validator(mode="after")
-    def request_inside_hook(self) -> Self:
-        if self.request_timeout_seconds >= self.hook_timeout_seconds:
-            raise ValueError("the service request must end before the hook timeout")
-        return self
 
 
 class RecallDeployment(StrictModel):
@@ -343,18 +365,14 @@ def fetch(url: str, body: dict[str, JsonValue], bearer: str, policy: FetchBounds
     return cast(dict[str, Any], data)
 
 
-def _bearer(deployment: RecallDeployment, service: ServiceSettings) -> str:
+def service_bearer(deployment: RecallDeployment, service: ServiceSettings) -> str:
+    """The same instance access rule for every hook that asks the memory service."""
     access = [a for a in service.access if a.instance == deployment.instance]
     if len(access) != 1:
         raise SetupError("memory service has no access entry for this instance")
     setup = load_config(deployment.config)
     keyring = SecretService(setup.keyring, archive_settings(deployment.archive_config))
     return keyring.lookup(access[0].entry, access[0].field)
-
-
-def service_bearer(deployment: RecallDeployment, service: ServiceSettings) -> str:
-    """The same instance access rule for every hook that asks the memory service."""
-    return _bearer(deployment, service)
 
 
 class HookSearchBounds(FetchBounds, Protocol):
@@ -522,18 +540,15 @@ def run_recall(
 ) -> dict[str, Any]:
     """Native output: context, nothing, or a visible non-blocking notice on failure."""
     started = time.monotonic()
-    raw = stream.read(policy.max_input_bytes + 1)
     try:
-        if len(raw.encode("utf-8")) > policy.max_input_bytes:
-            raise SetupError("Claude hook input exceeds configured bound")
-        payload = json.loads(raw)
+        payload = read_hook_input(stream, policy.max_input_bytes)
         question = question_of(payload, deployment, policy)
         prompt = prompt_of(payload, deployment, policy)
         if prompt is None:
             return {}
         service = load_service(deployment.service_config)
         url = service.bind.url(service.search_path)
-        bearer = _bearer(deployment, service)
+        bearer = service_bearer(deployment, service)
         path = (
             state_path(deployment.state_dir, payload.get(policy.native_fields["session"]))
             if deployment.state_dir

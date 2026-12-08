@@ -17,6 +17,7 @@ from pydantic import Field, ValidationError
 from anamnema.archive_models import digest
 from anamnema.briefing_files import BriefFiles
 from anamnema.briefing_stack import StackPolicy, StackState
+from anamnema.delivery_log import logged
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 EXPOSURE = "exposure"
@@ -142,18 +143,7 @@ def log(path: Path, event: str, message: int, **fields: Any) -> None:
 def counts(path: Path) -> dict[str, Any]:
     """What the log counts, named for what it is: exposures, requests by kind, the exposures no
     request followed at the same message, and requests that found nothing stored."""
-    rows: list[dict[str, Any]] = []
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        lines = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(cast(dict[str, Any], row))
+    rows = logged(path)
     exposures = [r for r in rows if r.get("event") == EXPOSURE]
     requests = [r for r in rows if r.get("event") == REQUEST]
     asked = {r.get("message") for r in requests}

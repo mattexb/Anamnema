@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from anamnema.stale_check import flagged, stale_review
-from anamnema.turn_review import ReviewSettings, turn_review_policy
+from anamnema.turn_review import TurnReviewPolicy, turn_review_policy
 
 NOW = datetime(2026, 11, 4, 6, 0, tzinfo=UTC)
 DBUS = "n-dbus"
@@ -64,18 +64,19 @@ class FakeStore:
         return {i: self._judged[i] for i in ids if i in self._judged}
 
 
-def _settings(tmp_path: Path) -> ReviewSettings:
-    return ReviewSettings(**turn_review_policy().model_dump(), state_dir=tmp_path)
+def _settings(tmp_path: Path) -> TurnReviewPolicy:
+    del tmp_path  # the page folder is passed on its own
+    return turn_review_policy()
 
 
 def _review(tmp_path: Path, store: FakeStore, message: str) -> str | None:
     return stale_review(
         store,
-        "aura",
         _settings(tmp_path),
+        tmp_path,
         "s1",
         {"last_assistant_message": message},
-        ([OLD_CHECKED, DBUS, REVIEWER], ["Elian Naima"]),
+        [OLD_CHECKED, DBUS, REVIEWER],
         NOW,
     )
 

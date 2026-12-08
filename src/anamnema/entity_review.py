@@ -8,12 +8,12 @@ only who a person is, when no source says, goes to the owner. A question list th
 read never breaks the hook.
 """
 
-import hashlib
-import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from anamnema.review_pace import new_page
 
 LOGGER = logging.getLogger(__name__)
 
@@ -59,14 +59,9 @@ def entity_review(questions: Questions, instance: str, folder: Path) -> str | No
         return None
     key = sorted(str(q["note"]) for q in found["ambiguous"])
     key += sorted(str(q["name"]) for q in found["unconfirmed"])
-    digest = hashlib.sha256(json.dumps(key).encode("utf-8")).hexdigest()
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    seen = folder / f"{instance}.entity-questions.seen"
-    if seen.exists() and seen.read_text(encoding="utf-8").strip() == digest:
+    page = new_page(folder, f"{instance}.entity-questions", key, review_page(found))
+    if page is None:
         return None
-    page = folder / f"{instance}.entity-questions.md"
-    page.write_text(review_page(found), encoding="utf-8")
-    seen.write_text(digest, encoding="utf-8")
     return (
         f"Memory: {len(found['ambiguous'])} ambiguous name(s) and {len(found['unconfirmed'])} "
         "proposed entities wait. Settle them now from the notes' sources and your memory, in "

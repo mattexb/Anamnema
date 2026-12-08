@@ -109,7 +109,7 @@ def test_the_review_comes_once_per_new_set_of_questions(asked: Any, tmp_path: Pa
 
 
 def test_a_review_stop_brings_the_entity_questions(tmp_path: Path, monkeypatch: Any) -> None:
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
     questions = {
         "ambiguous": [{"note": "n1", "text": "Camden called", "ambiguous": ["Camden -> A | B"]}],
         "unconfirmed": [],

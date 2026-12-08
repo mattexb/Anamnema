@@ -11,9 +11,9 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Literal, Self, TextIO, cast
+from typing import Any, Literal, TextIO, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from anamnema import recall_hook
 from anamnema.action_targets import only_reads, target_of
@@ -29,23 +29,20 @@ from anamnema.hook_session import (
     resting,
     state_path,
 )
-from anamnema.mention_hook import first_mentions
+from anamnema.mention_hook import answer_names, first_mentions
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
+from anamnema.setup_config import Nonempty, SetupError, load_policy
 
 
-class ActionHookPolicy(StrictModel):
+class ActionHookPolicy(recall_hook.HookPolicy):
     native_event: Literal["PreToolUse"]
     native_fields: dict[Literal["event", "tool", "input", "cwd", "session"], Nonempty]
     # After the service failed the tool hooks rest, so an outage costs one wait (the source project).
     retry_seconds: float = Field(ge=0, allow_inf_nan=False)
     skip_tools: tuple[Nonempty, ...]
     action_fields: tuple[Nonempty, ...] = Field(min_length=1)
-    max_input_bytes: int = Field(gt=0)
     max_action_characters: int = Field(gt=0)
-    request_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
-    hook_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_response_bytes: int = Field(gt=0)
     max_route_characters: int = Field(gt=0)
     max_context_bytes: int = Field(gt=0)
@@ -67,12 +64,6 @@ class ActionHookPolicy(StrictModel):
     read_commands: tuple[Nonempty, ...]
     write_words: tuple[Nonempty, ...]
     foreground_gate: GateCheckSettings
-
-    @model_validator(mode="after")
-    def request_inside_hook(self) -> Self:
-        if self.request_timeout_seconds >= self.hook_timeout_seconds:
-            raise ValueError("the service request must end before the hook timeout")
-        return self
 
 
 def action_hook_policy(path: Path | None = None) -> ActionHookPolicy:
@@ -242,23 +233,10 @@ def _advice_context(
         record_action(
             rest,
             key if body["new_target"] else None,
-            _names(result.get("advised")),
-            _names(result.get("fired")),
+            answer_names(result.get("advised")),
+            answer_names(result.get("fired")),
         )
     return context
-
-
-def _read_payload(stream: TextIO, policy: ActionHookPolicy) -> Any:
-    """The hook's JSON input, refused past its configured size bound.
-
-    Raises:
-        SetupError: When the input is longer than ``max_input_bytes``.
-        json.JSONDecodeError: When it is not JSON.
-    """
-    raw = stream.read(policy.max_input_bytes + 1)
-    if len(raw.encode("utf-8")) > policy.max_input_bytes:
-        raise SetupError("Claude hook input exceeds configured bound")
-    return json.loads(raw)
 
 
 def run_action(
@@ -269,7 +247,7 @@ def run_action(
 ) -> dict[str, Any]:
     """Native output: context, nothing, or a visible non-blocking notice on failure."""
     try:
-        payload = _read_payload(stream, policy)
+        payload = recall_hook.read_hook_input(stream, policy.max_input_bytes)
         action = action_of(payload, deployment, policy)
         if action is None:
             return {}
@@ -289,7 +267,7 @@ def run_action(
         cards = (
             first_mentions(said, rest, mentions, policy) if rest and not still and said else None
         )
-        if only_reads(tool, command, (), policy.read_commands, policy.write_words):
+        if only_reads(command, policy.read_commands, policy.write_words):
             return _context(cards or "", policy)
         warning = _gate_warning(tool, tool_input, data, policy)
         if still:
@@ -328,13 +306,6 @@ def _advice_failed(
         **_context(shown, policy),
         "systemMessage": f"Lessons before this action skipped: {exc}",
     }
-
-
-def _names(value: object) -> list[str]:
-    """Concept names from the service's answer; anything else is no name."""
-    if not isinstance(value, list):
-        return []
-    return [str(item) for item in cast(list[object], value) if isinstance(item, str)]
 
 
 def _context(context: str, policy: ActionHookPolicy) -> dict[str, Any]:

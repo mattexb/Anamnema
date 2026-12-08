@@ -26,6 +26,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any, cast
 
+from anamnema.delivery_log import logged
 from anamnema.graph_store import GraphStore
 from anamnema.private_files import PrivateFiles
 
@@ -95,16 +96,10 @@ def deliveries(state_dir: Path, span: Span) -> tuple[list[dict[str, Any]], int]:
     logs = sorted(state_dir.glob(pattern)) if state_dir.is_dir() else []
     for path in logs:
         session = path.name[: -len(DELIVERED_SUFFIX)]
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict):
-                continue
-            at = when(cast(dict[str, Any], row).get("at"))
+        for row in logged(path):
+            at = when(row.get("at"))
             if at is not None and span.start <= at < span.end:
-                found.append({**cast(dict[str, Any], row), "session": session})
+                found.append({**row, "session": session})
     found.sort(key=lambda row: str(row.get("at")))
     return found, len(logs)
 
