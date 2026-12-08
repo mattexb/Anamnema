@@ -20,12 +20,12 @@ import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, TextIO, cast
 
 from pydantic import Field
 
+from anamnema import settings_files
 from anamnema.hook_merge import HookBinding
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub_prose
@@ -78,11 +78,7 @@ def web_capture_policy(path: Path | None = None) -> WebCapturePolicy:
         SetupError: When it cannot be read or does not validate.
     """
     try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8") if path else settings_files.text("web.json")
         section = json.dumps(json.loads(text)["capture"])
         return WebCapturePolicy.model_validate_json(section)
     except (OSError, ValueError, KeyError) as exc:

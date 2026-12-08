@@ -1,30 +1,25 @@
 """Tested prompt rendering, request schema and complete extraction reuse identity."""
 
 from functools import cache
-from importlib.resources import files
 
 from pydantic import JsonValue
 
+from anamnema import settings_files
 from anamnema.archive_models import digest
 from anamnema.chunks import Chunk
 from anamnema.notes_policy import NotesPolicy
 from anamnema.notes_response import KINDS
-from anamnema.setup_config import SetupError
 from anamnema.speech_policy import SpeechPolicy
 
 
 @cache
 def load_template() -> str:
-    """Freeze the reviewed prompt per process, as the source implementation does."""
-    try:
-        return (
-            files("anamnema")
-            .joinpath("config/notes_prompt.txt")
-            .read_text(encoding="utf-8")
-            .removesuffix("\n")
-        )
-    except (OSError, UnicodeError) as exc:
-        raise SetupError("packaged notes prompt cannot be read") from exc
+    """Freeze the prompt in effect per process, as the source implementation does.
+
+    Raises:
+        SetupError: When the prompt in effect cannot be read.
+    """
+    return settings_files.text("notes_prompt.txt").removesuffix("\n")
 
 
 def render(policy: NotesPolicy, text: str) -> str:

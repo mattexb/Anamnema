@@ -5,17 +5,15 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from importlib.resources import files
 from pathlib import Path
 
+from anamnema import settings_files
 from anamnema.setup_config import SetupConfig, SetupError
 
 
 def save_answers(path: Path, config: SetupConfig) -> None:
     """Publish a complete restricted-mode file atomically and without overwrite."""
-    policy = json.loads(
-        files("anamnema").joinpath("config/wizard.json").read_text(encoding="utf-8")
-    )
+    policy = json.loads(settings_files.text("wizard.json"))
     path = path.expanduser()
     if path.exists() or path.is_symlink():
         raise SetupError("answer file already exists; choose a new filename")

@@ -63,16 +63,14 @@ def test_a_source_policy_that_is_missing_or_wrong_is_refused(tmp_path: Path) -> 
         source_policy(wrong)
 
 
-def test_the_prompt_the_package_ships_must_be_readable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_prompt_in_effect_must_be_readable(own_settings: Path) -> None:
     notes_request.load_template.cache_clear()
-    monkeypatch.setattr(notes_request, "files", lambda _package: tmp_path)
+    (own_settings / "notes_prompt.txt").mkdir(parents=True)
     try:
-        with pytest.raises(SetupError, match="packaged notes prompt cannot be read"):
+        with pytest.raises(SetupError, match="cannot be read"):
             notes_request.load_template()
     finally:
-        monkeypatch.undo()
+        (own_settings / "notes_prompt.txt").rmdir()
         notes_request.load_template.cache_clear()
     assert "{slice}" in notes_request.load_template()
 

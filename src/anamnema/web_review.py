@@ -11,10 +11,10 @@ answering a strict schema."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from anamnema import settings_files
 from anamnema.setup_config import SetupError, StrictModel
 from anamnema.speech import scrub_prose
 from anamnema.speech_policy import SpeechPolicy
@@ -47,9 +47,12 @@ def web_review_prompt(policy: WebExtractPolicy, path: Path | None = None) -> str
     """
     if policy.review_prompt_file is None:
         return None
-    folder = path.parent if path else files("anamnema").joinpath("config")
     try:
-        prompt = folder.joinpath(policy.review_prompt_file).read_text(encoding="utf-8")
+        prompt = (
+            path.parent.joinpath(policy.review_prompt_file).read_text(encoding="utf-8")
+            if path
+            else settings_files.text(policy.review_prompt_file)
+        )
     except OSError as exc:
         raise SetupError(f"invalid web review prompt ({type(exc).__name__})") from exc
     if any(mark not in prompt for mark in ("{source}", "{text}", "{facts}")):

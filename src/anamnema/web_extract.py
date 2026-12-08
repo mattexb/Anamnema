@@ -22,12 +22,12 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import Field
 
+from anamnema import settings_files
 from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.native_judge import Judgement, NativeJudge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -107,14 +107,13 @@ def web_extract_policy(path: Path | None = None) -> tuple[WebExtractPolicy, str]
         SetupError: When either cannot be read or the policy does not validate.
     """
     try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8") if path else settings_files.text("web.json")
         policy = WebExtractPolicy.model_validate_json(json.dumps(json.loads(text)["extract"]))
-        folder = path.parent if path else files("anamnema").joinpath("config")
-        prompt = folder.joinpath(policy.prompt_file).read_text(encoding="utf-8")
+        prompt = (
+            path.parent.joinpath(policy.prompt_file).read_text(encoding="utf-8")
+            if path
+            else settings_files.text(policy.prompt_file)
+        )
     except (OSError, ValueError, KeyError) as exc:
         raise SetupError(f"invalid web extract policy ({type(exc).__name__})") from exc
     return policy, prompt

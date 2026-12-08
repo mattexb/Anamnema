@@ -1,11 +1,11 @@
 """Reviewed archive/parser configuration, independent of private settings."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
+from anamnema import settings_files
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 
@@ -58,7 +58,7 @@ def archive_settings(path: Path | None = None) -> ArchiveSettings:
         return ArchiveSettings.model_validate_json(
             path.read_text(encoding="utf-8")
             if path is not None
-            else files("anamnema").joinpath("config/archive.json").read_text(encoding="utf-8")
+            else settings_files.text("archive.json")
         )
     except (OSError, ValidationError) as exc:
         raise SetupError("archive configuration cannot be read or validated") from exc

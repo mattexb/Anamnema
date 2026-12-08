@@ -2,10 +2,10 @@
 
 import os
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from anamnema import settings_files
 from anamnema.continuity import Continuity
 from anamnema.continuity_state import StateFiles
 from anamnema.setup_config import SetupError
@@ -83,9 +83,7 @@ class SnapshotProducer:
             record,
         ):
             paths = _inputs(folder, chunks, fileset, self.policy)
-            template = (
-                files("anamnema").joinpath("config/snapshot_prompt.txt").read_text(encoding="utf-8")
-            )
+            template = settings_files.text("snapshot_prompt.txt")
             prompt = (
                 template
                 + "\n## Invocation\n\n"

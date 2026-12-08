@@ -16,6 +16,14 @@ from anamnema.graph_store import GraphStore
 from anamnema.memory_config import load_memory
 
 
+@pytest.fixture(autouse=True)
+def own_settings(tmp_path, monkeypatch):
+    """Every test reads the shipped defaults, never the settings of the machine running it."""
+    folder = tmp_path / "user-settings"
+    monkeypatch.setenv("ANAMNEMA_SETTINGS", str(folder))
+    return folder
+
+
 @pytest.fixture(scope="session")
 def graph():
     with disposable_graph() as (driver, _):

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from anamnema import notes_request
+from anamnema import notes_request, settings_files
 from anamnema.archive_models import Record
 from anamnema.chunks import Chunk
 from anamnema.notes_policy import notes_policy
@@ -140,17 +140,13 @@ def test_credentials_cannot_be_saved_in_request_policy(tmp_path, options):
         notes_policy(path)
 
 
-def test_prompt_snapshot_cannot_change_between_fingerprint_and_later_chunks(tmp_path, monkeypatch):
+def test_prompt_snapshot_cannot_change_between_fingerprint_and_later_chunks():
     template = notes_request.load_template()
-    folder = tmp_path / "config"
-    folder.mkdir()
-    path = folder / "notes_prompt.txt"
-    path.write_text(template, encoding="utf-8")
+    settings_files.save("notes_prompt.txt", template)
     notes_request.load_template.cache_clear()
-    monkeypatch.setattr(notes_request, "files", lambda package: tmp_path)
     try:
         first = render(notes_policy(), "same slice")
-        path.write_text(template + "\nUpdated prompt revision", encoding="utf-8")
+        settings_files.save("notes_prompt.txt", template + "\nUpdated prompt revision")
         assert render(notes_policy(), "same slice") == first
         notes_request.load_template.cache_clear()
         assert render(notes_policy(), "same slice") != first
