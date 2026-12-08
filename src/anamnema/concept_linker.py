@@ -15,19 +15,18 @@ cannot be read is judged on its text alone, as in the source project.
 """
 
 from dataclasses import dataclass, field
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.concepts import CONFIRMED, Vocabulary
 from anamnema.graph_store import GraphStore
 from anamnema.lesson_writer import Proposal, ProposedConcept, checked_proposals
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.memory_sources import SourceLookup
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
 
@@ -55,15 +54,9 @@ class ConceptLinkPolicy(StrictModel):
 
 def concept_link_policy(path: Path | None = None) -> ConceptLinkPolicy:
     """The packaged linker policy, or an explicit replacement."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/concept_links.json").read_text(encoding="utf-8")
-        )
-        return ConceptLinkPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid concept link policy ({type(exc).__name__})") from exc
+    return load_policy(
+        ConceptLinkPolicy, "concept_links.json", path, "invalid concept link policy ({kind})"
+    )
 
 
 CHECKED_KINDS = ("decision", "rule")
@@ -149,21 +142,13 @@ class ConceptLinker:
         """Judge one batch; an answer that is not the schema writes nothing and raises."""
         if not 1 <= len(notes) <= self.policy.batch:
             raise SetupError("concept link batch is empty or exceeds the configured batch")
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [{"role": "user", "content": self.prompt(notes, rows, vocabulary)}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": LinkAnswer.model_json_schema()},
-            },
-        }
-        try:
-            answer = LinkAnswer.model_validate_json(self.provider.generate(body))
-        except ValidationError as exc:
-            raise SetupError("concept linker returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (self.prompt(notes, rows, vocabulary)),
+            LinkAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "concept linker",
+        )
         proposals, rejected = checked_proposals(
             answer.proposed, vocabulary, decided, self.policy.proposal_alias_min_characters
         )

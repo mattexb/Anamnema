@@ -16,11 +16,10 @@ UserPromptSubmit, where no other handler takes the continuity lock.
 
 import re
 from collections.abc import Callable, Sequence
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_policy import briefing_policy
@@ -29,7 +28,7 @@ from anamnema.continuity import Continuity
 from anamnema.continuity_config import continuity_config, continuity_policy
 from anamnema.delivery_log import BRIEFING_CHANNEL, record_delivery
 from anamnema.hook_session import cosine, load_session, record_session
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.subject_log import Held, held_in
 
 Vector = Sequence[float]
@@ -48,15 +47,7 @@ class CarryPolicy(StrictModel):
 
 
 def carry_policy(path: Path | None = None) -> CarryPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/carryover.json").read_text(encoding="utf-8")
-        )
-        return CarryPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid carry-over policy ({type(exc).__name__})") from exc
+    return load_policy(CarryPolicy, "carryover.json", path, "invalid carry-over policy ({kind})")
 
 
 def split_held(

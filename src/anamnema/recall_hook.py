@@ -15,7 +15,6 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from datetime import date
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self, TextIO, cast
 
@@ -39,7 +38,7 @@ from anamnema.note_origin import origin
 from anamnema.picture_lines import PICTURE, picture_mark
 from anamnema.secret_service import SecretService
 from anamnema.service_config import ServiceSettings, load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_config
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_config, load_policy
 from anamnema.subject_reminder import subject_reminder
 from anamnema.web_notes import WEB_KIND, WebNotesPolicy, cap_web, web_line, web_notes_policy
 
@@ -138,15 +137,9 @@ class RecallDeployment(StrictModel):
 
 
 def recall_policy(path: Path | None = None) -> RecallPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/recall_hook.json").read_text(encoding="utf-8")
-        )
-        return RecallPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid recall hook policy ({type(exc).__name__})") from exc
+    return load_policy(
+        RecallPolicy, "recall_hook.json", path, "invalid recall hook policy ({kind})"
+    )
 
 
 def recall_deployment(path: Path) -> RecallDeployment:

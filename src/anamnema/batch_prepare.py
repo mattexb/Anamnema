@@ -3,7 +3,6 @@
 import hashlib
 import lzma
 import os
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
@@ -13,7 +12,7 @@ from anamnema.archive_models import Record, Snapshot, canonical, digest
 from anamnema.batch_models import ContentDigest
 from anamnema.private_files import PrivateFiles
 from anamnema.processing import Window, prepare
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class PreparationPolicy(StrictModel):
@@ -50,15 +49,12 @@ class PreparationPolicy(StrictModel):
 
 
 def preparation_policy(path: Path | None = None) -> PreparationPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/batch_prepare.json").read_text(encoding="utf-8")
-        )
-        return PreparationPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("batch preparation policy cannot be read or validated") from exc
+    return load_policy(
+        PreparationPolicy,
+        "batch_prepare.json",
+        path,
+        "batch preparation policy cannot be read or validated",
+    )
 
 
 class PreparedRecord(StrictModel):

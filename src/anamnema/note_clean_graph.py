@@ -11,18 +11,17 @@ is what "grew most" is counted from; the source project keeps these in two files
 
 import json
 import uuid
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.archive_models import digest
 from anamnema.briefing_select import BriefSelector
 from anamnema.graph_search import GraphSearch
 from anamnema.graph_store import GraphStore, MemoryDenied, query
 from anamnema.merge_graph import MergeGraph
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import StrictModel, load_policy
 
 UNDONE = "undone"
 NOTE_FIELDS = (
@@ -44,15 +43,7 @@ class CleanPolicy(StrictModel):
 
 def clean_policy(path: Path | None = None) -> CleanPolicy:
     """The packaged cleanup policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/clean.json").read_text(encoding="utf-8")
-        )
-        return CleanPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid cleanup policy ({type(exc).__name__})") from exc
+    return load_policy(CleanPolicy, "clean.json", path, "invalid cleanup policy ({kind})")
 
 
 class CleanGraph:

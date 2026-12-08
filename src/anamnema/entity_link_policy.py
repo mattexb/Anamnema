@@ -1,14 +1,13 @@
 """Neutralized automatic entity-linking semantics, separate from any graph mutation."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from anamnema.archive_models import canonical
 from anamnema.notes_policy import has_model_credentials
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class EntityLinkPolicy(StrictModel):
@@ -42,14 +41,9 @@ class EntityLinkPolicy(StrictModel):
 
 
 def entity_link_policy(path: Path | None = None) -> EntityLinkPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/entity_linking.json")
-            .read_text(encoding="utf-8")
-        )
-        return EntityLinkPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("entity-link policy cannot be read or validated") from exc
+    return load_policy(
+        EntityLinkPolicy,
+        "entity_linking.json",
+        path,
+        "entity-link policy cannot be read or validated",
+    )

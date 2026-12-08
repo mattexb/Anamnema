@@ -10,11 +10,10 @@ a refusal or an empty answer adds no context and never blocks the action.
 import argparse
 import json
 import sys
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Self, TextIO, cast
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from anamnema import recall_hook
 from anamnema.action_targets import only_reads, target_of
@@ -33,7 +32,7 @@ from anamnema.hook_session import (
 from anamnema.mention_hook import first_mentions
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class ActionHookPolicy(StrictModel):
@@ -77,15 +76,9 @@ class ActionHookPolicy(StrictModel):
 
 
 def action_hook_policy(path: Path | None = None) -> ActionHookPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/action_hook.json").read_text(encoding="utf-8")
-        )
-        return ActionHookPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid action hook policy ({type(exc).__name__})") from exc
+    return load_policy(
+        ActionHookPolicy, "action_hook.json", path, "invalid action hook policy ({kind})"
+    )
 
 
 def action_binding(

@@ -6,15 +6,14 @@ of it; the default span is ``config/windows.json``. Reads the transcript only: n
 """
 
 import argparse
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.ingest_config import archive_settings
 from anamnema.processing import prepare
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import SetupError, StrictModel, load_policy
 from anamnema.substrates.claude import ClaudeAdapter
 
 
@@ -26,15 +25,7 @@ class WindowsPolicy(StrictModel):
 
 def windows_policy(path: Path | None = None) -> WindowsPolicy:
     """The packaged policy, or the operator's own file."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/windows.json").read_text(encoding="utf-8")
-        )
-        return WindowsPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid windows policy ({type(exc).__name__})") from exc
+    return load_policy(WindowsPolicy, "windows.json", path, "invalid windows policy ({kind})")
 
 
 def add_windows(parser: argparse.ArgumentParser) -> None:

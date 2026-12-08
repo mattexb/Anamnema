@@ -2,13 +2,12 @@
 
 import json
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 from anamnema.worker_registry import RegistryConfig
 
 
@@ -115,12 +114,4 @@ class JudgeConfig(StrictModel):
 
 def judge_policy(path: Path | None = None) -> JudgePolicy:
     """Read public limits without consulting native settings, credentials or services."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/judge.json").read_text(encoding="utf-8")
-        )
-        return JudgePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("judge policy cannot be read or validated") from exc
+    return load_policy(JudgePolicy, "judge.json", path, "judge policy cannot be read or validated")

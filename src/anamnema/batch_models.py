@@ -1,14 +1,13 @@
 """Strict resumable batch state: immutable plans, ordered stages and retained attempts."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from anamnema.archive_models import digest
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 ContentDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 FailureCategory = Literal[
@@ -131,12 +130,4 @@ class BatchPolicy(StrictModel):
 
 
 def batch_policy(path: Path | None = None) -> BatchPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/batch.json").read_text(encoding="utf-8")
-        )
-        return BatchPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("batch policy cannot be read or validated") from exc
+    return load_policy(BatchPolicy, "batch.json", path, "batch policy cannot be read or validated")

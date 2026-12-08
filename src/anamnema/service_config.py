@@ -1,13 +1,12 @@
 """Nonsecret service routes, resource limits and instance-keyring selectors."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from anamnema.search_services import Route
-from anamnema.setup_config import Endpoint, Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Endpoint, Nonempty, StrictModel, load_policy
 
 
 class Access(StrictModel):
@@ -95,14 +94,6 @@ class ServiceSettings(StrictModel):
 
 def load_service(path: Path | None = None) -> ServiceSettings:
     """An empty access list is a planning default and cannot start a service."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/memory_service.json")
-            .read_text(encoding="utf-8")
-        )
-        return ServiceSettings.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid service configuration ({type(exc).__name__})") from exc
+    return load_policy(
+        ServiceSettings, "memory_service.json", path, "invalid service configuration ({kind})"
+    )

@@ -18,14 +18,13 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
 from anamnema import process_start
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech_policy import speech_policy
 from anamnema.web_capture import WebCapturePolicy, web_capture_policy
 from anamnema.web_extract import (
@@ -58,15 +57,9 @@ def web_chain_policy(path: Path | None = None) -> WebChainPolicy:
     Raises:
         SetupError: When it cannot be read or does not validate.
     """
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
-        )
-        return WebChainPolicy.model_validate_json(json.dumps(json.loads(text)["chain"]))
-    except (OSError, ValueError, KeyError) as exc:
-        raise SetupError(f"invalid web chain policy ({type(exc).__name__})") from exc
+    return load_policy(
+        WebChainPolicy, "web.json", path, "invalid web chain policy ({kind})", section="chain"
+    )
 
 
 def add_chain_arguments(parser: argparse.ArgumentParser) -> None:

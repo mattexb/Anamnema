@@ -19,11 +19,10 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.concepts import Vocabulary
@@ -40,9 +39,9 @@ from anamnema.lesson_models import (
     LessonWrite,
 )
 from anamnema.lesson_search import LessonSearch
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.search_services import CPUEncoder
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 LABEL = re.compile(r"\b[nL]\d+\b")
 MERGED = "merged"
@@ -67,15 +66,9 @@ class LessonMergePolicy(StrictModel):
 
 def lesson_merge_policy(path: Path | None = None) -> LessonMergePolicy:
     """The packaged lesson merge policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/lesson_merge.json").read_text(encoding="utf-8")
-        )
-        return LessonMergePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid lesson merge policy ({type(exc).__name__})") from exc
+    return load_policy(
+        LessonMergePolicy, "lesson_merge.json", path, "invalid lesson merge policy ({kind})"
+    )
 
 
 class AnsweredRoute(StrictModel):
@@ -310,21 +303,13 @@ class Merger:
         a lesson already merged in this answer, or fewer than two lessons is dropped and
         reported in ``problems``, never guessed."""
         prompt, lesson_ids, note_ids = self.prompt(groups, notes, rows)
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": MergeAnswer.model_json_schema()},
-            },
-        }
-        try:
-            answer = MergeAnswer.model_validate_json(self.provider.generate(body))
-        except ValidationError as exc:
-            raise SetupError("lesson merge judge returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (prompt),
+            MergeAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "lesson merge judge",
+        )
         return self.checked(answer, groups, lesson_ids, note_ids)
 
     def checked(

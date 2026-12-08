@@ -28,7 +28,6 @@ import argparse
 import json
 import sys
 from datetime import UTC, datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Self, TextIO, cast
 
@@ -50,7 +49,7 @@ from anamnema.private_files import PrivateFiles
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.retrieval_config import load_retrieval
 from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.stale_check import stale_review
 from anamnema.stop_gate import read_gate
 from anamnema.turn_line import owner_line
@@ -132,15 +131,9 @@ class ReviewSettings(TurnReviewPolicy):
 
 
 def turn_review_policy(path: Path | None = None) -> TurnReviewPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/turn_review.json").read_text(encoding="utf-8")
-        )
-        return TurnReviewPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid turn review policy ({type(exc).__name__})") from exc
+    return load_policy(
+        TurnReviewPolicy, "turn_review.json", path, "invalid turn review policy ({kind})"
+    )
 
 
 def review_binding(

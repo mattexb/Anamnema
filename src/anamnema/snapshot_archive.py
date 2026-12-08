@@ -6,17 +6,16 @@ import hashlib
 import re
 from datetime import datetime
 from enum import StrEnum
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from bson import BSON
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 from pymongo.errors import PyMongoError
 
 from anamnema.archive_models import canonical, digest
 from anamnema.archive_mongo import MongoArchive
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class SnapshotArchivePolicy(StrictModel):
@@ -39,17 +38,12 @@ class SnapshotArchivePolicy(StrictModel):
 
 def snapshot_archive_policy(path: Path | None = None) -> SnapshotArchivePolicy:
     """Load a complete packaged or explicit policy without connecting to the archive."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/snapshot_archive.json")
-            .read_text(encoding="utf-8")
-        )
-        return SnapshotArchivePolicy.model_validate_json(raw)
-    except (OSError, ValidationError) as exc:
-        raise SetupError(f"invalid snapshot archive policy ({type(exc).__name__})") from exc
+    return load_policy(
+        SnapshotArchivePolicy,
+        "snapshot_archive.json",
+        path,
+        "invalid snapshot archive policy ({kind})",
+    )
 
 
 class PairStatus(StrEnum):

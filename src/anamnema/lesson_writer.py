@@ -18,7 +18,7 @@ from anamnema.concepts import (
 )
 from anamnema.lesson_models import LessonContent, LessonEpisode, LessonRoute, validate_support
 from anamnema.lesson_policy import LessonPolicy
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -201,29 +201,18 @@ class LessonWriter:
                 for i, item in enumerate(existing, 1)
             ],
         }
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": self.policy.instructions
-                    + "\n"
-                    + scrub(canonical(payload).decode("utf-8"), self.speech)[0],
-                }
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": answer_schema(self.policy)},
-            },
-        }
-        raw = self.provider.generate(body)
-        try:
-            answer = LessonAnswer.model_validate_json(raw)
-        except ValidationError as exc:
-            raise SetupError("lesson writer returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (
+                self.policy.instructions
+                + "\n"
+                + scrub(canonical(payload).decode("utf-8"), self.speech)[0]
+            ),
+            LessonAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "lesson writer",
+            schema=answer_schema(self.policy),
+        )
         decided = closed or {}
         # Only the note-to-concept linker proposes a concept, as in the source project: it reads every
         # advice note, where the lesson writer sees one batch. A name the writer makes up is

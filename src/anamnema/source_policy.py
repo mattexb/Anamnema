@@ -1,12 +1,11 @@
 """Captured-order window references and citation-centred display policy."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import StrictModel, load_policy
 
 Positive = Annotated[int, Field(gt=0)]
 
@@ -26,12 +25,4 @@ class SourcePolicy(StrictModel):
 
 def source_policy(path: Path | None = None) -> SourcePolicy:
     """Load a complete explicit policy or its neutral packaged defaults."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/source.json").read_text(encoding="utf-8")
-        )
-        return SourcePolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid source policy ({type(exc).__name__})") from exc
+    return load_policy(SourcePolicy, "source.json", path, "invalid source policy ({kind})")

@@ -1,13 +1,12 @@
 """Explicit native capture deployment and a bounded independent queue policy."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class CaptureDeployment(StrictModel):
@@ -141,15 +140,9 @@ class CaptureQueuePolicy(StrictModel):
 
 def capture_queue_policy(path: Path | None = None) -> CaptureQueuePolicy:
     """Read a complete public queue policy without opening stores or user settings."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/capture_queue.json").read_text(encoding="utf-8")
-        )
-        return CaptureQueuePolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid capture queue policy ({type(exc).__name__})") from exc
+    return load_policy(
+        CaptureQueuePolicy, "capture_queue.json", path, "invalid capture queue policy ({kind})"
+    )
 
 
 def capture_deployment(path: Path) -> CaptureDeployment:

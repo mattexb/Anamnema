@@ -21,13 +21,10 @@ policy (``config/facets.json`` ``tool_prefixes``), empty by default.
 
 import re
 from collections.abc import Mapping, Sequence
-from importlib.resources import files
 from pathlib import Path
 
-from pydantic import ValidationError
-
 from anamnema.memory_models import Facet
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import StrictModel, load_policy
 
 # Four octets of 0-255 with no digit right before or after: an address ending a sentence keeps
 # its full stop out, a typo with a fifth part still gives its first four, and 300.1.2.3, a
@@ -75,15 +72,7 @@ class FacetPolicy(StrictModel):
 
 def facet_policy(path: Path | None = None) -> FacetPolicy:
     """The packaged facet policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/facets.json").read_text(encoding="utf-8")
-        )
-        return FacetPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid facet policy ({type(exc).__name__})") from exc
+    return load_policy(FacetPolicy, "facets.json", path, "invalid facet policy ({kind})")
 
 
 def _name_counts(token: str, prefixes: tuple[str, ...]) -> bool:

@@ -1,12 +1,11 @@
 """Reviewed retrieval policy, kept separate from service connection configuration."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import StrictModel, load_policy
 
 Count = Annotated[int, Field(gt=0)]
 
@@ -52,12 +51,6 @@ class RetrievalSettings(StrictModel):
 
 def load_retrieval(path: Path | None = None) -> RetrievalSettings:
     """Load a complete explicit policy, without private layer merging."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path is not None
-            else files("anamnema").joinpath("config/retrieval.json").read_text(encoding="utf-8")
-        )
-        return RetrievalSettings.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid retrieval configuration ({type(exc).__name__})") from exc
+    return load_policy(
+        RetrievalSettings, "retrieval.json", path, "invalid retrieval configuration ({kind})"
+    )

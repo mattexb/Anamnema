@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal
@@ -22,6 +23,28 @@ class StrictModel(BaseModel):
     """Reject unknown fields and implicit conversion of configuration values."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+def load_policy[M: BaseModel](
+    model: type[M], name: str, path: Path | None, error: str, section: str | None = None
+) -> M:
+    """The policy at ``path``, else the packaged ``config/<name>``, validated as ``model``.
+
+    With ``section``, only that key of the file is the policy. Any read, decode, missing
+    section or validation failure is a ``SetupError`` with ``error``, where ``{kind}`` names
+    the exception type; the original stays chained.
+    """
+    try:
+        text = (
+            path.read_text(encoding="utf-8")
+            if path
+            else files("anamnema").joinpath(f"config/{name}").read_text(encoding="utf-8")
+        )
+        if section is not None:
+            text = json.dumps(json.loads(text)[section])
+        return model.model_validate_json(text)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SetupError(error.format(kind=type(exc).__name__)) from exc
 
 
 class Target(StrictModel):
