@@ -9,6 +9,7 @@ before ``kin-commit promote`` (SHIP.md, Gates).
 It stops at the first failing check and exits with its code, so a red gate leaves the line
 where it was.
 """
+
 import argparse
 import json
 import re
@@ -21,6 +22,7 @@ from anamnema import process_start
 
 sys.path.insert(0, str(Path(__file__).parent))
 import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the path
+import style_check  # noqa: E402 - a sibling tool, found once tools/ is on the path
 
 FULL = (
     ("ruff", "check", "src", "tests"),
@@ -167,6 +169,19 @@ def abstract(base: str | None, root: Path) -> int:
     return 0
 
 
+def styled(root: Path) -> int:
+    """The settings page's style rules (style_check.py): no inline style, no raw value outside
+    the design values, no class the stylesheet does not define."""
+    found = style_check.check(root)
+    for finding in found:
+        print(f"gate: style: {finding}", flush=True)
+    if found:
+        print(f"gate: failed at the page style ({len(found)} found)", flush=True)
+        return 1
+    print("gate: page style kept", flush=True)
+    return 0
+
+
 def run(checks: Sequence[tuple[str, ...]]) -> int:
     """Run every check through the project's environment; the first failure ends the gate."""
     for check in checks:
@@ -186,6 +201,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--changed", metavar="BASE", help="check only what changed since BASE")
     arguments = parser.parse_args(argv)
     if code := abstract(arguments.changed, Path.cwd()):
+        return code
+    if code := styled(Path.cwd()):
         return code
     if arguments.changed is None:
         return run(FULL)

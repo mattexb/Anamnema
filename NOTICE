@@ -12,3 +12,14 @@ Anamnema integration is separate.
 
 The Apache-2.0 license is included in LICENSE. This notice does not imply
 endorsement by Tencent.
+
+Anamnema's settings page ships htmx 2.0.11 unchanged as
+src/anamnema/page/static/htmx.min.js (SHA-256
+d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717), under the
+Zero-Clause BSD licence, whose text is beside it in htmx.LICENSE.
+
+Upstream: https://github.com/bigskysoftware/htmx
+
+The settings page also uses Jinja2 (BSD-3-Clause), FastAPI (MIT) and uvicorn
+(BSD-3-Clause) as installed dependencies; they are not copied into Anamnema and
+keep their own licences.

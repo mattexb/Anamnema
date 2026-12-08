@@ -37,6 +37,7 @@ from anamnema.oddities import (
 from anamnema.process_cli import run_process
 from anamnema.recall_hook import add_recall_hook, run_recall_hook
 from anamnema.result_hook import add_result_hook, run_result_hook
+from anamnema.settings_page import add_settings, run_settings
 from anamnema.setup_answers import save_answers
 from anamnema.setup_config import SetupError, load_config
 from anamnema.setup_plan import inspect_host, plan
@@ -100,6 +101,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_config(commands.add_parser("config", help="see, change or reset the settings in effect"))
     add_doctor(commands.add_parser("doctor", help="whether every part of the memory is healthy"))
+    add_settings(commands.add_parser("settings", help="open the settings and Health page"))
     add_uninstall(
         commands.add_parser("uninstall", help="plan or remove everything the install put here")
     )
@@ -279,6 +281,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "install": lambda a: (run_install(a), None, 0),
     "config": lambda a: (run_config(a), 2, 0),
     "doctor": _doctor,
+    "settings": lambda a: ({"stopped": "settings page"}, None, run_settings(a)),
     "uninstall": lambda a: (run_uninstall(a), None, 0),
     "briefing-refresh": lambda a: (run_briefing_refresh(a, sys.stdin), None, 0),
     "process": lambda a: (run_process(a), 2, 0),
