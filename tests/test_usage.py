@@ -37,7 +37,7 @@ def test_a_hook_run_is_timed_and_logged_without_changing_its_answer(tmp_path: Pa
     deployment = tmp_path / "recall.json"
     deployment.write_text(
         RecallDeployment(
-            instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", log_file=log
+            instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", log_file=log
         ).model_dump_json()
     )
 
@@ -82,7 +82,7 @@ def test_the_loop_check_starts_with_the_stores_memory_config(
 
     monkeypatch.setattr(loop_start.subprocess, "Popen", Job)
     deployment = RecallDeployment(
-        instance="aurum",
+        instance="aura",
         cwd=tmp_path,
         config=tmp_path / "setup.json",
         memory_config=tmp_path / "memory.json",
@@ -99,5 +99,5 @@ def test_loop_reports_without_the_memory_config_is_refused(tmp_path: Path) -> No
     """The loop check never reads the packaged memory configuration."""
     with pytest.raises(ValidationError, match="loop_reports needs memory_config"):
         RecallDeployment(
-            instance="aurum", cwd=tmp_path, config=tmp_path / "s.json", loop_reports=tmp_path
+            instance="aura", cwd=tmp_path, config=tmp_path / "s.json", loop_reports=tmp_path
         )

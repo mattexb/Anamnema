@@ -64,6 +64,6 @@ def test_an_incomplete_decision_is_refused(change: dict[str, Any], reason: str) 
 def test_a_decision_note_is_stored_with_its_own_kind(manual: Any) -> None:
     instance, graph, services = manual
     text = decision_text(DECISION, CASE_FOR, [RISK], VERDICT, 0.8)
-    result = remember(services, speech_policy(), instance, Entry("decision", text, "aurum"))
+    result = remember(services, speech_policy(), instance, Entry("decision", text, "aura"))
     note = graph.note(instance, result["note"])
     assert (note["kind"], note["text"]) == ("decision", text)

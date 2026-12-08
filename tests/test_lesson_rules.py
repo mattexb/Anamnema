@@ -85,6 +85,6 @@ def test_a_field_that_is_not_a_list_holds_no_words() -> None:
 
 
 def test_wrappers_ending_at_a_separator_or_setting_variables_are_read_through() -> None:
-    assert _bash("sudo -u aurum -- pytest -q").program[0] == "pytest"
+    assert _bash("sudo -u aura -- pytest -q").program[0] == "pytest"
     assert _bash(f"env -C {TOOLS} PYTHONPATH=src pytest -q").program[0] == "pytest"
     assert _bash(f"env -C {TOOLS} PYTHONPATH=src pytest -q").folder == TOOLS

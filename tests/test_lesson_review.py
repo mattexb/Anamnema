@@ -19,15 +19,15 @@ CONFLICT = {
 
 def test_lessons_in_conflict_come_once_with_the_commands_that_settle_them(tmp_path: Path) -> None:
     found: list[dict[str, Any]] = [CONFLICT]
-    pointer = lesson_review(lambda: found, "aurum", tmp_path)
+    pointer = lesson_review(lambda: found, "aura", tmp_path)
     assert pointer is not None and "1 lesson(s) in conflict are held back" in pointer
-    page = (tmp_path / "aurum.lesson-conflicts.md").read_text(encoding="utf-8")
+    page = (tmp_path / "aura.lesson-conflicts.md").read_text(encoding="utf-8")
     assert "## lesson-chain" in page and "allows chaining" in page
     assert "retire-lesson" in page and "settle-lesson" in page
-    assert lesson_review(lambda: found, "aurum", tmp_path) is None
+    assert lesson_review(lambda: found, "aura", tmp_path) is None
     found.append({"id": "lesson-other", "statement": "s"})
-    assert lesson_review(lambda: found, "aurum", tmp_path) is not None
-    assert "what disagrees: not stated" in (tmp_path / "aurum.lesson-conflicts.md").read_text(
+    assert lesson_review(lambda: found, "aura", tmp_path) is not None
+    assert "what disagrees: not stated" in (tmp_path / "aura.lesson-conflicts.md").read_text(
         encoding="utf-8"
     )
 
@@ -36,8 +36,8 @@ def test_none_or_an_unreadable_list_brings_nothing(tmp_path: Path) -> None:
     def broken() -> list[dict[str, Any]]:
         raise ConnectionError("service down")
 
-    assert lesson_review(list, "aurum", tmp_path) is None
-    assert lesson_review(broken, "aurum", tmp_path) is None
+    assert lesson_review(list, "aura", tmp_path) is None
+    assert lesson_review(broken, "aura", tmp_path) is None
 
 
 def test_a_review_stop_brings_the_lessons_in_conflict(tmp_path: Path, monkeypatch: Any) -> None:
@@ -57,7 +57,7 @@ def test_a_review_stop_brings_the_lessons_in_conflict(tmp_path: Path, monkeypatc
         return {"notes": [], "absent": list(body.get("notes") or [])}
 
     deployment = RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
     path = state_path(tmp_path / "s", "s1")
     assert path is not None

@@ -49,9 +49,9 @@ def test_cited_rows_come_first_and_each_is_cut_to_the_policy_length(graph) -> No
             {"speaker": "assistant", "text": "Uncited words that run on", "cited": False},
             {"speaker": None, "text": "Cited words that are long", "cited": True},
             "not a row",
-            {"speaker": "owner", "text": None, "cited": True},
+            {"speaker": "matteo", "text": None, "cited": True},
         ]
     }
     shown = source_rows(Lookup(opened), graph, "owner", "n1", policy)
-    assert shown == ["unknown: Cited words ", "owner: "]
+    assert shown == ["unknown: Cited words ", "matteo: "]
     assert source_rows(Lookup({"rows": "none"}), graph, "owner", "n1", policy) == []

@@ -146,5 +146,5 @@ def test_the_turn_end_line_never_raises_when_capture_fails(tmp_path: Path) -> No
     capture.root.mkdir(parents=True)
     (capture.root / "s1.offset").write_text("not a number", encoding="utf-8")
     payload = {"session_id": "s1", "transcript_path": str(path)}
-    assert stop_line(payload, policy, "aurum") == ""
-    assert stop_line(payload, None, "aurum") == ""
+    assert stop_line(payload, policy, "aura") == ""
+    assert stop_line(payload, None, "aura") == ""

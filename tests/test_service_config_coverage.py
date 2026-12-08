@@ -22,9 +22,9 @@ def write(tmp_path: Path, data: dict[str, object]) -> Path:
 
 def test_the_packaged_settings_load_and_a_valid_file_loads_too(tmp_path: Path) -> None:
     data = settings_data()
-    data["access"] = [{"instance": "aurum", "entry": "memory", "field": "token"}]
+    data["access"] = [{"instance": "aura", "entry": "memory", "field": "token"}]
     loaded = load_service(write(tmp_path, data))
-    assert loaded.access[0].instance == "aurum"
+    assert loaded.access[0].instance == "aura"
     assert loaded.bind.port == 8095
 
 
@@ -39,8 +39,8 @@ def test_two_routes_on_one_path_are_refused(tmp_path: Path) -> None:
 def test_one_instance_with_two_credentials_is_refused(tmp_path: Path) -> None:
     data = settings_data()
     data["access"] = [
-        {"instance": "aurum", "entry": "one", "field": "token"},
-        {"instance": "aurum", "entry": "two", "field": "token"},
+        {"instance": "aura", "entry": "one", "field": "token"},
+        {"instance": "aura", "entry": "two", "field": "token"},
     ]
     duplicate_credential_path = write(tmp_path, data)
     with pytest.raises(SetupError, match="invalid service configuration"):

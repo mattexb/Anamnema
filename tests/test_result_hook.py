@@ -30,7 +30,7 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 
@@ -141,7 +141,7 @@ def test_no_failure_line_or_no_session_asks_nothing(
 
     stream = _event(tmp_path, "PostToolUseFailure", response, **extra)
     assert run_result(stream, _deployment(tmp_path), result_hook_policy(), ask) == {}
-    without_state = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "x.json")
+    without_state = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "x.json")
     stream = _event(tmp_path, "PostToolUseFailure", "timed out")
     assert run_result(stream, without_state, result_hook_policy(), ask) == {}
 

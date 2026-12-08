@@ -135,7 +135,7 @@ def test_the_hook_warns_a_foreground_gate_sends_the_input_and_shows_rules_first(
         }
         return {"always": [lesson], "lessons": []}
 
-    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
     out = run_action(_pre_tool(tmp_path, GATE), deployment, action_hook_policy(), ask)
     context = out["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("Foreground gate: this runs pytest in the foreground.")
@@ -148,7 +148,7 @@ def test_a_command_that_only_reads_brings_nothing(tmp_path: Path, bearer: None) 
     def ask(*_args: Any) -> dict[str, Any]:
         raise AssertionError("no lessons before a read")
 
-    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
     for command in ("git status", "grep -rn pytest src", "ls -la"):
         stream = _pre_tool(tmp_path, {"command": command})
         assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command
@@ -161,7 +161,7 @@ def test_the_gate_warning_comes_while_the_service_rests(tmp_path: Path, bearer: 
     assert path is not None
     save_session(path, SessionState(resting_until=10**12))
     deployment = RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "s.json", state_dir=tmp_path / "st"
+        instance="aura", cwd=tmp_path, config=tmp_path / "s.json", state_dir=tmp_path / "st"
     )
     out = run_action(
         _pre_tool(tmp_path, GATE), deployment, action_hook_policy(), action_hook.recall_hook.fetch
@@ -207,7 +207,7 @@ def test_anamnemas_own_reads_bring_nothing(tmp_path: Path, bearer: None) -> None
     def ask(*_args: Any) -> dict[str, Any]:
         raise AssertionError("no lessons before a read")
 
-    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
     for command in ("anamnema source --note n1", "anamnema search --question x"):
         stream = _pre_tool(tmp_path, {"command": command})
         assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command

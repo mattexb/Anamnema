@@ -28,15 +28,15 @@ def failing(url: str, body: dict[str, Any], token: str, policy: Any, /) -> dict[
 
 def test_a_card_that_cannot_come_is_no_failure_of_the_hook(tmp_path: Path) -> None:
     path = tmp_path / "s1.recall.json"
-    assert first_mentions("Elio said so", path, ("u", "t", failing, None), None) is None
+    assert first_mentions("Elian said so", path, ("u", "t", failing, None), None) is None
     assert load_session(path).entity_cards == ()
 
 
 def test_an_answer_whose_lists_are_not_lists_brings_no_names(tmp_path: Path) -> None:
     path = tmp_path / "s1.recall.json"
-    found = {"brought": "Elio", "asked": {"Elio": 1}, "context": "Elio is a colleague."}
-    context = first_mentions("Elio", path, ("u", "t", answering(found), None), Budget())
-    assert context == "Elio is a colleague."
+    found = {"brought": "Elian", "asked": {"Elian": 1}, "context": "Elian is a colleague."}
+    context = first_mentions("Elian", path, ("u", "t", answering(found), None), Budget())
+    assert context == "Elian is a colleague."
     state = load_session(path)
     assert state.entity_cards == ()
     assert state.entity_asked == ()
@@ -44,10 +44,10 @@ def test_an_answer_whose_lists_are_not_lists_brings_no_names(tmp_path: Path) -> 
 
 def test_names_in_the_answer_are_kept_and_other_items_dropped(tmp_path: Path) -> None:
     path = tmp_path / "s1.recall.json"
-    found = {"brought": ["Elio", 7], "asked": ["Lumo"], "context": ""}
-    assert first_mentions("Elio", path, ("u", "t", answering(found), None), None) is None
+    found = {"brought": ["Elian", 7], "asked": ["Lumo"], "context": ""}
+    assert first_mentions("Elian", path, ("u", "t", answering(found), None), None) is None
     state = load_session(path)
-    assert state.entity_cards == ("Elio",)
+    assert state.entity_cards == ("Elian",)
     assert state.entity_asked == ("Lumo",)
 
 

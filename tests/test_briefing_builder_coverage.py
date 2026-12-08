@@ -20,7 +20,7 @@ from anamnema.setup_config import SetupError
 from anamnema.speech_policy import speech_policy
 
 ROWS = [
-    {"speaker": "owner", "at": "2026-11-27", "text": "Retention is fourteen days.", "cited": True}
+    {"speaker": "matteo", "at": "2026-11-27", "text": "Retention is fourteen days.", "cited": True}
 ]
 
 
@@ -97,7 +97,7 @@ def test_notes_past_the_read_limit_are_warned_about_and_left_as_a_tail(
     selectors = (brief_selector("note:note-a"), brief_selector("note:note-b"))
     selected = select_briefing(graph, owner, selectors, graph.settings.max_items)
     weight = len(
-        note_block(selected.notes[0], "n1", ["owner: x"], brief.policy, brief.speech).encode()
+        note_block(selected.notes[0], "n1", ["matteo: x"], brief.policy, brief.speech).encode()
     )
     brief.policy = brief.policy.model_copy(
         update={"batch_bytes": weight * 2, "read_bytes": weight * 2}

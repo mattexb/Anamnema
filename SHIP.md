@@ -10,13 +10,13 @@ checkpoint is documentation-only, not a working application release.
    config, docs, generated files or history. Read/copy reviewed source; neutralize it
    inside Anamnema. Do not use checks or formatters that write into the source tree.
 2. A bug or gap found in the source project stops the affected work. Record evidence here
-   and discuss the possible fix with the owner. No source fix, silent workaround or
+   and discuss the possible fix with Matteo. No source fix, silent workaround or
    automatic carry-back; an Anamnema grant does not authorize source changes.
 3. Work reaches `development` only through `kin-commit merge` from a personal
-   branch, under the owner's grant. Nobody commits or pushes directly to any of the
+   branch, under Matteo's grant. Nobody commits or pushes directly to any of the
    three lines; `staging` and `main` change only by `kin-commit promote`, as
    "Branch Flow" below sets. No release, tag or
-   deployment without the owner's explicit word.
+   deployment without Matteo's explicit word.
 4. System installation, deployed hook changes and live database/transcript
    mutations require separate authorization. Tests use synthetic records,
    temporary state and explicitly disposable databases.
@@ -44,7 +44,7 @@ The public repository has three lines:
 The three lines are declared in `git-lines.json`, so
 `kin-commit` enforces them: nobody commits or pushes on a line by hand. Work goes on
 a personal branch `work/development/<person>`; `kin-commit request-merge` sends it to
-the integrator of `development`, who merges it under the owner's `/kin-commit --merge`
+the integrator of `development`, who merges it under Matteo's `/kin-commit --merge`
 after the gate (`tools/gate.py`, the four checks of CONTRIBUTING.md). `staging` and
 `main` move only by fast-forward, `kin-commit promote`; a release is the promote with
 `--version`, which bumps `pyproject.toml` with `uv version` and tags `v<version>`. Do
@@ -173,10 +173,10 @@ Before `staging` is merged into `main`, demonstrate on `staging`:
 7. Current README/flow, measured-versus-estimated hardware information and final
    artifact/history privacy scans. State skipped/unavailable checks honestly.
 8. Release evidence naming exact commit/artifact checksums, results, unresolved
-   issues and the owner's decision on any nonblocking issue. Escalate security,
+   issues and Matteo's decision on any nonblocking issue. Escalate security,
    licensing, personal-data and direction questions before public action.
 
-Only after the owner approves the VM result is `staging` merged into `main`. Then
+Only after Matteo approves the VM result is `staging` merged into `main`. Then
 verify public URLs, hosted flow, issue form, labels/topics, Discussions and
 private reporting. Do not create a release or
 compatibility claim before the relevant acceptance evidence exists.

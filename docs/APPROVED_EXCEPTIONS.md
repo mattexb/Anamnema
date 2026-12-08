@@ -9,7 +9,7 @@ it. The lint configuration keys the exception by path (`pyproject.toml`,
 
 | Site | Rule | Why no fix exists | Approved | Lifted when |
 |---|---|---|---|---|
-| `src/anamnema/process_start.py`, every child process and `exec` (`run`, `start`, `become`) | ruff S603, S606 (subprocess and exec without a shell) | Ruff reports every such call unless its arguments are written literally in the code (ruff docs: the rule "is prone to false positives" because it cannot tell whether arguments were validated upstream). Anamnema's commands come from validated configuration (`systemctl`, the keyring tool, its own workers), so no call can be literal. All calls go through this one module, always as an argument list and never through a shell. | the owner, 2026-12-01 | Ruff recognises validated argument lists, or Anamnema no longer starts other programs. |
+| `src/anamnema/process_start.py`, every child process and `exec` (`run`, `start`, `become`) | ruff S603, S606 (subprocess and exec without a shell) | Ruff reports every such call unless its arguments are written literally in the code (ruff docs: the rule "is prone to false positives" because it cannot tell whether arguments were validated upstream). Anamnema's commands come from validated configuration (`systemctl`, the keyring tool, its own workers), so no call can be literal. All calls go through this one module, always as an argument list and never through a shell. | Matteo, 2026-12-01 | Ruff recognises validated argument lists, or Anamnema no longer starts other programs. |
 
 ## Lines No Test Can Reach
 

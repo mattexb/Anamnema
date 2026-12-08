@@ -19,11 +19,11 @@ OLD_CHECKED = "n-checked"
 # The card line and the reply of 2026-11-04 that started this.
 CARD = [
     {
-        "text": "I reach Elio through the terminal D-Bus fallback, never the job queue or tmux.",
+        "text": "I reach Elian through the terminal D-Bus fallback, never the job queue or tmux.",
         "notes": [DBUS],
     },
     {
-        "text": "Elio is my main reviewer and co-designer for the memory system.",
+        "text": "Elian is my main reviewer and co-designer for the memory system.",
         "notes": [REVIEWER],
     },
 ]
@@ -45,11 +45,11 @@ class FakeStore:
         return []
 
     def entity_card(self, synth: str, name: str) -> list[dict[str, Any]]:
-        return CARD if name == "Elio Navarre" else []
+        return CARD if name == "Elian Naima" else []
 
     def notes(self, ids: list[str]) -> list[dict[str, Any]]:
         texts = {
-            OLD_CHECKED: "Through the terminal fallback I reach Elio by typing into her session.",
+            OLD_CHECKED: "Through the terminal fallback I reach Elian by typing into her session.",
             # Until cards are delivered (feature 5) the card line comes as a pushed note.
             DBUS: CARD[0]["text"],
             REVIEWER: CARD[1]["text"],
