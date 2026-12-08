@@ -16,7 +16,7 @@ from typing import Literal, Self, cast
 from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from anamnema.hook_merge import HookBinding, merge_hooks, merge_reads
-from anamnema.private_files import PrivateFiles
+from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.setup_config import SetupError, StrictModel, load_policy
 
 
@@ -169,7 +169,7 @@ class ClaudeHookInstaller:
                 self._journal("writing", owned, (), owned_reads, (), created, added)
                 self._write_settings(result, raw)
             self.receipt.unlink()
-            self._sync(self.state)
+            sync_directory(self.state)
             return {"removed": len(owned), "read_rules_removed": len(owned_reads)}
 
     def _owned(self, document: dict[str, JsonValue]) -> tuple[HookBinding, ...]:
@@ -275,7 +275,7 @@ class ClaudeHookInstaller:
             os.mkdir(parent, 0o700)
         except FileExistsError as exc:
             raise SetupError("Claude settings directory is not a directory") from exc
-        self._sync(parent.parent)
+        sync_directory(parent.parent)
 
     def _write_settings(self, document: dict[str, JsonValue], expected: bytes | None) -> None:
         """Atomic replace keeping the file's mode; refuse if someone wrote it since the read."""
@@ -297,7 +297,7 @@ class ClaudeHookInstaller:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.settings)
-            self._sync(self.settings.parent)
+            sync_directory(self.settings.parent)
         finally:
             Path(temporary).unlink(missing_ok=True)
 
@@ -321,15 +321,7 @@ class ClaudeHookInstaller:
                 f"Claude settings changed during uninstall; your earlier file is kept at {aside}"
             )
         aside.unlink()
-        self._sync(self.settings.parent)
-
-    @staticmethod
-    def _sync(directory: Path) -> None:
-        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        sync_directory(self.settings.parent)
 
 
 CONTAINERS = ("hooks", "permissions", "permissions.allow")

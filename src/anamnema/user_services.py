@@ -10,7 +10,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from anamnema import process_start
 from anamnema.archive_models import canonical, digest
-from anamnema.private_files import PrivateFiles
+from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.setup_config import SetupError, StrictModel
 from anamnema.worker_unit import WorkerUnit, WorkerUnitPolicy, render_worker_unit
 
@@ -172,18 +172,10 @@ class UserServiceInstaller:
             self._command("disable", "--now", *present)
         for name in receipt.desired:
             (self.config.units_directory / name).unlink(missing_ok=True)
-        self._sync_directory(self.config.units_directory)
+        sync_directory(self.config.units_directory)
         self._command("daemon-reload")
         self.receipt.unlink()
-        self._sync_directory(self.config.state_directory)
-
-    @staticmethod
-    def _sync_directory(path: Path) -> None:
-        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        sync_directory(self.config.state_directory)
 
     def _receipt(
         self,

@@ -11,7 +11,7 @@ from typing import IO, Annotated, Self
 from pydantic import Field, HttpUrl, ValidationError, model_validator
 
 from anamnema.archive_models import digest
-from anamnema.private_files import PrivateFiles
+from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.resource_transfer import DownloadInterrupted, DownloadRejected, resume_transfer
 from anamnema.setup_config import SetupError, StrictModel
 
@@ -121,7 +121,7 @@ class ResourceDownloads:
                 self._transfer(resource, partial)
                 os.link(partial, path, follow_symlinks=False)
                 partial.unlink()
-                self._sync()
+                sync_directory(self.root)
                 return self.inspect(resource), False
             except DownloadInterrupted:
                 if partial.stat().st_size == 0:
@@ -140,10 +140,3 @@ class ResourceDownloads:
     def _transfer(self, resource: PinnedResource, partial: Path) -> None:
         opener = urllib.request.build_opener(HTTPSOnlyRedirect())
         resume_transfer(resource, partial, self.policy, self.files, opener)
-
-    def _sync(self) -> None:
-        descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)

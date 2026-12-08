@@ -10,6 +10,15 @@ from pathlib import Path
 from anamnema.setup_config import SetupError
 
 
+def sync_directory(path: Path) -> None:
+    """Flush a directory's entries, so a rename or removal in it survives a crash."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 class PrivateStateBusy(SetupError):
     """A bounded caller may retry lock contention, never other state errors."""
 
@@ -75,11 +84,7 @@ class PrivateFiles:
                     os.utime(stream.fileno(), ns=(written_ns, written_ns))
                 os.fsync(stream.fileno())
             os.replace(temporary_path, path)
-            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            sync_directory(path.parent)
         finally:
             temporary_path.unlink(missing_ok=True)
 
