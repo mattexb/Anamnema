@@ -1,0 +1,174 @@
+/* anamnema.css: the settings page's only stylesheet.
+   Three layers: design values (the only place a colour or size is written), small utilities
+   that read only those values, and components built once from both. No inline styling anywhere;
+   tools/style_check.py refuses a raw value outside :root and a class no rule defines. */
+
+/* 1. Design values ------------------------------------------------------------------------- */
+:root {
+  --ink: #1f2328;
+  --ink-soft: #5b6470;
+  --paper: #fbfaf8;
+  --panel: #f1efe9;
+  --line: #d9d5cc;
+  --accent: #2f5d50;
+  --accent-ink: #ffffff;
+  --ok: #2e7d4f;
+  --warn: #a86b00;
+  --fail: #b3261e;
+  --added: #e3f1e6;
+  --removed: #f8e1df;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.625rem;
+  --radius: 0.375rem;
+  --border: 1px;
+  --dot: 0.625rem;
+  --sidebar: 14rem;
+  --measure: 52rem;
+  --font: system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e7e4dd;
+    --ink-soft: #a8a196;
+    --paper: #171a19;
+    --panel: #222624;
+    --line: #3a3f3c;
+    --accent: #7fb8a6;
+    --accent-ink: #10201b;
+    --ok: #6cc48d;
+    --warn: #e0a84a;
+    --fail: #f08a80;
+    --added: #1f3a2a;
+    --removed: #43221f;
+  }
+}
+
+/* 2. Utilities ------------------------------------------------------------------------------ */
+.stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.stack-tight { display: flex; flex-direction: column; gap: var(--space-1); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.muted { color: var(--ink-soft); }
+.text-sm { font-size: var(--text-sm); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.fail { color: var(--fail); }
+
+/* 3. Components ----------------------------------------------------------------------------- */
+body { margin: 0; }
+.page {
+  display: grid;
+  grid-template-columns: var(--sidebar) 1fr;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--text-md);
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-4);
+  background: var(--panel);
+  border-right: var(--border) solid var(--line);
+}
+.brand { margin: 0 0 var(--space-4); font-size: var(--text-lg); font-weight: 600; }
+.nav-group { margin: var(--space-4) 0 0; color: var(--ink-soft); font-size: var(--text-sm); }
+.nav-link {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.nav-link:hover, .nav-link:focus-visible { background: var(--line); }
+.nav-link.active { background: var(--accent); color: var(--accent-ink); }
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: var(--measure);
+  padding: var(--space-8);
+}
+.title { margin: 0; font-size: var(--text-xl); }
+.subtitle { margin: var(--space-4) 0 0; font-size: var(--text-lg); }
+.lines { margin: 0; padding: 0; list-style: none; }
+.status-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+.dot {
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  margin-top: var(--space-2);
+  border-radius: 50%;
+  background: currentColor;
+}
+.fix { font-family: var(--mono); font-size: var(--text-sm); color: var(--ink-soft); }
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+}
+.input, .editor {
+  padding: var(--space-2) var(--space-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.input { flex: 1; }
+.editor { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: var(--text-sm); }
+.button {
+  padding: var(--space-2) var(--space-4);
+  border: var(--border) solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button.quiet { background: transparent; color: var(--accent); }
+.button:focus-visible, .input:focus-visible, .editor:focus-visible, .nav-link:focus-visible {
+  outline: var(--border) solid var(--accent);
+  outline-offset: var(--space-1);
+}
+.badge {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--warn);
+  font-size: var(--text-sm);
+}
+.message { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius); background: var(--panel); }
+.diff {
+  overflow-x: auto;
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+.added { background: var(--added); }
+.removed { background: var(--removed); }
+code { font-family: var(--mono); font-size: var(--text-sm); }

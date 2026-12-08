@@ -88,13 +88,25 @@ def _set(args: argparse.Namespace) -> dict[str, Any]:
         return {"set": args.name, "file": str(settings_files.save(args.name, text))}
     if args.key is None or args.value is None:
         raise SetupError("a JSON setting is set by key and value: set NAME KEY VALUE")
-    value = _value(args.value)
-    default = json.loads(settings_files.packaged_text(args.name))
-    _check(default, args.key.split("."), value)
-    change = _nested(args.key.split("."), value)
-    existing = settings_files.changes(args.name)
-    edit = settings_files.merged(existing if isinstance(existing, dict) else {}, change)
-    return {"set": args.name, "key": args.key, "file": str(settings_files.save(args.name, edit))}
+    path = set_value(args.name, args.key, args.value)
+    return {"set": args.name, "key": args.key, "file": str(path)}
+
+
+def set_value(name: str, key: str, text: str) -> Path:
+    """Change one dotted ``key`` of the JSON setting ``name`` to ``text`` read as JSON, else as
+    text; the key must exist in the shipped default and keep its kind.
+
+    Raises:
+        SetupError: For an unknown key or a value of the wrong kind.
+    """
+    value = _value(text)
+    default = json.loads(settings_files.packaged_text(name))
+    _check(default, key.split("."), value)
+    existing = settings_files.changes(name)
+    edit = settings_files.merged(
+        existing if isinstance(existing, dict) else {}, _nested(key.split("."), value)
+    )
+    return settings_files.save(name, edit)
 
 
 def _value(text: str) -> Any:

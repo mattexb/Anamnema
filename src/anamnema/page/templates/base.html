@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anamnema settings</title>
+  <link rel="stylesheet" href="/static/anamnema.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body class="page">
+  <nav class="sidebar" aria-label="Sections">
+    <p class="brand">Anamnema</p>
+    <a class="nav-link{% if current == 'health' %} active{% endif %}" href="/">Health</a>
+    <a class="nav-link{% if current == 'general' %} active{% endif %}" href="/section/general">General</a>
+    <p class="nav-group">Substrates</p>
+    <a class="nav-link{% if current == 'claude-code' %} active{% endif %}" href="/section/claude-code">Claude Code</a>
+    <a class="nav-link{% if current == 'models' %} active{% endif %}" href="/models">Models</a>
+    <a class="nav-link{% if current == 'prompts' %} active{% endif %}" href="/prompts">Prompts</a>
+  </nav>
+  <main class="content">
+    <p class="muted text-sm">Your settings folder: <code>{{ folder }}</code>. Anything not changed there is the shipped default.</p>
+    {% block body %}{% endblock %}
+  </main>
+</body>
+</html>

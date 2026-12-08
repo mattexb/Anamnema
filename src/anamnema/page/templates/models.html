@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<h1 class="title">Models</h1>
+<p class="muted">Which model runs each prompt, as installed. Choosing another model for a prompt comes in a later version.</p>
+<ul class="stack lines">
+  {% for prompt in prompts %}
+  <li class="status-line">
+    <span class="stack-tight">
+      <strong>{{ prompt.job }}</strong>
+      <span class="muted text-sm">{{ prompt.model }}</span>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -41,8 +41,13 @@ def add_doctor(parser: argparse.ArgumentParser) -> None:
 
 
 def run_doctor(args: argparse.Namespace) -> dict[str, Any]:
-    """Every check's line, and whether all are healthy."""
+    """``anamnema doctor``: the report."""
     del args
+    return report()
+
+
+def report() -> dict[str, Any]:
+    """Every check's line, and whether all are healthy."""
     lines = _lines()
     return {
         "healthy": all(line.status == OK for line in lines),

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<h1 class="title">Health</h1>
+<p class="muted">Each part of the memory, checked live. A failing line says what was found and the command that fixes it.</p>
+<div id="lines" hx-get="/health/lines" hx-trigger="every 30s" hx-swap="innerHTML">
+  {% include "health_lines.html" %}
+</div>
+<a class="button" href="/">Check again</a>
+{% endblock %}

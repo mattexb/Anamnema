@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<h1 class="title">{{ titles[name] }}</h1>
+{% if error %}<p class="message fail" role="alert">Not saved: {{ error }}</p>{% endif %}
+{% if saved %}<p class="message ok" role="status">Saved.</p>{% endif %}
+<div class="stack">
+  {% for row in rows %}
+  <form class="setting" method="post" action="/section/{{ name }}">
+    <input type="hidden" name="file" value="{{ row.field.file }}">
+    <input type="hidden" name="key" value="{{ row.field.key }}">
+    <label class="stack-tight" for="{{ row.field.file }}-{{ row.field.key }}">
+      <strong>{{ row.field.label }}{% if row.changed %} <span class="badge">changed</span>{% endif %}</strong>
+      <span class="muted text-sm">{{ row.field.says }}</span>
+    </label>
+    <div class="row">
+      <input class="input" id="{{ row.field.file }}-{{ row.field.key }}" name="value" value="{{ row.value }}">
+      <button class="button" type="submit">Save</button>
+    </div>
+  </form>
+  {% if row.changed %}
+  <form class="row" method="post" action="/reset">
+    <input type="hidden" name="file" value="{{ row.field.file }}">
+    <input type="hidden" name="key" value="{{ row.field.key }}">
+    <input type="hidden" name="back" value="/section/{{ name }}">
+    <button class="button quiet" type="submit">Back to original</button>
+  </form>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block body %}
+<h1 class="title">{{ prompt.job }}</h1>
+<p class="muted">Runs on {{ prompt.model }}. File: <code>{{ prompt.file }}</code>{% if changed %} · <span class="badge">changed</span>{% endif %}</p>
+<form class="stack" method="post" action="/prompts/{{ prompt.file }}">
+  <label class="muted text-sm" for="text">Prompt text</label>
+  <textarea class="editor" id="text" name="text" rows="30">{{ text }}</textarea>
+  <div class="row">
+    <button class="button" type="submit">Save</button>
+    <a class="button quiet" href="/prompts/{{ prompt.file }}?changes=true">Show changes against the original</a>
+  </div>
+</form>
+{% if changed %}
+<form class="row" method="post" action="/reset">
+  <input type="hidden" name="file" value="{{ prompt.file }}">
+  <input type="hidden" name="back" value="/prompts/{{ prompt.file }}">
+  <button class="button quiet" type="submit">Back to original</button>
+</form>
+{% endif %}
+{% if diff is not none %}
+<h2 class="subtitle">Changes against the original</h2>
+{% if diff %}<pre class="diff">{% for line in diff %}<span class="{% if line.startswith('+') %}added{% elif line.startswith('-') %}removed{% endif %}">{{ line }}</span>
+{% endfor %}</pre>{% else %}<p class="muted">None: this is the shipped text.</p>{% endif %}
+{% endif %}
+{% endblock %}

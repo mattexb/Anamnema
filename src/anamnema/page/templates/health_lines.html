@@ -1,0 +1,12 @@
+<ul class="stack lines">
+  {% for line in report.checks %}
+  <li class="status-line {{ line.status }}">
+    <span class="dot {{ line.status }}" aria-hidden="true"></span>
+    <span class="stack-tight">
+      <strong>{{ line.name }}</strong>
+      <span>{{ line.says }}</span>
+      {% if line.fix %}<code class="fix">{{ line.fix }}</code>{% endif %}
+    </span>
+  </li>
+  {% endfor %}
+</ul>
