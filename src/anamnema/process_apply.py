@@ -4,7 +4,7 @@ import argparse
 
 from pydantic import JsonValue
 
-from anamnema.archive_access import connect, keyring_secret, keyring_uri
+from anamnema.archive_access import connect, keyring_uri
 from anamnema.archive_models import Snapshot
 from anamnema.archive_mongo import MongoArchive
 from anamnema.archive_mongo import chunks as archive_batches
@@ -13,7 +13,8 @@ from anamnema.extraction_config import extraction_config
 from anamnema.extraction_store import ExtractionStore
 from anamnema.extractor import Extractor
 from anamnema.ingest_config import ArchiveSettings
-from anamnema.llama_provider import LlamaProvider
+from anamnema.local_model import local_model
+from anamnema.model_choice import model_choice
 from anamnema.notes_policy import NotesPolicy
 from anamnema.processing import Window
 from anamnema.setup_config import SetupError, load_config
@@ -30,12 +31,13 @@ def apply(
 ) -> dict[str, JsonValue]:
     """Verify archived source first, then use explicit model identity and separate results."""
     setup = load_config(args.config)
-    if setup.backend not in {"vulkan", "cpu"}:
+    local = model_choice().model_for("notes").kind == "local"
+    if local and setup.backend not in {"vulkan", "cpu"}:
         raise SetupError("extraction supports the local CPU/Vulkan llama.cpp route only")
     config = extraction_config(args.extraction_config)
     if {config.chunks_collection, config.attempts_collection} & set(archive.collections.values()):
         raise SetupError("extraction collections must not overlap archive collections")
-    if args.model_file.is_symlink() or not args.model_file.is_file():
+    if local and (args.model_file.is_symlink() or not args.model_file.is_file()):
         raise SetupError("extraction requires an explicit regular model file")
     client = connect(keyring_uri(setup, archive), archive, setup.services.archive)
     try:
@@ -54,12 +56,7 @@ def apply(
                 "notes": 0,
                 "flagged_notes": 0,
             }
-        token = None
-        if config.model_keyring_entry is not None and config.model_keyring_field is not None:
-            token = keyring_secret(
-                setup, archive, config.model_keyring_entry, config.model_keyring_field
-            )
-        provider = LlamaProvider(setup.services.notes, config, args.model_file, token)
+        provider = local_model(setup, archive, config, args.model_file, "notes")
         results = ExtractionStore(database, config, notes, speech)
         return Extractor(provider, results).run(prepared)
     finally:

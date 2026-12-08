@@ -6,8 +6,8 @@
   {% for row in rows %}
   <li class="status-line">
     <span class="stack-tight">
-      <a href="/prompts/{{ row.prompt.file }}"><strong>{{ row.prompt.job }}</strong></a>
-      <span class="muted text-sm">Runs on {{ row.prompt.model }}{% if row.changed %} · <span class="badge">changed</span>{% endif %}</span>
+      <a href="/prompts/{{ row.prompt.file }}"><strong>{{ row.prompt.does }}</strong></a>
+      <span class="muted text-sm">Runs on {{ row.runs }}{% if row.changed %} · <span class="badge">changed</span>{% endif %}</span>
     </span>
   </li>
   {% endfor %}

@@ -5,6 +5,10 @@ correction and recovery. `batch-window` owns archive/extract/store; `finish`
 owns the separate finishing chain. A single successful stage does not mean the
 whole memory batch is finished.
 
+`anamnema doctor` is the first check when something seems wrong: one line per part of
+the installed memory, each with the Anamnema command that fixes it. The settings page
+(`anamnema settings`) shows the same lines under Health.
+
 ## Batch Recovery
 
 The batch driver uses an explicit assistant, session, closed input and

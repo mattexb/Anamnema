@@ -71,7 +71,9 @@ def selected_builder(
     if model is None:
         return None
     policy = policy or card_policy(args.cards_config)
-    provider = local_model(setup, archive, extraction_config(args.extraction_config), model)
+    provider = local_model(
+        setup, archive, extraction_config(args.extraction_config), model, "cards"
+    )
     return CardBuilder(CardGraph(store, policy), CardWriter(provider, policy))
 
 

@@ -23,8 +23,10 @@ from anamnema.graph_store import GraphStore
 from anamnema.hook_session import load_session, state_path
 from anamnema.installed import needs
 from anamnema.judge_config import judge_deployment, judge_policy
+from anamnema.local_model import keyring_lookup
 from anamnema.memory_sources import SourceLookup
-from anamnema.native_judge import NativeJudge
+from anamnema.model_choice import judge_for
+from anamnema.native_judge import Judge, NativeJudge
 from anamnema.recall_hook import recall_deployment
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -181,7 +183,7 @@ def run_brief_ask(
     }
 
 
-def _judge(args: argparse.Namespace) -> NativeJudge:
+def _judge(args: argparse.Namespace) -> Judge:
     if args.judge_config is None:
         raise SetupError("brief-ask needs --judge-config to build a briefing")
     policy = judge_policy(args.judge_policy)
@@ -190,7 +192,7 @@ def _judge(args: argparse.Namespace) -> NativeJudge:
         policy.max_input_bytes,
         "native judge configuration cannot be read or validated",
     )
-    return NativeJudge(deployment, policy)
+    return judge_for("briefing", lambda: NativeJudge(deployment, policy), keyring_lookup(args))
 
 
 def _already_held(

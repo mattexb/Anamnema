@@ -38,7 +38,8 @@ from anamnema.lesson_models import (
     lesson_text,
 )
 from anamnema.lesson_search import LessonSearch
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
+from anamnema.model_provider import Provider
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
@@ -231,7 +232,7 @@ class Merger:
     """Asks the assistant's own model which lessons of each group are one lesson."""
 
     def __init__(
-        self, provider: LlamaProvider, policy: LessonMergePolicy, vocabulary: Vocabulary
+        self, provider: Provider, policy: LessonMergePolicy, vocabulary: Vocabulary
     ) -> None:
         self.provider, self.policy, self.vocabulary = provider, policy, vocabulary
         self.identity = digest(

@@ -17,7 +17,8 @@ from anamnema.concepts import (
 )
 from anamnema.lesson_models import LessonContent, LessonEpisode, LessonRoute, validate_support
 from anamnema.lesson_policy import LessonPolicy
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
+from anamnema.model_provider import Provider
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -128,7 +129,7 @@ class LessonWriter:
 
     def __init__(
         self,
-        provider: LlamaProvider,
+        provider: Provider,
         policy: LessonPolicy,
         speech: SpeechPolicy | None = None,
     ) -> None:

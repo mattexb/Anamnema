@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import Field
 
 from anamnema import process_start
+from anamnema.local_model import keyring_lookup
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech_policy import speech_policy
 from anamnema.web_capture import WebCapturePolicy, web_capture_policy
@@ -242,7 +243,7 @@ def run_web_run(args: argparse.Namespace) -> dict[str, Any]:
     extractor = WebExtractor(
         WebFolders(args.web_dir, args.facts_dir),
         (capture, extract_policy, prompt),
-        web_judge(args.judge_config, extract_policy),
+        web_judge(args.judge_config, extract_policy, keyring_lookup(args)),
         speech_policy(),
         review_prompt=web_review_prompt(extract_policy),
     )

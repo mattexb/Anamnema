@@ -22,7 +22,7 @@ from anamnema.briefing_render import render_briefing
 from anamnema.briefing_select import BriefSelector, brief_selector, select_briefing
 from anamnema.graph_store import GraphStore
 from anamnema.memory_sources import SourceLookup
-from anamnema.native_judge import NativeJudge
+from anamnema.native_judge import Judge
 from anamnema.setup_config import SetupError
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
@@ -38,7 +38,7 @@ class BriefBuilder:
         self,
         graph: GraphStore,
         sources: SourceLookup,
-        judge: NativeJudge,
+        judge: Judge,
         policy: BriefingPolicy,
         speech: SpeechPolicy,
         files: BriefFiles,

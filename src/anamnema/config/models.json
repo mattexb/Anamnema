@@ -1,0 +1,19 @@
+{
+  "models": {
+    "local": {"kind": "local"},
+    "claude": {"kind": "claude"}
+  },
+  "jobs": {
+    "notes": "local",
+    "merge": "local",
+    "cards": "local",
+    "lessons": "local",
+    "lesson-merge": "local",
+    "concept-links": "local",
+    "entity-links": "local",
+    "naming": "local",
+    "briefing": "claude",
+    "web-facts": "claude",
+    "card-growth": "claude"
+  }
+}

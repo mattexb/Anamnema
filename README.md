@@ -302,6 +302,7 @@ What you can do with it then:
 - [Search, open the source and correct](docs/MEMORY.md) a note; read [cards and briefings](docs/BRIEFINGS.md).
 - Keep [continuity](docs/CONTINUITY.md) when Claude Code shortens or restarts a conversation.
 - Run and check it day to day: [operations](docs/OPERATIONS.md).
+- See and change your settings, check that every part is healthy and choose the model for each job: `anamnema settings` and `anamnema doctor` ([setup, step 7](docs/SETUP.md)).
 - Try it on a [synthetic session](examples/synthetic-homelab/README.md) first.
 
 ## What will you need?
@@ -320,8 +321,10 @@ Neo4j keeps the connections between notes, sources and subjects. Two small
 models can run on the CPU: e5-small-v2 turns text into numbers that capture its
 meaning for search (the **encoder**); MiniLM compares a question with the found
 notes to put the most relevant first (the **reranker**). A separate model writes
-the notes on your machine. Writing them through a model provider's API instead
-comes with the choice of a model per job; today the notes model runs locally.
+the notes, on your machine by default. Any job can run on a model of your own
+instead, behind an OpenAI-style chat API (a provider's or one you host): choose it
+for each job on the settings page (`anamnema settings`, Models), where a connection
+test shows whether the model answers in the form the job needs.
 
 The notes model is **Gemma 4 12B at 4-bit
 precision** (a compact form of the model): Google's
@@ -357,8 +360,9 @@ capacity, software version and measured time in
 What runs where: the databases, the encoder, the reranker and the notes model run
 on your machine. The jobs that need a larger model (briefings, facts from web pages,
 compaction snapshots) run on Claude, the same provider your conversations already go
-to, so the text of those jobs goes there too. A setup with every model on your own
-machine works in theory but is not covered yet. Anamnema keeps memory outside the
+to, so the text of those jobs goes there too; a job moved to an API model sends its
+text to that service instead. A setup with every model on your own machine works in
+theory but is not covered yet. Anamnema keeps memory outside the
 model: it never changes the model's weights (the numbers it learned in training).
 
 ## What do you see that we have missed?

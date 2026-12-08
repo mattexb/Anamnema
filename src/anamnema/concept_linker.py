@@ -21,8 +21,9 @@ from anamnema.archive_models import canonical, digest
 from anamnema.concepts import CONFIRMED, Vocabulary
 from anamnema.graph_store import GraphStore
 from anamnema.lesson_writer import Proposal, ProposedConcept, checked_proposals
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_provider import Provider
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
@@ -91,9 +92,7 @@ class Links:
 class ConceptLinker:
     """One call per batch; labels in the prompt, real ids only in code."""
 
-    def __init__(
-        self, provider: LlamaProvider, policy: ConceptLinkPolicy, speech: SpeechPolicy
-    ) -> None:
+    def __init__(self, provider: Provider, policy: ConceptLinkPolicy, speech: SpeechPolicy) -> None:
         self.provider, self.policy, self.speech = provider, policy, speech
         self.model = str(provider.identity.get("alias") or digest(provider.identity))
 

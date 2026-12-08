@@ -51,9 +51,11 @@ held pages, not the complete native context token count.
 
 ## Commands
 
-`brief-ask --instance NAME --session ID --subject "WORDS" --deployment RECALL.json
---briefing-root DIR --stack-root DIR --continuity-config FILE --judge-config FILE [--under
-BRIEFING] [--refocus]` turns a subject in words into a briefing. Code
+`brief-ask --session ID --subject "WORDS" [--under BRIEFING] [--refocus]` turns a subject
+in words into a briefing. On an installed machine the instance, the deployment, the
+briefing and stack roots, the continuity configuration and the judge come from the
+installation; each can still be given (`--instance`, `--deployment`, `--briefing-root`,
+`--stack-root`, `--continuity-config`, `--judge-config`). Code
 turns the words into selectors: the notes at least `min_similarity` close in meaning (at most
 `max_notes`, `config/subject.json`), plus the topic groups and concepts holding at least
 `min_hits` of them and at most `max_holder_notes` notes, never a facet group. A subject with no

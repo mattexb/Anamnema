@@ -889,5 +889,5 @@ def _merger(args: argparse.Namespace, graph: GraphStore) -> RepeatMerger | None:
         raise SetupError("enabled repeat merge requires --merge-model-file")
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     config = extraction_config(args.extraction_config)
-    provider = local_model(setup, archive, config, args.merge_model_file)
+    provider = local_model(setup, archive, config, args.merge_model_file, "merge")
     return RepeatMerger(graph, policy, MergeJudge(provider, policy))

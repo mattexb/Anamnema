@@ -1,7 +1,7 @@
 """Structured tool-free judgement using the same bounded fresh-worker process transport."""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
@@ -35,6 +35,23 @@ class Judgement[AnswerT: StrictModel]:
     answer: AnswerT
     models: tuple[str, ...]
     identity: str
+
+
+class Judge(Protocol):
+    """What a reading job needs of a model: a strict answer to one prompt, and its identity."""
+
+    @property
+    def identity(self) -> str:
+        """The digest of the model and policy the answers come from."""
+        ...
+
+    def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
+        """One structured answer.
+
+        Raises:
+            SetupError: When the model fails or its answer does not fit.
+        """
+        ...
 
 
 class NativeJudge:

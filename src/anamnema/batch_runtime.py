@@ -64,11 +64,11 @@ def window_runtime(config: WindowBatchConfig, identity: str) -> Generator[Window
             LocalJSON(setup.services.encoder, policy, token, policy.timeout_seconds)
         )
         saved = ExtractionStore(original.database, execution, notes, speech)
-        provider = local_model(setup, archive, execution, config.model_file)
+        provider = local_model(setup, archive, execution, config.model_file, "notes")
         merger = None
         if merge.enabled and config.merge_model_file is not None:
             judge = MergeJudge(
-                local_model(setup, archive, execution, config.merge_model_file), merge
+                local_model(setup, archive, execution, config.merge_model_file, "merge"), merge
             )
             merger = RepeatMerger(graph, merge, judge)
         loader = MemoryLoader(graph, sources, saved, encoder, merger)

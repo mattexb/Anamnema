@@ -377,15 +377,16 @@ rules, failures and principles brought to the session go on a page to check agai
 their sources. A note waiting on the list is delivered by the recall and failure hooks
 marked `IN DOUBT, not checked yet (why)`, so it is not taken for a fact. Each page holds the turn open once, with a pointer to its file and the
 housekeeping line; a turn already held open is never held again. `anamnema flag
---deployment FILE --note ID --reason TEXT` queues a suspect note, and `--defer` sets
+--note ID --reason TEXT` queues a suspect note, and `--defer` sets
 its open entries aside with a reason when its source cannot be read now.
-With `oddity_report` on, a review stop
+With `oddity_report` on (the default), a review stop
 also asks what the memory did oddly since the last one: an outdated note delivered, a card
 about the wrong person, a concept firing on the wrong action, a briefing missing the
-obvious. `anamnema oddity --deployment FILE --kind KIND --what TEXT [--note ID]` appends
+obvious. `anamnema oddity --kind KIND --what TEXT [--note ID]` appends
 each as one JSON line to `oddity_log_file` in the deployment's state folder (append-only:
 nothing written is rewritten), and the oddity is named in one line of the reply; nothing
-odd stays silent. `anamnema oddities --deployment FILE` counts them by kind and ISO week,
+odd stays silent. The report shows where the memory does not work yet; turn it off with
+`anamnema config set turn_review.json oddity_report false`. `anamnema oddities` counts them by kind and ISO week,
 newest first, so a pattern shows over time. Kinds are an open list.
 At a review stop, when an unconfirmed proposed concept fired since the last review,
 a page lists every unconfirmed proposal (the fired ones first with the action that

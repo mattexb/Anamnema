@@ -45,7 +45,7 @@ def run_naming(
         raise SetupError("naming apply requires --model-file")
     policy = naming_policy(args.naming_config)
     provider = local_model(
-        setup, archive, extraction_config(args.extraction_config), args.model_file
+        setup, archive, extraction_config(args.extraction_config), args.model_file, "naming"
     )
     builder = NamingBuilder(graph, NamingWriter(provider, policy), encoder, sources)
     graph.ensure_schema()

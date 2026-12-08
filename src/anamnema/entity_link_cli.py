@@ -51,7 +51,11 @@ def run_link_entities(args: argparse.Namespace) -> dict[str, Any]:
         if args.model_file is None:
             raise SetupError("link-entities --apply requires --model-file")
         provider = local_model(
-            setup, archive, extraction_config(args.extraction_config), args.model_file
+            setup,
+            archive,
+            extraction_config(args.extraction_config),
+            args.model_file,
+            "entity-links",
         )
         writer = EntityLinkWriter(provider, policy, speech_policy(args.speech_config))
         return {"mode": "apply", **link_pending(links, writer, args.instance, args.limit)}

@@ -7,7 +7,8 @@ from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.entity_link_policy import EntityLinkPolicy
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
+from anamnema.model_provider import Provider
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -61,7 +62,7 @@ class EntityLinkWriter:
     """This writer cannot create entities, settle an ambiguity or mark a graph note done."""
 
     def __init__(
-        self, provider: LlamaProvider, policy: EntityLinkPolicy, speech: SpeechPolicy | None = None
+        self, provider: Provider, policy: EntityLinkPolicy, speech: SpeechPolicy | None = None
     ) -> None:
         self.provider, self.policy, self.speech = provider, policy, speech or speech_policy()
         self.identity = digest(

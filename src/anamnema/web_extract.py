@@ -21,15 +21,18 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from pydantic import Field
 
 from anamnema import settings_files
 from anamnema.judge_config import judge_deployment, judge_policy
-from anamnema.native_judge import Judgement, NativeJudge
+from anamnema.local_model import keyring_lookup
+from anamnema.model_choice import judge_for
+from anamnema.native_judge import Judge, NativeJudge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub_prose
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -77,18 +80,6 @@ class WebFacts(StrictModel):
     """The model's whole answer for one capture."""
 
     facts: tuple[WebFact, ...]
-
-
-class Judge(Protocol):
-    """What extraction needs of a model: a strict answer to one prompt."""
-
-    def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
-        """One structured answer.
-
-        Raises:
-            SetupError: When the model fails or its answer does not fit.
-        """
-        ...
 
 
 @dataclass(frozen=True)
@@ -299,7 +290,7 @@ class WebExtractor:
         claimed.replace(session / claimed.name)
 
 
-def web_judge(config: Path, extract: WebExtractPolicy) -> NativeJudge:
+def web_judge(config: Path, extract: WebExtractPolicy, secret: Callable[[str, str], str]) -> Judge:
     """The install's judge, allowed a whole capture as its input.
 
     Raises:
@@ -309,7 +300,7 @@ def web_judge(config: Path, extract: WebExtractPolicy) -> NativeJudge:
     deployment = judge_deployment(
         config, policy.max_input_bytes, "native judge configuration cannot be read or validated"
     )
-    return NativeJudge(deployment, policy)
+    return judge_for("web-facts", lambda: NativeJudge(deployment, policy), secret)
 
 
 def add_web_extract(parser: argparse.ArgumentParser) -> None:
@@ -330,7 +321,7 @@ def run_web_extract(args: argparse.Namespace) -> dict[str, Any]:
     extractor = WebExtractor(
         WebFolders(args.web_dir, args.facts_dir),
         (web_capture_policy(), extract, prompt),
-        web_judge(args.judge_config, extract),
+        web_judge(args.judge_config, extract, keyring_lookup(args)),
         speech_policy(),
         review_prompt=web_review_prompt(extract),
     )

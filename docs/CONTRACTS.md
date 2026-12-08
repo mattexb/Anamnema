@@ -44,7 +44,6 @@ summary flags remain inside that object without metadata overwriting them
 ([ARCHIVE.md](ARCHIVE.md)).
 Session-closing markers are separate from summaries and include the final row;
 closure currently requires explicit operator attestation, not guessed EOF.
-Room/day support, if exported, must preserve every speaker and explicit timezone.
 
 Stable IDs derive from substrate, instance, session, kind, timestamp and canonical
 source content, not the machine's absolute path or physical row. Native UUIDs

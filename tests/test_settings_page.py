@@ -102,7 +102,8 @@ def test_a_prompt_is_edited_compared_and_restored(client):
     assert settings_files.text("notes_prompt.txt") == "ends well\n"
     assert client.get("/prompts/other.txt").status_code == 404
     assert client.post("/prompts/other.txt", data={"text": "x"}).status_code == 404
-    assert "the local notes model" in client.get("/models").text
+    assert "Runs on local" in client.get("/prompts").text
+    assert "snapshot worker" in client.get("/prompts/snapshot_prompt.txt").text
 
 
 def test_the_command_prints_the_address_and_serves_until_stopped(monkeypatch, capsys):
@@ -127,3 +128,47 @@ def test_the_command_prints_the_address_and_serves_until_stopped(monkeypatch, ca
     assert served == ["127.0.0.1"]
     settings_page.run_settings(argparse.Namespace(port=0, no_browser=True))
     assert len(opened) == 1
+
+
+API_FORM = {
+    "action": "add",
+    "name": "mine",
+    "url": "https://models.example.test/v1",
+    "model": "example-large",
+    "keyring_entry": "example",
+    "keyring_field": "key",
+}
+
+
+def test_models_show_each_job_and_take_an_api_model(client, monkeypatch):
+    page = client.get("/models").text
+    assert "Write briefings" in page
+    assert "the notes model installed on this machine" in page
+    assert "Saved." in client.post("/models", data=API_FORM).text
+    moved = client.post("/models", data={"action": "job", "job": "web-facts", "model": "mine"})
+    assert "Saved." in moved.text
+    assert settings_page.model_choice.model_choice().jobs["web-facts"] == "mine"
+    assert "Runs on mine" in client.get("/prompts").text
+    refused = client.post("/models", data={"action": "job", "job": "notes", "model": "claude"})
+    assert "not saved:" in refused.text
+    assert settings_page.model_choice.model_choice().jobs["notes"] == "local"
+    bad = client.post("/models", data={**API_FORM, "name": "plain", "url": "http://x.test"})
+    assert "not saved:" in bad.text
+    assert "unknown change" in client.post("/models", data={"action": "other"}).text
+
+    monkeypatch.setattr(settings_page, "keyring_lookup", lambda args: lambda e, f: "secret-token")
+    monkeypatch.setattr(settings_page.model_choice, "check", lambda provider: "answers fine")
+    checked = client.post("/models", data={"action": "check", "name": "mine"})
+    assert "mine: answers fine" in checked.text
+    local = client.post("/models", data={"action": "check", "name": "local"})
+    assert "only an API model can be checked" in local.text
+    client.post("/models", data={"action": "job", "job": "web-facts", "model": "claude"})
+    assert "Saved." in client.post("/models", data={"action": "remove", "name": "mine"}).text
+    assert "mine" not in settings_page.model_choice.model_choice().models
+
+
+def test_the_command_takes_a_port_and_can_skip_the_browser():
+    parser = argparse.ArgumentParser()
+    settings_page.add_settings(parser)
+    args = parser.parse_args(["--port", "8123", "--no-browser"])
+    assert (args.port, args.no_browser) == (8123, True)

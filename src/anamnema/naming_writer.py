@@ -6,7 +6,8 @@ from typing import Any
 from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
+from anamnema.model_provider import Provider
 from anamnema.naming_policy import NamingPolicy
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
@@ -49,7 +50,7 @@ class NamingWriter:
     """Use verified sources and local model identity; a judgement is not a factual verdict."""
 
     def __init__(
-        self, provider: LlamaProvider, policy: NamingPolicy, speech: SpeechPolicy | None = None
+        self, provider: Provider, policy: NamingPolicy, speech: SpeechPolicy | None = None
     ) -> None:
         self.provider, self.policy = provider, policy
         self.speech = speech if speech is not None else speech_policy()
