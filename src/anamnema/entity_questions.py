@@ -16,10 +16,9 @@ from neo4j import ManagedTransaction
 
 from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
+from anamnema.concepts import UNCONFIRMED
 from anamnema.graph_store import GraphStore, MemoryDenied, query
 from anamnema.setup_config import SetupError
-
-UNCONFIRMED = "unconfirmed"
 
 
 def ambiguity_line(raw: str) -> tuple[str, str]:

@@ -9,7 +9,7 @@ from typing import Any
 
 from anamnema.card_policy import CardPolicy
 from anamnema.memory_config import RatingSettings
-from anamnema.memory_rating import NoteRating, effective_trust
+from anamnema.memory_rating import effective_trust, rating_of
 
 RAISED, WHO, RATED, LOWERED = 0, 1, 2, 3
 SCORE_DIGITS = 4
@@ -40,15 +40,7 @@ class CardRanker:
             when = when.replace(tzinfo=when.tzinfo or UTC)
             days = max((self.now - when).days, 0)
             age = max(age, 0.5 ** (days / self.policy.age_half_days))
-        rating = NoteRating(
-            float(note["trust_positive"]),
-            float(note["trust_negative"]),
-            bool(note.get("wrong_open", False)),
-            str(note.get("status", "active")),
-            int(note.get("useful", 0)),
-            int(note.get("not_useful", 0)),
-            None,
-        )
+        rating = rating_of(note, timed=False)
         repeated = 1 + math.log2(1 + int(note.get("said_again") or 0))
         return effective_trust(rating, self.ratings) * repeated * age
 

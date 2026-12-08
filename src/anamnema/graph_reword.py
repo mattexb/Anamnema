@@ -20,8 +20,7 @@ from anamnema.archive_models import digest
 from anamnema.graph_store import GraphStore, query, vector_check
 from anamnema.memory_models import RewordRequest, Rewrite
 from anamnema.setup_config import SetupError
-
-WEB_KIND = "web"
+from anamnema.web_notes import WEB_KIND
 
 
 def reword(

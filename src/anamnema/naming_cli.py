@@ -51,7 +51,7 @@ def run_naming(
     graph.ensure_schema()
     seeded = builder.graph.seed(args.instance)
     selected = tuple(args.note or _pending(builder, args, policy.batch))
-    return {**builder.build(args.instance, selected, apply=True), "seeded": seeded}
+    return {**builder.build(args.instance, selected), "seeded": seeded}
 
 
 def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:

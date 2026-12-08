@@ -9,7 +9,7 @@ from anamnema.facets import facet_policy, facets_of
 from anamnema.graph_search import GraphSearch, fuse, words_of
 from anamnema.graph_store import GraphStore
 from anamnema.memory_models import Facet, MemoryInputError
-from anamnema.memory_rating import NoteRating, effective_trust, priority
+from anamnema.memory_rating import effective_trust, priority, rating_of
 from anamnema.project_retire import RETIRED
 from anamnema.retrieval_config import RetrievalSettings
 from anamnema.search_log import SearchTrace, search_record, write_search
@@ -240,19 +240,6 @@ class Retriever:
         if kept < len(ordered):
             pages.insert(1, ordered[kept:])
         return {"status": "reranked", "kept": kept}
-
-
-def rating_of(note: dict[str, Any]) -> NoteRating:
-    """Decode graph counters without inventing an event time from extraction time."""
-    return NoteRating(
-        positive=float(note["trust_positive"]),
-        negative=float(note["trust_negative"]),
-        wrong_open=bool(note["wrong_open"]),
-        status=str(note["status"]),
-        useful=int(note["useful"]),
-        not_useful=int(note["not_useful"]),
-        event_time=datetime.fromisoformat(note["event_time"]) if note.get("event_time") else None,
-    )
 
 
 def replaced_line(note: dict[str, Any], characters: int) -> str:

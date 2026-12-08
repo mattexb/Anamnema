@@ -27,12 +27,11 @@ class NamingBuilder:
         if encoder.policy.dimensions != store.settings.dimensions:
             raise SetupError("naming encoder and graph dimensions differ")
 
-    def build(
-        self, instance: str, identities: tuple[str, ...], *, apply: bool = False
-    ) -> dict[str, Any]:
-        """Preview still judges; only explicit apply embeds and writes the proposed subjects."""
-        if type(apply) is not bool or not instance:
-            raise SetupError("naming requires an owner and an explicit boolean apply mode")
+    def build(self, instance: str, identities: tuple[str, ...]) -> dict[str, Any]:
+        """Judge, embed and write the subjects of these notes; the command's dry run calls no
+        model, so there is no preview that judges."""
+        if not instance:
+            raise SetupError("naming requires an owner")
         if len(identities) > self.graph.store.settings.max_items or len(set(identities)) != len(
             identities
         ):
@@ -41,9 +40,9 @@ class NamingBuilder:
         calls: list[dict[str, Any]] = []
         for start in range(0, len(notes), self.writer.policy.batch):
             batch = notes[start : start + self.writer.policy.batch]
-            calls.append(self._batch(instance, batch, apply))
+            calls.append(self._batch(instance, batch))
         return {
-            "mode": "apply" if apply else "dry-run",
+            "mode": "apply",
             "status": "partial"
             if any(call["left_pending"] or call["stale_or_absent"] for call in calls)
             else "success",
@@ -69,9 +68,8 @@ class NamingBuilder:
             for row in selected[: self.writer.policy.source_rows]
         ]
 
-    def _batch(self, instance: str, notes: list[dict[str, Any]], apply: bool) -> dict[str, Any]:
-        if apply:
-            self.graph.attempted(instance, notes)
+    def _batch(self, instance: str, notes: list[dict[str, Any]]) -> dict[str, Any]:
+        self.graph.attempted(instance, notes)
         sources: dict[str, list[str]] = {}
         eligible: list[dict[str, Any]] = []
         problems: list[str] = []
@@ -94,28 +92,24 @@ class NamingBuilder:
                 passage=True,
                 subjects=[item.subject for item in named],
             )
-            if apply and named
+            if named
             else ()
         )
-        vector_of = {item.note: vector for item, vector in zip(named, vectors, strict=apply)}
-        proposals = (
-            tuple(
-                SubjectWrite(
-                    note=item.note,
-                    text=str(by_id[item.note]["text"]),
-                    source_ids=tuple(by_id[item.note]["source_ids"]),
-                    state="named" if item.known else "unknown",
-                    subject=item.subject,
-                    model=judgement.model,
-                    version=self.writer.policy.version,
-                    vector=vector_of.get(item.note),
-                )
-                for item in judgement.subjects
+        vector_of = {item.note: vector for item, vector in zip(named, vectors, strict=True)}
+        proposals = tuple(
+            SubjectWrite(
+                note=item.note,
+                text=str(by_id[item.note]["text"]),
+                source_ids=tuple(by_id[item.note]["source_ids"]),
+                state="named" if item.known else "unknown",
+                subject=item.subject,
+                model=judgement.model,
+                version=self.writer.policy.version,
+                vector=vector_of.get(item.note),
             )
-            if apply
-            else ()
+            for item in judgement.subjects
         )
-        stored = self.graph.write(instance, proposals) if apply else 0
+        stored = self.graph.write(instance, proposals)
         return {
             "notes": len(notes),
             "named": len(named),
@@ -125,10 +119,4 @@ class NamingBuilder:
             "stale_or_absent": len(proposals) - stored,
             "model": judgement.model,
             "problems": problems + list(judgement.problems),
-            "proposed": [
-                {"note": item.note, "known": item.known, "subject": item.subject}
-                for item in judgement.subjects
-            ]
-            if not apply
-            else [],
         }

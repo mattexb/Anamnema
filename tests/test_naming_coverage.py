@@ -54,11 +54,10 @@ def test_an_encoder_of_another_size_than_the_graph_is_refused(memory_workflow, n
         NamingBuilder(engine.store, builder.writer, encoder, engine.sources)
 
 
-@pytest.mark.parametrize("instance,apply", [("", False), ("owner", 1)])
-def test_naming_needs_an_owner_and_a_real_boolean_mode(naming_workflow, instance, apply):
+def test_naming_needs_an_owner(naming_workflow):
     *_, builder = naming_workflow
-    with pytest.raises(SetupError, match="owner and an explicit boolean apply mode"):
-        builder.build(instance, (), apply=apply)
+    with pytest.raises(SetupError, match="naming requires an owner"):
+        builder.build("", ())
 
 
 def test_a_repeated_identity_is_refused_before_any_note_is_read(naming_workflow):
@@ -77,7 +76,7 @@ def test_context_without_a_cited_row_never_reaches_the_model(memory_workflow, na
     )
     narrow = NamingBuilder(engine.store, builder.writer, engine.encoder, uncited)
     calls = len(model.calls)
-    result = narrow.build(owner, (identity,), apply=True)
+    result = narrow.build(owner, (identity,))
     assert result["stored"] == 0
     assert "no cited source rows" in result["calls"][0]["problems"][0]
     assert len(model.calls) == calls
@@ -90,7 +89,7 @@ def test_a_note_longer_than_the_graph_limit_is_a_problem_not_a_model_call(naming
         GraphStore(engine.store.driver, small), builder.writer, engine.encoder, engine.sources
     )
     calls = len(model.calls)
-    result = narrow.build(owner, (identity,), apply=True)
+    result = narrow.build(owner, (identity,))
     assert result["stored"] == 0
     assert "text exceeds configured graph limit" in result["calls"][0]["problems"][0]
     assert len(model.calls) == calls

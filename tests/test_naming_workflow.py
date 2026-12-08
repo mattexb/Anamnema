@@ -43,16 +43,11 @@ def answer(model, *, known=True):
     )
 
 
-def test_preview_then_apply_names_owned_verified_note(naming_workflow):
+def test_naming_names_an_owned_verified_note(naming_workflow):
     owner, _, engine, identity, model, builder = naming_workflow
     before = engine.store.note(owner, identity)
     answer(model)
-    preview = builder.build(owner, (identity,))
-    assert preview["stored"] == 0
-    assert preview["calls"][0]["proposed"][0]["known"]
-    assert engine.store.note(owner, identity) == before
-    answer(model)
-    result = builder.build(owner, (identity,), apply=True)
+    result = builder.build(owner, (identity,))
     assert result["stored"] == 1
     assert result["calls"][0]["stale_or_absent"] == 0
     current = engine.store.note(owner, identity)
@@ -89,7 +84,7 @@ def test_rewrite_during_judgement_skips_stale_result(naming_workflow):
         )
 
     model.after_chat = rewrite
-    result = builder.build(owner, (identity,), apply=True)
+    result = builder.build(owner, (identity,))
     assert result["stored"] == 0
     assert result["calls"][0]["stale_or_absent"] == 1
     assert engine.store.note(owner, identity)["subject_state"] == "pending"
@@ -99,7 +94,7 @@ def test_missing_source_context_never_calls_model(naming_workflow):
     owner, _, engine, identity, model, builder = naming_workflow
     calls = len(model.calls)
     engine.sources.display = None
-    result = builder.build(owner, (identity,), apply=True)
+    result = builder.build(owner, (identity,))
     assert result["stored"] == 0
     assert "verified attributed source" in result["calls"][0]["problems"][0]
     assert len(model.calls) == calls
@@ -155,7 +150,7 @@ def test_missing_source_note_does_not_block_healthy_batch_or_starve_fresh_notes(
     assert chosen[0] == bad.id
     assert identity in chosen
     answer(model)
-    result = builder.build(owner, chosen, apply=True)
+    result = builder.build(owner, chosen)
     assert result["stored"] == 1
     assert result["calls"][0]["left_pending"] == 1
     assert bad.id in result["calls"][0]["problems"][0]
@@ -166,7 +161,7 @@ def test_missing_source_note_does_not_block_healthy_batch_or_starve_fresh_notes(
 def test_missing_model_answer_rotates_behind_fresh_pending_notes(naming_workflow):
     owner, _, engine, identity, model, builder = naming_workflow
     model.chat_replies.append(completion('{"subjects":{}}'))
-    result = builder.build(owner, (identity,), apply=True)
+    result = builder.build(owner, (identity,))
     assert result["calls"][0]["left_pending"] == 1
     engine.store.put(owner, (note(owner, "fresh-after-no-answer"),))
     assert builder.graph.pending(owner, 1)[0]["id"] == "fresh-after-no-answer"

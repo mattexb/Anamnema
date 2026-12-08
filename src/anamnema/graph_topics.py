@@ -10,13 +10,8 @@ from neo4j import ManagedTransaction
 from anamnema.archive_models import digest
 from anamnema.graph_nearest import owned_nearest, owned_rows
 from anamnema.graph_store import GraphStore, MemoryDenied, query, vector_check
+from anamnema.hook_session import cosine
 from anamnema.setup_config import SetupError
-
-
-def cosine(left: tuple[float, ...], right: tuple[float, ...]) -> float:
-    """Exact cosine for exemplars not yet visible in the approximate index."""
-    denominator = math.sqrt(sum(x * x for x in left) * sum(x * x for x in right))
-    return sum(x * y for x, y in zip(left, right, strict=True)) / denominator if denominator else 0
 
 
 @dataclass(frozen=True)

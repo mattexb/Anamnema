@@ -8,7 +8,7 @@ from typing import Any
 
 from anamnema.graph_search import GraphSearch
 from anamnema.graph_store import GraphStore, MemoryDenied
-from anamnema.graph_topics import cosine
+from anamnema.hook_session import cosine
 from anamnema.memory_models import MemoryNote
 from anamnema.merge_graph import MergeGraph, source_key
 from anamnema.merge_judge import MergeJudge, Pair, Verdict

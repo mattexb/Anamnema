@@ -22,8 +22,7 @@ from typing import Any
 from neo4j import ManagedTransaction
 
 from anamnema.graph_store import GraphStore, query
-from anamnema.memory_rating import effective_trust, priority
-from anamnema.retrieval import rating_of
+from anamnema.memory_rating import effective_trust, priority, rating_of
 from anamnema.setup_config import SetupError
 
 INCORRECT, RESTORED = "incorrect", "restored"
