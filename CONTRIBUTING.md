@@ -31,6 +31,13 @@ forward a call, small helpers with one caller and modules only one other module
 imports; a count may fall but never rise. When you remove such a layer, record the
 lower count with `uv run python tools/layers.py --write` in the same change.
 
+The repository is a uv workspace. A tool useful on its own lives in
+`packages/<name>/` with its own `pyproject.toml`, README and tests, and can be
+installed without Anamnema; Anamnema depends on it. The first is
+`packages/secret-tool-store`, the keyring store Anamnema's credentials go through.
+The gate checks the packages with the rest, and any change under `packages/` runs
+the full gate.
+
 The archive tests need a `mongod` executable and the memory tests need Docker,
 which they use to start a disposable Neo4j; both start, use and remove their own
 instance. [docs/SETUP.md](docs/SETUP.md) describes what each group of tests

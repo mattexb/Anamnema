@@ -4,12 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anamnema"
-version = "0.3.2.dev3"
+version = "0.3.2.dev4"
 description = "Source-linked memory for AI collaborators"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 dependencies = [
+    "secret-tool-store",
     "fastapi>=0.115,<1",
     "jinja2>=3.1,<4",
     "neo4j>=6,<7",
@@ -41,14 +42,20 @@ dev = [
     "httpx2>=2.16,<3",
 ]
 
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+secret-tool-store = { workspace = true }
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/anamnema"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE"]
+only-include = ["src", "tests", "packages", "pyproject.toml", "uv.lock", "LICENSE", "NOTICE"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/secret-tool-store/tests"]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]
@@ -60,6 +67,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
+"packages/*/tests/*" = ["S101"]
 # Approved exceptions, one per site, each a row in docs/APPROVED_EXCEPTIONS.md.
 "src/anamnema/process_start.py" = ["S603", "S606"]
 
@@ -67,12 +75,12 @@ select = ["E", "F", "I", "UP", "B", "S"]
 # Lines and branches: 89% -> 99.8%. The floor only rises; what is
 # left uncovered is listed with its reason in docs/APPROVED_EXCEPTIONS.md.
 branch = true
-source = ["anamnema"]
+source = ["anamnema", "secret_tool_store"]
 
 [tool.coverage.report]
 fail_under = 99.9
 
 [tool.pyright]
-include = ["src"]
+include = ["src", "packages/secret-tool-store/src"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"

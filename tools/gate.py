@@ -26,14 +26,14 @@ import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the 
 import style_check  # noqa: E402 - a sibling tool, found once tools/ is on the path
 
 FULL = (
-    ("ruff", "check", "src", "tests"),
-    ("ruff", "format", "--check", "src", "tests"),
+    ("ruff", "check", "src", "tests", "packages"),
+    ("ruff", "format", "--check", "src", "tests", "packages"),
     ("pyright",),
-    ("pytest", "--cov=anamnema", "--cov-report=term-missing", "-q"),
+    ("pytest", "--cov=anamnema", "--cov=secret_tool_store", "--cov-report=term-missing", "-q"),
 )
 SOURCE = "src/"
 TESTS = "tests/"
-WIDENING = ("pyproject.toml", "uv.lock", "tools/")
+WIDENING = ("pyproject.toml", "uv.lock", "tools/", "packages/")
 
 
 def _git(*arguments: str) -> str:
@@ -92,7 +92,15 @@ def focused(files: Sequence[str], root: Path) -> list[tuple[str, ...]] | None:
     ]
     if tests:
         checks.append(
-            ("pytest", "--cov=anamnema", "--cov-report=", "--cov-fail-under=0", "-q", *tests)
+            (
+                "pytest",
+                "--cov=anamnema",
+                "--cov=secret_tool_store",
+                "--cov-report=",
+                "--cov-fail-under=0",
+                "-q",
+                *tests,
+            )
         )
     return checks
 
