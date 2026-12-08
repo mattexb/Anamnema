@@ -21,6 +21,7 @@ from pathlib import Path
 from anamnema import process_start
 
 sys.path.insert(0, str(Path(__file__).parent))
+import layers  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import style_check  # noqa: E402 - a sibling tool, found once tools/ is on the path
 
@@ -182,6 +183,19 @@ def styled(root: Path) -> int:
     return 0
 
 
+def layered(root: Path) -> int:
+    """Layers that do not earn their place (layers.py): the count per file may fall, never
+    rise; an improvement is recorded with ``python tools/layers.py --write``."""
+    found = layers.check(root)
+    for line in found:
+        print(f"gate: layers: {line}", flush=True)
+    if found:
+        print(f"gate: failed at layers ({len(found)} lines)", flush=True)
+        return 1
+    print("gate: no new layer", flush=True)
+    return 0
+
+
 def run(checks: Sequence[tuple[str, ...]]) -> int:
     """Run every check through the project's environment; the first failure ends the gate."""
     for check in checks:
@@ -203,6 +217,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if code := abstract(arguments.changed, Path.cwd()):
         return code
     if code := styled(Path.cwd()):
+        return code
+    if code := layered(Path.cwd()):
         return code
     if arguments.changed is None:
         return run(FULL)
