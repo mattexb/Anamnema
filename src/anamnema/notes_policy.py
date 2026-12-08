@@ -15,7 +15,6 @@ class Names(StrictModel):
 
     owner: Nonempty
     agent: Nonempty
-    sent: Nonempty
 
 
 class NotesPolicy(StrictModel):

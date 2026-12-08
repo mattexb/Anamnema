@@ -76,7 +76,7 @@ def _list(value: object) -> list[object]:
 
 def _text(entry: dict[str, Any]) -> str:
     """Every string inside one user-side entry (tool results and notifications), joined. The
-    synth's own entries are never read: code or text it writes may quote a launch line.
+    assistant's own entries are never read: code or text it writes may quote a launch line.
     """
     if entry.get("type") == "attachment":
         # A task notification is stored as a queued command's prompt (Claude Code 2.1.x).

@@ -11,12 +11,14 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from anamnema import assistant_questions
 from anamnema.action_hook import add_action_hook, run_action_hook
 from anamnema.batch_cli import add_window_batch, run_window_batch
 from anamnema.briefing_delivery_cli import add_briefing_delivery, run_briefing_delivery
 from anamnema.briefing_refresh import add_briefing_refresh, run_briefing_refresh
 from anamnema.capture_event_cli import add_capture_events, run_capture_events
 from anamnema.compaction_rebuild_cli import add_rebuild_session, run_rebuild_session
+from anamnema.config_cli import add_config, run_config
 from anamnema.continuity_cli import add_continuity, run_continuity
 from anamnema.entity_link_cli import add_link_entities, run_link_entities
 from anamnema.import_cli import run_import
@@ -95,6 +97,7 @@ def _parser() -> argparse.ArgumentParser:
     add_install(
         commands.add_parser("install", help="plan or apply the native logged-in-user profile")
     )
+    add_config(commands.add_parser("config", help="see, change or reset the settings in effect"))
     add_uninstall(
         commands.add_parser("uninstall", help="plan or remove everything the install put here")
     )
@@ -267,6 +270,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "oddity": lambda a: (run_oddity(a), None, 0),
     "oddities": lambda a: (run_oddities(a), None, 0),
     "install": lambda a: (run_install(a), None, 0),
+    "config": lambda a: (run_config(a), 2, 0),
     "uninstall": lambda a: (run_uninstall(a), None, 0),
     "briefing-refresh": lambda a: (run_briefing_refresh(a, sys.stdin), None, 0),
     "process": lambda a: (run_process(a), 2, 0),
@@ -300,8 +304,10 @@ def _run_setup(args: argparse.Namespace) -> int:
     if args.wizard:
         questions = Questions(sys.stdin, sys.stderr)
         config = collect(config, questions)
+        assistant = assistant_questions.ask(questions)
         if review(config, questions, args.save):
             save_answers(args.save, config)
+            assistant_questions.save(assistant)
             saved = True
     report = plan(config, inspect_host(config))
     if args.wizard:

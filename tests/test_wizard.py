@@ -217,7 +217,7 @@ def test_cli_wizard_save_and_resume_share_configuration(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "answers.json"
-    monkeypatch.setattr(sys, "stdin", io.StringIO("no\nuser\nalex\nmanual\napi\nno\nyes\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("no\nuser\nalex\nmanual\napi\nno\n\n\n\n\nyes\n"))
     assert cli.main(["setup", "--wizard", "--save", str(path)]) in (0, 2)
     assert json.loads(capsys.readouterr().out)["answers_saved"]
     assert cli.main(["setup", "--config", str(path)]) in (0, 2)
@@ -252,7 +252,8 @@ def test_real_command_reviews_and_only_saves_explicitly_confirmed_answers(
     command = str(Path(sys.executable).with_name("anamnema"))
     done = process_start.run(
         [command, "setup", "--wizard", "--save", str(path)],
-        input="\n".join(["no", "user", "alex", "manual", "api", "no", confirm]) + "\n",
+        input="\n".join(["no", "user", "alex", "manual", "api", "no", "", "", "", "", confirm])
+        + "\n",
         capture_output=True,
         text=True,
         encoding="utf-8",

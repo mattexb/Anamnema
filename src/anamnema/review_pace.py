@@ -3,12 +3,12 @@
 Review pace is counted in turns, not in time. The suspect batch used to rest 30 minutes and a
 verdict to hold 30 days; the concept and entity questions came at any turn end. Now one review stop
 comes every ``hooks.review_every_turns`` turns of a session and holds all of them, and a verdict
-holds for ``hooks.review_verdict_turns`` turns of the synth. The numbers come from the windows
+holds for ``hooks.review_verdict_turns`` turns of the assistant. The numbers come from the windows
 processed so far: 261 windows, 36 turns each on average, 25 in the middle one, so one stop in a
 typical window. A memory line called stale is still settled at once (``stalecheck``).
 
 Two counts. A session counts its own turns since its last review stop (``HookState``). The
-synth counts every turn of every session in one file, which is the clock a verdict is held by:
+assistant counts every turn of every session in one file, which is the clock a verdict is held by:
 ``verdicts`` records, for each note judged, the count at that moment.
 """
 
@@ -48,13 +48,14 @@ def _write(folder: Path, record: dict[str, object]) -> None:
 
 
 def turns(folder: Path) -> int:
-    """The synth's turns counted so far, every session together."""
+    """The assistant's turns counted so far, every session together."""
     count = _read(folder).get(TURNS)
     return count if isinstance(count, int) else 0
 
 
 def verdicts(folder: Path) -> dict[str, int]:
-    """For each note judged since the count began: the synth's turn count at its last verdict."""
+    """For each note judged since the count began: the assistant's turn count at its last
+    verdict."""
     found = _read(folder).get(VERDICTS)
     if not isinstance(found, dict):
         return {}
@@ -79,7 +80,7 @@ def _locked(folder: Path) -> Generator[None]:
 
 
 def count_turn(folder: Path) -> int:
-    """One more turn of the synth; the new count."""
+    """One more turn of the assistant; the new count."""
     with _locked(folder):
         record = _read(folder)
         count = turns(folder) + 1

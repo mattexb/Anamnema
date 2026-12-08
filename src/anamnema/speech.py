@@ -25,18 +25,10 @@ class Row:
 
 
 def own_words(text: str, policy: SpeechPolicy) -> str:
-    """Retain an owner's words, not pasted code or other speakers' room turns."""
+    """Retain an owner's words, not pasted code, pictures or other wrapped content."""
     for pattern in policy.owner_envelopes:
         text = re.sub(pattern, "", text)
-    turns = list(re.finditer(policy.owner_room_turn, text, re.MULTILINE))
-    if not turns:
-        return text.strip()
-    parts = [text[: turns[0].start()]]
-    for index, turn in enumerate(turns):
-        end = turns[index + 1].start() if index + 1 < len(turns) else len(text)
-        if turn["who"] == policy.owner_room_speaker:
-            parts.append(text[turn.end() : end])
-    return "\n".join(part.strip() for part in parts if part.strip())
+    return text.strip()
 
 
 def marked_matches(text: str, policy: SpeechPolicy) -> Iterator[tuple[int, re.Match[str]]]:

@@ -70,7 +70,7 @@ RETURN n.query_vector AS vector, coalesce(n.placement_pending,false) AS pending
 
     @staticmethod
     def group_id(instance: str, identity: str) -> str:
-        """Use the full project-scoped identity, not a private synth name prefix."""
+        """Use the full project-scoped identity, not a private assistant name prefix."""
         return digest([instance, ["topic", identity]])
 
     def _candidates(

@@ -42,8 +42,6 @@ class SpeechPolicy(StrictModel):
     claude: ClaudeSpeech
     owner_noise_prefixes: tuple[str, ...]
     owner_envelopes: tuple[str, ...]
-    owner_room_turn: str
-    owner_room_speaker: str
     agent_envelopes: tuple[str, ...]
     marked_lines: tuple[Nonempty, ...]
     marked_pattern: str
@@ -67,7 +65,6 @@ class SpeechPolicy(StrictModel):
         patterns = [
             *self.owner_envelopes,
             *self.agent_envelopes,
-            self.owner_room_turn,
             self.claude.artifact_marker_pattern,
             self.marked_pattern,
             self.fence_pattern,
@@ -81,8 +78,6 @@ class SpeechPolicy(StrictModel):
         try:
             for pattern in patterns:
                 re.compile(pattern)
-            if "who" not in re.compile(self.owner_room_turn).groupindex:
-                raise ValueError("room pattern requires speaker group")
             if "marker" not in re.compile(self.marked_pattern).groupindex:
                 raise ValueError("marked pattern requires marker group")
         except re.error as exc:

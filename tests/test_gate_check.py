@@ -1,8 +1,9 @@
 """
-The foreground-gate warning (lesson-delivery fix M3, 2026-11-27).
+The foreground-gate warning.
 
 The gate runs are real ones the owner had to background by hand; the gate words come from the
-shipped concept list and config, as in live use."""
+shipped concept list and config, plus a runner of the user's own (``run_gates.py``) named in the
+setting, as an installed user would."""
 
 from __future__ import annotations
 
@@ -20,9 +21,9 @@ def _warn(config: object, command: str, cwd: str, background: bool = False) -> s
     del config
     vocabulary = load_vocabulary()
     tool_input = {"command": command, "run_in_background": background}
-    return foreground_gate(
-        target_of("Bash", tool_input, cwd), vocabulary, action_hook_policy().foreground_gate
-    )
+    shipped = action_hook_policy().foreground_gate
+    own = shipped.model_copy(update={"extra": (*shipped.extra, "run_gates.py")})
+    return foreground_gate(target_of("Bash", tool_input, cwd), vocabulary, own)
 
 
 def test_recorded_foreground_gate_runs_are_warned(config: None = None) -> None:

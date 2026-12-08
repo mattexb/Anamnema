@@ -28,7 +28,6 @@ def render(policy: NotesPolicy, text: str) -> str:
     return load_template().format(
         owner=policy.names.owner,
         agent=policy.names.agent,
-        sent=policy.names.sent,
         max_notes=policy.max_notes,
         note_characters=policy.note_characters,
         slice=text,
