@@ -22,13 +22,10 @@ from typing import Annotated
 from pydantic import Field
 
 from anamnema.briefing_files import BriefFiles, brief_file_policy
-from anamnema.briefing_policy import briefing_policy
-from anamnema.briefing_stack import BriefStack, stack_policy
-from anamnema.continuity import Continuity
-from anamnema.continuity_config import continuity_config, continuity_policy
+from anamnema.briefing_stack import StackFiles, open_stack, stack_policy
 from anamnema.delivery_log import BRIEFING_CHANNEL, record_delivery
 from anamnema.hook_session import cosine, load_session, record_session
-from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 from anamnema.subject_log import Held, held_in
 
 Vector = Sequence[float]
@@ -98,17 +95,10 @@ class Carry:
         self, roots: tuple[Path, Path, Path], instance: str, session: str, embed: Embed
     ) -> None:
         briefing_root, stack_root, continuity = roots
-        config = continuity_config(continuity)
-        if config.instance != instance:
-            raise SetupError("carry-over assistant differs from the continuity deployment")
         self.files = BriefFiles(briefing_root, brief_file_policy())
         self.stack_root, self.instance, self.session = stack_root, instance, session
-        self.stack = BriefStack(
-            stack_root,
-            self.files,
-            Continuity(config, continuity_policy()),
-            briefing_policy(),
-            stack_policy(),
+        self.stack = open_stack(
+            stack_root, self.files, instance, StackFiles(continuity), "carry-over"
         )
         self.embed, self.policy = embed, carry_policy()
         # The hook state file, so each briefing read again is a delivery-log row.

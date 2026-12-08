@@ -11,10 +11,9 @@ from anamnema.capture_selection import CaptureSelection, select_capture
 from anamnema.capture_writer import CaptureWriter
 from anamnema.card_growth import CardGrowth, Turn, grow, growth_policy
 from anamnema.card_policy import card_policy
-from anamnema.continuity_state import source_text
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import archive_settings
-from anamnema.judge_config import JudgeConfig, judge_policy
+from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.marked_capture import (
     CaptureMark,
     CapturePolicy,
@@ -151,10 +150,9 @@ def grow_capture(
     if config is None or not prepared.marks or not stored:
         return []
     policy = judge_policy(None)
-    try:
-        deployment = JudgeConfig.model_validate_json(source_text(config, policy.max_input_bytes))
-    except (OSError, ValueError) as exc:
-        raise SetupError("growth judge configuration cannot be read or validated") from exc
+    deployment = judge_deployment(
+        config, policy.max_input_bytes, "growth judge configuration cannot be read or validated"
+    )
     growth = CardGrowth(
         graph,
         NativeJudge(deployment, policy),

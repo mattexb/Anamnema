@@ -7,10 +7,9 @@ from typing import Any
 import pytest
 from test_entity_questions import asked as asked
 
-from anamnema.entity_questions import EntityQuestions, ambiguity_line, check_reason
+from anamnema.entity_questions import EntityQuestions, ambiguity_line
 from anamnema.entity_review import entity_review
 from anamnema.graph_store import MemoryDenied
-from anamnema.setup_config import SetupError
 
 
 @pytest.mark.parametrize(
@@ -24,16 +23,6 @@ def test_a_stored_ambiguity_that_cannot_be_read_is_shown_as_it_is(raw: str) -> N
 def test_a_stored_ambiguity_reads_as_name_and_candidates() -> None:
     raw = json.dumps({"name": "Camden", "candidates": ["Andie", "Saro"]})
     assert ambiguity_line(raw) == ("Camden", "Camden -> Andie | Saro")
-
-
-@pytest.mark.parametrize("reason", [None, "", "  \n "])
-def test_a_hand_decision_without_a_reason_is_refused(reason: str | None) -> None:
-    with pytest.raises(SetupError, match="only with --reason"):
-        check_reason(reason)
-
-
-def test_a_reason_is_kept_without_its_padding() -> None:
-    assert check_reason("  the source says so \n") == "the source says so"
 
 
 def test_a_refusal_on_a_note_that_does_not_exist_says_so(asked: Any) -> None:

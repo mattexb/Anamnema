@@ -7,7 +7,8 @@ from typing import Literal, Self
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
-from anamnema.setup_config import Nonempty, StrictModel, load_policy
+from anamnema.continuity_state import source_text
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.worker_registry import RegistryConfig
 
 
@@ -115,3 +116,14 @@ class JudgeConfig(StrictModel):
 def judge_policy(path: Path | None = None) -> JudgePolicy:
     """Read public limits without consulting native settings, credentials or services."""
     return load_policy(JudgePolicy, "judge.json", path, "judge policy cannot be read or validated")
+
+
+def judge_deployment(path: Path, limit: int, error: str) -> JudgeConfig:
+    """The judge deployment at ``path``, read as a bounded regular file of at most ``limit``
+    bytes; a read or validation failure is a ``SetupError`` with ``error``."""
+    try:
+        return JudgeConfig.model_validate_json(source_text(path, limit))
+    except SetupError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise SetupError(error) from exc

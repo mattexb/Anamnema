@@ -18,7 +18,6 @@ from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
 from anamnema.concepts import UNCONFIRMED
 from anamnema.graph_store import GraphStore, MemoryDenied, query
-from anamnema.setup_config import SetupError
 
 
 def ambiguity_line(raw: str) -> tuple[str, str]:
@@ -192,10 +191,3 @@ class EntityQuestions:
         if state is None:
             return f"nothing settled: no entity named exactly {entity!r}"
         return f"nothing settled: the entity {entity!r} is {state}"
-
-
-def check_reason(reason: str | None) -> str:
-    """A hand decision on an entity link always carries why."""
-    if not reason or not reason.strip():
-        raise SetupError("a link is settled or refused by hand only with --reason")
-    return reason.strip()

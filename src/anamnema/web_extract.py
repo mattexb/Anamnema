@@ -26,9 +26,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
-from anamnema.judge_config import JudgeConfig, judge_policy
+from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.native_judge import Judgement, NativeJudge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub_prose
@@ -307,10 +307,9 @@ def web_judge(config: Path, extract: WebExtractPolicy) -> NativeJudge:
         SetupError: When the judge configuration cannot be read.
     """
     policy = judge_policy().model_copy(update={"max_input_bytes": extract.max_input_bytes})
-    try:
-        deployment = JudgeConfig.model_validate_json(config.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("native judge configuration cannot be read or validated") from exc
+    deployment = judge_deployment(
+        config, policy.max_input_bytes, "native judge configuration cannot be read or validated"
+    )
     return NativeJudge(deployment, policy)
 
 

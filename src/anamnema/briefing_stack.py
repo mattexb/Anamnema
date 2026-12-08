@@ -1,10 +1,12 @@
 """Session-held briefing budget and required-read delivery, with crash-safe reservations."""
 
+import argparse
 import hashlib
 import math
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
@@ -12,8 +14,10 @@ from pydantic import Field, ValidationError, model_validator
 
 from anamnema.archive_models import canonical, digest
 from anamnema.briefing_files import BriefFiles
-from anamnema.briefing_policy import BriefingPolicy
+from anamnema.briefing_policy import BriefingPolicy, briefing_policy
 from anamnema.continuity import Continuity
+from anamnema.continuity_config import continuity_config, continuity_policy
+from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
@@ -197,3 +201,55 @@ class BriefStack:
             state.held[key] = item.model_copy(update={"dropped": True})
             self._save(path, state)
         return {"briefing": identity, "page": page, "dropped": True}
+
+
+@dataclass(frozen=True)
+class StackFiles:
+    """The documents a stack is opened with; each unset one is the packaged policy."""
+
+    continuity: Path
+    continuity_policy: Path | None = None
+    briefing: Path | None = None
+    stack: Path | None = None
+
+
+def open_stack(
+    root: Path, bundles: BriefFiles, instance: str, files: StackFiles, who: str = "briefing"
+) -> BriefStack:
+    """The session stack of ``instance``, refused when the continuity deployment is another
+    assistant's (``who`` names the caller in that refusal)."""
+    config = continuity_config(files.continuity)
+    if config.instance != instance:
+        raise SetupError(f"{who} assistant differs from the continuity deployment")
+    return BriefStack(
+        root,
+        bundles,
+        Continuity(config, continuity_policy(files.continuity_policy)),
+        briefing_policy(files.briefing),
+        stack_policy(files.stack),
+    )
+
+
+def stack_files(args: argparse.Namespace) -> StackFiles:
+    """The stack documents named on a command line."""
+    return StackFiles(
+        args.continuity_config, args.continuity_policy, args.briefing_config, args.stack_config
+    )
+
+
+STATE_FILES = PrivateFiles(0o700, 0o600, ".briefing-stack-read-")
+
+
+def read_stack(path: Path, policy: StackPolicy) -> StackState | None:
+    """A session's stack state read without its lock, through the private-file checks; None
+    when it is absent, not a private file, too large or not a stack state."""
+    try:
+        return StackState.model_validate_json(STATE_FILES.read(path, policy.max_state_bytes))
+    except OSError, ValueError, SetupError:
+        return None
+
+
+def session_state(stack_root: Path, instance: str, session: str) -> StackState | None:
+    """The stack state of one session of ``instance``, read as ``read_stack`` does."""
+    policy = stack_policy()
+    return read_stack(stack_root / digest([instance, session]) / policy.state_file, policy)

@@ -12,7 +12,7 @@ from anamnema.briefing_policy import briefing_policy
 from anamnema.briefing_select import BriefSelector, brief_selector
 from anamnema.continuity_state import source_text
 from anamnema.graph_store import GraphStore
-from anamnema.judge_config import JudgeConfig, judge_policy
+from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.memory_sources import SourceLookup
 from anamnema.native_judge import NativeJudge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -83,12 +83,11 @@ def run_brief(args: argparse.Namespace, graph: GraphStore, sources: SourceLookup
     if args.judge_config is None:
         raise SetupError("brief --apply requires --judge-config")
     policy = judge_policy(args.judge_policy)
-    try:
-        deployment = JudgeConfig.model_validate_json(
-            source_text(args.judge_config, policy.max_input_bytes)
-        )
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("native judge configuration cannot be read or validated") from exc
+    deployment = judge_deployment(
+        args.judge_config,
+        policy.max_input_bytes,
+        "native judge configuration cannot be read or validated",
+    )
     builder = BriefBuilder(
         graph,
         sources,

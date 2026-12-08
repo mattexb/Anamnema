@@ -27,12 +27,11 @@ from anamnema.claude_install import (
     continuity_bindings,
 )
 from anamnema.continuity_config import continuity_config
-from anamnema.continuity_state import source_text
 from anamnema.database_install import DatabaseInstaller, DatabaseTargets, database_policy
 from anamnema.graph_store import connect_graph
 from anamnema.hook_merge import HookBinding, read_rule
 from anamnema.install_profile import InstallProfile
-from anamnema.judge_config import JudgeConfig
+from anamnema.judge_config import judge_deployment
 from anamnema.memory_config import load_memory
 from anamnema.native_commands import NativeProbe, NativeRunner
 from anamnema.nightly import nightly_config
@@ -227,14 +226,11 @@ class NativeInstaller:
     def _validate_registry(self) -> None:
         registries = [self.continuity.registry, self.snapshot_worker.registry]
         if self.nightly.briefings is not None:
-            try:
-                judge = JudgeConfig.model_validate_json(
-                    source_text(self.nightly.briefings.judge_config, self.profile.max_profile_bytes)
-                )
-            except (OSError, ValidationError) as exc:
-                raise SetupError(
-                    "installed finishing-chain judge configuration is invalid"
-                ) from exc
+            judge = judge_deployment(
+                self.nightly.briefings.judge_config,
+                self.profile.max_profile_bytes,
+                "installed finishing-chain judge configuration is invalid",
+            )
             registries.append(judge.registry)
         selected = next((registry for registry in registries if registry is not None), None)
         if selected is None:

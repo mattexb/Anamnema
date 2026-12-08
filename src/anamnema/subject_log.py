@@ -12,11 +12,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.archive_models import digest
 from anamnema.briefing_files import BriefFiles
-from anamnema.briefing_stack import StackPolicy, StackState
+from anamnema.briefing_stack import StackPolicy, read_stack
 from anamnema.delivery_log import logged
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
@@ -185,10 +185,8 @@ def held_in(
     and their bundles without taking the stack's lock; a bundle that cannot be read is left out,
     never guessed. Read-only: it creates no folder, lock or state."""
     # The stack keeps each session under the digest of its assistant and session (BriefStack).
-    path = stack_root / digest([instance, session]) / policy.state_file
-    try:
-        state = StackState.model_validate_json(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValidationError:
+    state = read_stack(stack_root / digest([instance, session]) / policy.state_file, policy)
+    if state is None:
         return []
     held: list[Held] = []
     seen: set[str] = set()

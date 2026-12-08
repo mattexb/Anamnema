@@ -16,20 +16,15 @@ import argparse
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import ValidationError
-
 from anamnema.briefing_builder import BriefBuilder
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_policy import briefing_policy
 from anamnema.briefing_select import BriefSelector
-from anamnema.briefing_stack import BriefStack, stack_policy
-from anamnema.continuity import Continuity
-from anamnema.continuity_config import continuity_config, continuity_policy
-from anamnema.continuity_state import source_text
+from anamnema.briefing_stack import BriefStack, open_stack, stack_files
 from anamnema.delivery_log import BRIEFING_CHANNEL, record_delivery
 from anamnema.graph_store import GraphStore
 from anamnema.hook_session import load_session, state_path
-from anamnema.judge_config import JudgeConfig, judge_policy
+from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.memory_sources import SourceLookup
 from anamnema.native_judge import NativeJudge
 from anamnema.recall_hook import recall_deployment
@@ -87,18 +82,8 @@ def held_briefings(stack: BriefStack, files: BriefFiles, instance: str, session:
 
 def stack_of(args: argparse.Namespace) -> tuple[BriefStack, BriefFiles]:
     """The session's stack and the bundles it holds, for the assistant of the deployment."""
-    config = continuity_config(args.continuity_config)
-    if config.instance != args.instance:
-        raise SetupError("briefing assistant differs from the continuity deployment")
     files = BriefFiles(args.briefing_root, brief_file_policy(args.briefing_files_config))
-    stack = BriefStack(
-        args.stack_root,
-        files,
-        Continuity(config, continuity_policy(args.continuity_policy)),
-        briefing_policy(args.briefing_config),
-        stack_policy(args.stack_config),
-    )
-    return stack, files
+    return open_stack(args.stack_root, files, args.instance, stack_files(args)), files
 
 
 def _log_place(args: argparse.Namespace) -> tuple[Path, int, Path]:
@@ -200,12 +185,11 @@ def _judge(args: argparse.Namespace) -> NativeJudge:
     if args.judge_config is None:
         raise SetupError("brief-ask needs --judge-config to build a briefing")
     policy = judge_policy(args.judge_policy)
-    try:
-        deployment = JudgeConfig.model_validate_json(
-            source_text(args.judge_config, policy.max_input_bytes)
-        )
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("native judge configuration cannot be read or validated") from exc
+    deployment = judge_deployment(
+        args.judge_config,
+        policy.max_input_bytes,
+        "native judge configuration cannot be read or validated",
+    )
     return NativeJudge(deployment, policy)
 
 

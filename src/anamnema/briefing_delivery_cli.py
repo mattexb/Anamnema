@@ -5,10 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from anamnema.briefing_files import BriefFiles, brief_file_policy
-from anamnema.briefing_policy import briefing_policy
-from anamnema.briefing_stack import BriefStack, stack_policy
-from anamnema.continuity import Continuity
-from anamnema.continuity_config import continuity_config, continuity_policy
+from anamnema.briefing_stack import open_stack, stack_files
 from anamnema.setup_config import SetupError
 
 
@@ -53,17 +50,7 @@ def run_briefing_delivery(args: argparse.Namespace) -> dict[str, Any]:
             "metadata": manifest.metadata,
             "required_read_registered": False,
         }
-    config = continuity_config(args.continuity_config)
-    if config.instance != args.instance:
-        raise SetupError("briefing assistant differs from the continuity deployment")
-    core = Continuity(config, continuity_policy(args.continuity_policy))
-    stack = BriefStack(
-        args.stack_root,
-        bundles,
-        core,
-        briefing_policy(args.briefing_config),
-        stack_policy(args.stack_config),
-    )
+    stack = open_stack(args.stack_root, bundles, args.instance, stack_files(args))
     if args.briefing_action == "status":
         return stack.status(args.session)
     if not args.apply:
