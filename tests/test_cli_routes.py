@@ -1,21 +1,17 @@
 """Every command the parser offers is routed by ``main``, never left to fall through to setup."""
 
 import argparse
-import re
 from importlib import metadata
-from pathlib import Path
 
 import pytest
 
 from anamnema import cli
 from anamnema.memory_cli import COMMANDS
 
-HOOKS = {"recall-hook", "action-hook", "result-hook", "window-hook", "review-hook"}
-
 
 def test_every_parsed_command_has_a_route() -> None:
-    source = Path(cli.__file__).read_text(encoding="utf-8")
-    routed = set(re.findall(r'args\.command == "([a-z-]+)"', source)) | set(COMMANDS) | HOOKS
+    tables = (cli._ROUTES, cli._HOOKS)  # pyright: ignore[reportPrivateUsage]
+    routed = {name for table in tables for name in table} | set(COMMANDS)
     offered: set[str] = set()
     for action in cli._parser()._actions:
         if isinstance(action, argparse._SubParsersAction):
