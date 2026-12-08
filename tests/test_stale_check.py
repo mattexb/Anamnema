@@ -1,5 +1,5 @@
 """
-The Stop hook's stale check: a memory line the synth called stale or wrong
+The Stop hook's stale check: a memory line the assistant called stale or wrong
 is put in front of it before the turn ends; quoted text, code and settled notes never ask.
 """
 

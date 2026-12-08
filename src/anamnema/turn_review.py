@@ -102,8 +102,9 @@ class TurnReviewPolicy(recall_hook.HookPolicy):
     stale_named_rejudge_minutes: float = Field(ge=0)
     # The concept review page shows at most this many proposals.
     concept_review_limit: int = Field(gt=0)
-    # The oddity report at the review stop and its log in the state folder.
-    oddity_report: bool = False
+    # The oddity report at the review stop and its log in the state folder; on by default, since
+    # the oddities say where the memory does not work yet (docs/CONTINUITY.md).
+    oddity_report: bool = True
     oddity_log_file: Nonempty = "oddities.jsonl"
     oddity_session_env: str = ""
     # The picture policy whose pending_dir keeps pasted pictures; None reads the packaged one,

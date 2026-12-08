@@ -2,8 +2,7 @@
   "schema_version": 1,
   "names": {
     "owner": "Owner",
-    "agent": "Assistant",
-    "sent": "Sent"
+    "agent": "Assistant"
   },
   "chunk_characters": 12000,
   "chunk_tokens": 3600,

@@ -1,10 +1,10 @@
-"""The Stop hook's stale check: a memory line the synth called stale or wrong is settled now.
+"""The Stop hook's stale check: a memory line the assistant called stale or wrong is settled now.
 
 A stale or wrong note left uncorrected spreads through every later recall, so the correction
 cannot depend on the assistant choosing to make it. In practice, card lines named stale in a
 reply went unrecorded although every memory block ended with the check usage.
 
-At a turn end the synth's final message is read. When one of its sentences, outside quotes and
+At a turn end the assistant's final message is read. When one of its sentences, outside quotes and
 code, calls a memory line stale or wrong (a ``stale_words`` phrase and a ``stale_memory_words``
 word in the same sentence), the notes delivered in this context window (pushed notes and the
 cards brought) with one sentence sharing at least ``stale_min_overlap`` words with that
@@ -12,7 +12,7 @@ sentence and the ``stale_following_sentences`` after it are written to a page, c
 and the turn is held open once with a pointer to it. A note no longer active, or checked in
 the last ``stale_rejudge_hours``, is left out, so a settled note never asks again.
 A note named there by its id is the only one brought, with no word matching.
-Nothing is decided here: the synth reads each source and records a check or deletes the note.
+Nothing is decided here: the assistant reads each source and records a check or deletes the note.
 """
 
 from __future__ import annotations
@@ -55,8 +55,8 @@ class StaleStore(Protocol):
 
 
 def flagged(message: str, settings: TurnReviewPolicy) -> list[str]:
-    """The sentences of the synth's message that call a memory line stale or wrong, judged on
-    the synth's own words: quoted text and code never count.
+    """The sentences of the assistant's message that call a memory line stale or wrong, judged on
+    the assistant's own words: quoted text and code never count.
     """
     found: list[str] = []
     for sentence in SENTENCE.split(message):

@@ -39,17 +39,10 @@
     "[Request interrupted"
   ],
   "owner_envelopes": [
-    "\\[ROOM RESPONSE GUIDANCE\\]\\n(?:- .*(?:\\n|$))+",
-    "\\[CONVERSATION SINCE YOUR LAST REPLY\\]\\n",
-    "\\[YOUR TASK\\]\\n[\\s\\S]*$",
-    "\\[ATTACHED IMAGE INPUTS\\]\\n.*(?:\\n|$)",
-    "\\s*<-- TRIGGER",
     "<svg\\b[\\s\\S]*?</svg>",
     "```[\\s\\S]*?```",
     "�PNG\\r?\\n\\u001a\\n[\\s\\S]*?(?:IEND[\\s\\S]{0,4}|$)"
   ],
-  "owner_room_turn": "^\\[\\d+\\] [^\\n]*? \\((?P<who>[a-z]+)\\): ",
-  "owner_room_speaker": "human",
   "agent_envelopes": [
     "^\\s*(?:ANAMNEMA_READ_V1 \\S+\\s*)+$",
     "^\\s*[A-Z]+_COMPACTION_SNAPSHOT_READ_V1 .*$"

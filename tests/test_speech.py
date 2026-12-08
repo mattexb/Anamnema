@@ -104,7 +104,7 @@ def test_row_number_stays_in_source_sequence_after_an_exclusion():
     assert result.rows[0].source.source_line == 5
 
 
-def test_code_png_and_other_room_members_are_not_owner_statements():
+def test_code_png_and_pictures_are_not_owner_statements():
     policy = speech_policy()
     assert own_words("before ```secret code``` after <svg>data</svg>", policy) == "before  after"
     png = "before \ufffdPNG\r\n\x1a\nraw-dataIENDCRC! after"
@@ -113,8 +113,6 @@ def test_code_png_and_other_room_members_are_not_owner_statements():
     assert "before" in cleaned
     partial = "before \ufffdPNG\r\n\x1a\nraw-data"
     assert "raw-data" not in own_words(partial, policy)
-    turns = "[1] Someone (agent): peer opinion\n[2] Owner (human): my decision"
-    assert own_words(turns, policy) == "my decision"
 
 
 def test_marked_lines_are_removed_only_when_said_not_quoted_or_fenced():
@@ -186,7 +184,6 @@ def test_native_keys_are_configurable_not_embedded_in_shared_reader():
     "change",
     [
         {"secret_word_pattern": "["},
-        {"owner_room_turn": "no named group"},
         {"marked_pattern": "no named group"},
         {"unexpected": True},
     ],

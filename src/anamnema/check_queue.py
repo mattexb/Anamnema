@@ -3,8 +3,8 @@
 The correction tools existed but nothing made the assistant use them: in one measured day, 0 checks
 while about 20 briefing suspects sat untouched and stale notes came back unmarked. Two sources fill
 the list: a suspect a briefing review flagged (already judged by the model as a same-claim
-conflict), and a note the synth flags while answering (``anamnema flag``). Nothing enters for being
-older. Both are suspicions until the sources settle them.
+conflict), and a note the assistant flags while answering (``anamnema flag``). Nothing enters for
+being older. Both are suspicions until the sources settle them.
 
 An entry is keyed by note, subject and reason, so the same suspicion is queued once, and moves
 through ``pending`` → ``claimed`` (shown in a Stop batch) → ``checked`` (a check or a fit verdict
@@ -172,7 +172,7 @@ def settle(entries: list[Entry], judged: dict[str, str], held: frozenset[str]) -
     whose note is in ``held``: judged so few turns ago that a briefing review's doubt about it
     is the verdict's own suspicion reworded (26 of 149 notes, 2026-11-05). The hold is counted
     in turns by the caller (``review_pace``), and covers only a review's doubt: a flag from the
-    synth and a note due its periodic reading always count.
+    assistant and a note due its periodic reading always count.
 
     ``judged`` maps a note id to the time of its latest check or fit verdict; a note missing from
     the store maps to ``""`` (deleted by a wrong check: settled). Returns how many were settled.

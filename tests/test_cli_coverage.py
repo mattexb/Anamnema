@@ -133,6 +133,7 @@ def test_a_declined_wizard_review_saves_no_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "collect", lambda config, questions: config)
+    monkeypatch.setattr(cli.assistant_questions, "ask", lambda questions: {})
     monkeypatch.setattr(cli, "review", lambda config, questions, save: False)
     target = tmp_path / "answers.json"
     code = cli.main(["setup", "--wizard", "--save", str(target)])

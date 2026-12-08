@@ -1,9 +1,10 @@
 """A gate or test suite started in the foreground gets a warning before it runs.
 
-Lesson-delivery fix M3 (2026-11-27). The rule "gate and suite runs go to the background" is seen in
-the call itself: what runs (``hooks_targets.run_context``) and the call's own ``run_in_background``
-field. So it is checked at the action, every time, and never depends on a lesson being recalled.
-It is a warning, never a block.
+The rule "gate and suite runs go to the background" is seen in the call itself: what runs
+(``hooks_targets.run_context``) and the call's own ``run_in_background`` field. So it is checked
+at the action, every time, and never depends on a lesson being recalled. It is a warning, never a
+block, and the user decides at setup whether it is on (Claude Code blocks the chat while a
+foreground command runs).
 
 The gate words are the aliases of one concept of the vocabulary (``code-quality-gate``), so the
 memory keeps one list; ``extra`` adds the gate wrappers the concept does not name. The fast checks

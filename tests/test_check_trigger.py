@@ -81,7 +81,7 @@ def test_the_pace_is_counted_in_turns_and_a_verdict_is_held_by_them(tmp_path: Pa
     assert review_pace.turns(tmp_path) == 0
     assert review_pace.verdicts(tmp_path) == {}
     assert [review_pace.count_turn(tmp_path) for _ in range(3)] == [1, 2, 3]
-    review_pace.record_verdict(tmp_path, "n1")  # judged at the synth's turn 3
+    review_pace.record_verdict(tmp_path, "n1")  # judged at the assistant's turn 3
     assert review_pace.count_turn(tmp_path) == 4  # counting keeps the verdicts
     known = review_pace.verdicts(tmp_path)
     assert known == {"n1": 3}

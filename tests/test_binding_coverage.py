@@ -57,7 +57,7 @@ def test_a_pattern_that_yields_no_integer_is_refused() -> None:
 
 
 def test_the_description_names_code_as_the_interpreter() -> None:
-    names = Names(owner="Owner", agent="Agent", sent="sent")
+    names = Names(owner="Owner", agent="Agent")
     text = describe(Binding(4, (2,), (1,), (3,)), names)
     assert text == (
         "[binding by code, not Owner's words: this Owner row answers Agent's numbered list in #4; "

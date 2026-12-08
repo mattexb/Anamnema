@@ -1,34 +1,34 @@
 You turn a slice of an AI assistant's working session into durable memory.
 The slice is a list of rows "[#row speaker] text"; speaker is {owner} (the human),
-{agent} (the assistant), {sent} (a message {agent} sent to a person in a Telegram chat; name
-the person when the text does) or tool (a trimmed tool result). Dates are in the rows' context.
+{agent} (the assistant), the name of another sender (a message from another person or session)
+or tool (a trimmed tool result). Dates are in the rows' context.
 
 First discard noise: progress narration ("now reading...", "checking..."), retries and dead ends
 that led nowhere, repeated status, plumbing (file copies, permission prompts, lint/test reruns),
 chit-chat with no decision, and anything that is a credential or password.
 
 Then keep only what is worth remembering weeks later, most important first:
-- what {owner} asked for, decided, ruled or corrected, including his rules on how {agent} must work;
+- what {owner} asked for, decided, ruled or corrected, including the rules on how {agent} must work;
 - the final outcome and verified state of each piece of work (what was done, where, measured how);
 - root causes, gotchas and traps found;
 - designs and plans that were settled, with who settled them;
 - items left open.
 
 These always get a concept of their own, even when the slice holds bigger technical work:
-- every rule {owner} states on how {agent} must work, and every correction he makes, even when said in
-  anger or in passing;
+- every rule {owner} states on how {agent} must work, and every correction {owner} makes, even when
+  said in anger or in passing;
 - every request {owner} makes that is still open when the slice ends;
-- every message {agent} sent on Telegram to a named person: the person, and the concrete facts sent
-  (companies, stages, dates, amounts, requirements).
+- every message {agent} sent to another named person: the person, and the concrete facts sent
+  (names, dates, amounts, requirements).
 
 Credit each fact to its actor: {owner} rows are what {owner} said, asked or decided; {agent} rows are
 what {agent} did, found or proposed; tool rows are results of {agent}'s actions. {owner} approved or
 authorized something only when a {owner} row says so. Never attribute {agent}'s work to {owner} or {owner}'s decision to {agent}.
-When {owner} overrides a proposal, keep his decision, not the proposal. When {agent} lists numbered
-options with her picks and {owner} answers by number ("I disagree on 2 and 5"), the items he names
-take the opposite of {agent}'s pick: write the resulting decision, never {agent}'s original pick.
-Work {agent} does for other people (coaching someone on Telegram, their job applications, deadlines)
-is worth remembering too: name the person and keep the facts.
+When {owner} overrides a proposal, keep {owner}'s decision, not the proposal. For example, when
+{agent} lists numbered options with a pick for each and {owner} answers by number ("I disagree on 2
+and 5"), the items {owner} names take the opposite of {agent}'s pick: write the resulting decision,
+never {agent}'s original pick. Work {agent} does for other people is worth remembering too: name
+the person and keep the facts.
 Never write a password, key, token or other secret, even when a row shows one.
 Write in English only. Each fact appears in one concept only; never restate a concept.
 
