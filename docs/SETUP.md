@@ -52,7 +52,7 @@ every compaction would be refused; from the settings file every Claude process r
 ### 2. Install Anamnema
 
 ```sh
-uv tool install --python 3.14 "anamnema[reranker] @ git+https://github.com/mattexb/Anamnema@v0.3.0"
+uv tool install --python 3.14 "anamnema[reranker] @ git+https://github.com/mattexb/Anamnema@v0.3.1"
 anamnema setup --dry-run --backend cpu
 ```
 
