@@ -21,6 +21,7 @@ from anamnema.briefing_stack import BriefStack, open_stack, stack_files
 from anamnema.delivery_log import BRIEFING_CHANNEL, record_delivery
 from anamnema.graph_store import GraphStore
 from anamnema.hook_session import load_session, state_path
+from anamnema.installed import needs
 from anamnema.judge_config import judge_deployment, judge_policy
 from anamnema.memory_sources import SourceLookup
 from anamnema.native_judge import NativeJudge
@@ -54,7 +55,8 @@ def add_brief_ask_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--session", required=True)
     parser.add_argument("--under", default="", help="the held briefing this one narrows")
     parser.add_argument("--refocus", action="store_true", help="build even when covered")
-    parser.add_argument("--deployment", type=Path, required=True, help="the recall deployment")
+    parser.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
+    needs(parser, "deployment")
     parser.add_argument("--subject-config", type=Path)
     add_held_arguments(parser)
     parser.add_argument("--judge-config", type=Path)
@@ -63,13 +65,14 @@ def add_brief_ask_arguments(parser: argparse.ArgumentParser) -> None:
 
 def add_held_arguments(parser: argparse.ArgumentParser) -> None:
     """Where the session's briefings and their stack live."""
-    parser.add_argument("--briefing-root", type=Path, required=True)
+    parser.add_argument("--briefing-root", type=Path)
     parser.add_argument("--briefing-files-config", type=Path)
     parser.add_argument("--briefing-config", type=Path)
-    parser.add_argument("--stack-root", type=Path, required=True)
+    parser.add_argument("--stack-root", type=Path)
     parser.add_argument("--stack-config", type=Path)
-    parser.add_argument("--continuity-config", type=Path, required=True)
+    parser.add_argument("--continuity-config", type=Path)
     parser.add_argument("--continuity-policy", type=Path)
+    needs(parser, "briefing_root", "stack_root", "continuity_config")
 
 
 def held_briefings(stack: BriefStack, files: BriefFiles, instance: str, session: str) -> list[Held]:

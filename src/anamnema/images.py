@@ -90,7 +90,7 @@ class ImageFiles:
             path = self.policy.root / str(image["path"])
             if path.is_file():
                 return str(path)
-        return f"anamnema image show --instance <you> --id {image.get('id')} --out <file>"
+        return f"anamnema image show --id {image.get('id')} --out <file>"
 
     @staticmethod
     def _hash(path: Path) -> str:

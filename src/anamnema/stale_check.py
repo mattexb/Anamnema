@@ -37,8 +37,8 @@ SETTLE_USAGE = (
     "Read the source: anamnema source --note <id>. Then record what it showed with anamnema "
     "check --file <check.json> (outcome right|partly|wrong|outdated, against the record ids, a "
     "reason saying what the source says; a wrong note can be deleted, an outdated one names the "
-    "newer note in superseded_by, a partly wrong one carries its full corrected text in "
-    "rewrite)."
+    "newer note in superseded_by, a partly or wrong one names in risks what in the source "
+    "speaks against it, and a partly wrong one carries its full corrected text in rewrite)."
 )
 
 

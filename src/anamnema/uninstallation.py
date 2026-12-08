@@ -14,7 +14,7 @@ from typing import Literal, cast
 
 from pydantic import ValidationError
 
-from anamnema import home_folders
+from anamnema import home_folders, settings_files
 from anamnema.installation import NativeInstaller
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import SetupError, StrictModel
@@ -136,6 +136,10 @@ class NativeUninstaller:
         report: dict[str, object] = {"mode": "apply"}
         report["finishing_timer"] = i.timer.remove()
         report["claude_hooks"] = i.hooks.remove()
+        record = settings_files.source("installation.json")
+        if record is not None:
+            record.unlink()
+        report["installation_record_removed"] = record is not None
         report["application_units"] = self._units(i.application_units)
         report["model_units"] = self._units(i.runtime.units)
         report["home_folders_removed"] = home_folders.remove_created(self.profile.state_root)

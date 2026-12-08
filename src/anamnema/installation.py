@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from anamnema import home_folders
+from anamnema import home_folders, settings_files
 from anamnema.action_hook import action_binding, action_hook_policy
 from anamnema.archive_models import digest
 from anamnema.batch_input import input_digest
@@ -544,6 +544,10 @@ class NativeInstaller:
         worker_config(self.profile.snapshot_worker_file)
         self.application_units.apply(self._units())
         self.hooks.apply(self._bindings(), self._reads())
+        # The one fact a typed command needs to fill in everything else (installed.py).
+        settings_files.save(
+            "installation.json", {"recall_deployment": str(self.profile.recall_deployment_file)}
+        )
         return {"registered": len(self._bindings()), "read_rules": len(self._reads())}
 
     def _schedule(self) -> Metrics:

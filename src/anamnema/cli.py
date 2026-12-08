@@ -21,6 +21,7 @@ from anamnema.continuity_cli import add_continuity, run_continuity
 from anamnema.entity_link_cli import add_link_entities, run_link_entities
 from anamnema.import_cli import run_import
 from anamnema.install_cli import add_install, run_install
+from anamnema.installed import complete
 from anamnema.keyring_cli import add_keyring, run_keyring
 from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
 from anamnema.nightly import add_nightly, run_nightly
@@ -322,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     """Dispatch the selected workflow; unsupported execution fails visibly."""
     args = _parser().parse_args(argv)
     try:
+        complete(args)
         return _run_command(args)
     except WizardCancelled, KeyboardInterrupt:
         print(

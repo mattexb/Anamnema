@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from anamnema.installed import needs
 from anamnema.recall_hook import recall_deployment
 from anamnema.setup_config import SetupError
 
@@ -109,7 +110,7 @@ def prompt() -> str:
     return (
         "Memory: name anything the memory did oddly since the last review ("
         + EXAMPLES
-        + '): one `anamnema oddity --deployment FILE --kind <kind> --what "..." [--note <id>]` '
+        + '): one `anamnema oddity --kind <kind> --what "..." [--note <id>]` '
         "per oddity, and say each in one line of the reply (this is the one review answer that "
         "is not housekeeping). "
         "Say what happened in a few words and name the note by its id; never copy a "
@@ -118,8 +119,9 @@ def prompt() -> str:
 
 
 def add_oddity_arguments(parser: argparse.ArgumentParser) -> None:
-    """``anamnema oddity --deployment FILE --kind K --what TEXT [--note ID]``."""
-    parser.add_argument("--deployment", type=Path, required=True)
+    """``anamnema oddity --kind K --what TEXT [--note ID] [--deployment FILE]``."""
+    parser.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
+    needs(parser, "deployment")
     parser.add_argument("--kind", required=True, help="what sort of oddity, a few words")
     parser.add_argument("--what", required=True, help="what happened, self-contained")
     parser.add_argument(
@@ -130,8 +132,9 @@ def add_oddity_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_oddities_arguments(parser: argparse.ArgumentParser) -> None:
-    """``anamnema oddities --deployment FILE [--review-policy F]``."""
-    parser.add_argument("--deployment", type=Path, required=True)
+    """``anamnema oddities [--deployment FILE] [--review-policy F]``."""
+    parser.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
+    needs(parser, "deployment")
     parser.add_argument("--review-policy", type=Path)
 
 

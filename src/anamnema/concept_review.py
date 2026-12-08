@@ -74,7 +74,7 @@ def review_page(
             f"files: {concept.get('write_suffixes') or []}; "
             f"operators: {concept.get('operators') or []}",
             f"- fired on: {concept.get('fired_action') or 'nothing yet'}",
-            f"- its lessons: anamnema concept --instance <you> --show {concept['name']}",
+            f"- its lessons: anamnema concept --show {concept['name']}",
             "",
         ]
     if len(unconfirmed) > len(shown):

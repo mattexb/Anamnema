@@ -28,12 +28,12 @@ CARD_HEADER_END = "(memory card, page one; each line rests on its notes):"
 # it is met, a useless one moved, and a fact the person tells joins the card.
 CARD_FOOTER = (
     "If a line of these cards is stale or wrong, settle it now, in this turn: read its notes' "
-    "source (anamnema source --instance <you> --note <id>), then record a check (anamnema check "
-    "--instance <you> --file <check.json>). A line useless when the name comes up: anamnema "
-    "card --instance <you> --entity '<name>' --demote <line> --reason \"...\"; a fact the "
+    "source (anamnema source --note <id>), then record a check (anamnema check "
+    "--file <check.json>). A line useless when the name comes up: anamnema "
+    "card --entity '<name>' --demote <line> --reason \"...\"; a fact the "
     'context shows to matter now: --promote <line> --reason "...". Not on page one: open the '
     "other pages (--page 2) before saying it is not known; a fact missing there too: anamnema "
-    "remember --instance <you> --kind fact --entity '<name>' --text \"...\". The person tells "
+    "remember --kind fact --entity '<name>' --text \"...\". The person tells "
     "you a fact about a "
     "card's subject, new or said again: end your closing message with a line fact(<name>): the "
     "fact, naming what it is about."
@@ -165,7 +165,5 @@ def card_lines(name: str, card: list[dict[str, Any]]) -> list[str]:
     )
     facts = len(card) - len(front)
     if facts:
-        lines.append(
-            f"{facts} more facts: anamnema card --instance <you> --entity '{name}' --page 2"
-        )
+        lines.append(f"{facts} more facts: anamnema card --entity '{name}' --page 2")
     return lines

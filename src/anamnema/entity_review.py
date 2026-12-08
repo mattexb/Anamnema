@@ -15,8 +15,8 @@ from anamnema.review_pace import new_page
 LOGGER = logging.getLogger(__name__)
 
 USAGE = (
-    "These are yours to settle now: read the note's source (anamnema source --instance <you> "
-    "--note <note>) and your memory, then: anamnema entities --instance <you> --settle <note> "
+    "These are yours to settle now: read the note's source (anamnema source "
+    "--note <note>) and your memory, then: anamnema entities --settle <note> "
     '<name> <entity> --reason "..." (any entity, not only the listed candidates) | --confirm '
     '<name> --reason "..." | --drop <name> --reason "...". A session is never an entity; a '
     "part or episode of a project is that project. Ask the owner only who a person is when no "

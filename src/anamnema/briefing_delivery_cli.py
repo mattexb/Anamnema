@@ -6,6 +6,7 @@ from typing import Any
 
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_stack import open_stack, stack_files
+from anamnema.installed import needs
 from anamnema.setup_config import SetupError
 
 
@@ -14,21 +15,23 @@ def add_briefing_delivery(parser: argparse.ArgumentParser) -> None:
     actions = parser.add_subparsers(dest="briefing_action", required=True)
     for name in ("read", "status", "deliver", "drop"):
         command = actions.add_parser(name)
-        command.add_argument("--instance", required=True)
-        command.add_argument("--briefing-root", type=Path, required=True)
+        command.add_argument("--instance")
+        command.add_argument("--briefing-root", type=Path)
         command.add_argument("--briefing-files-config", type=Path)
+        needs(command, "instance", "briefing_root")
         if name != "status":
             command.add_argument(
                 "--briefing", required=True, help="content-addressed bundle identity"
             )
             command.add_argument("--page", type=int, default=1)
         if name != "read":
-            command.add_argument("--continuity-config", type=Path, required=True)
+            command.add_argument("--continuity-config", type=Path)
             command.add_argument("--continuity-policy", type=Path)
             command.add_argument("--briefing-config", type=Path)
             command.add_argument("--stack-config", type=Path)
-            command.add_argument("--stack-root", type=Path, required=True)
+            command.add_argument("--stack-root", type=Path)
             command.add_argument("--session", required=True)
+            needs(command, "continuity_config", "stack_root")
         if name in {"deliver", "drop"}:
             mode = command.add_mutually_exclusive_group()
             mode.add_argument("--apply", action="store_true")

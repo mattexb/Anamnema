@@ -177,7 +177,7 @@ def test_a_job_launched_long_ago_is_listed_as_unreconciled_on_the_check_page(
     page = (state_dir / "s1.check-review.md").read_text(encoding="utf-8")
     assert "Unreconciled jobs (no end notice): old" in page
     # The command it prints runs as written, and keeps the verdict's turn.
-    assert f"anamnema check --instance assistant --state-dir {state_dir} --file" in page
+    assert "anamnema check --file <check.json>" in page
 
 
 @pytest.mark.parametrize("failure", [SetupError("service down"), urllib.error.URLError("refused")])
