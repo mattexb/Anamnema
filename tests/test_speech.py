@@ -227,10 +227,10 @@ def test_a_signed_peer_message_is_read_under_who_sent_it():
     """another session's words are not the owner's."""
     signed = "Head 521f7cb.\n---\nFROM: {who}\n\nREPLY WITH: x"
     sister = record(PEER.format(body=signed.format(who="Lumo, session 01e, cwd /h")), isMeta=True)
-    synth = record(PEER.format(body=signed.format(who="Elio (synth)")), number=2, isMeta=True)
+    synth = record(PEER.format(body=signed.format(who="Elian (synth)")), number=2, isMeta=True)
     unsigned = record(PEER.format(body="no signature"), number=3, isMeta=True)
     result = read(sister, synth, unsigned)
-    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo"), ("member", "Elio")]
+    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo"), ("member", "Elian")]
     assert "This came from" not in result.rows[0].text
     assert result.dropped == {"peer": 1}
 

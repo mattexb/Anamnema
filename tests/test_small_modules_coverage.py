@@ -102,9 +102,9 @@ def test_the_use_judgement_is_off_without_floors_and_ignores_empty_turns() -> No
     off = policy.model_copy(update={"use_floor": None})
     assert judge({"a": 0.9}, off) == ([], [])
     quiet = {"used": [], "unused": [], "judged": 0}
-    assert record_use(NOTHING, NOTHING, "aurum", ("An answer.", ["a"], True), off) == quiet
-    assert record_use(NOTHING, NOTHING, "aurum", ("   ", ["a"], True), policy) == quiet
-    assert record_use(NOTHING, NOTHING, "aurum", ("An answer.", [], True), policy) == quiet
+    assert record_use(NOTHING, NOTHING, "aura", ("An answer.", ["a"], True), off) == quiet
+    assert record_use(NOTHING, NOTHING, "aura", ("   ", ["a"], True), policy) == quiet
+    assert record_use(NOTHING, NOTHING, "aura", ("An answer.", [], True), policy) == quiet
 
 
 def test_a_usefulness_policy_that_is_missing_or_wrong_is_refused(tmp_path: Path) -> None:
@@ -155,7 +155,7 @@ def test_web_run_goes_through_the_chain_and_finds_nothing_waiting(tmp_path: Path
         web_dir=tmp_path / "web",
         facts_dir=tmp_path / "facts",
         judge_config=judge_file,
-        instance="aurum",
+        instance="aura",
         chain_executable=executable,
         store_arg=[],
     )
@@ -167,7 +167,7 @@ def test_web_run_goes_through_the_chain_and_finds_nothing_waiting(tmp_path: Path
 
 
 def test_a_search_record_keeps_the_rerank_order_only_when_the_cut_was_made() -> None:
-    trace = SearchTrace("aurum", "retention", 0.8, [["n1", 0.9]], ["n1"], [["n1", 0.7]])
+    trace = SearchTrace("aura", "retention", 0.8, [["n1", 0.9]], ["n1"], [["n1", 0.7]])
     page = {"page": 1, "above_floor": 1, "notes": [{"id": "n1"}]}
     cut = search_record(trace, 50, {**page, "rerank": {"status": "reranked", "kept": 1}})
     assert cut["rerank"]["order"] == [["n1", 0.7]]

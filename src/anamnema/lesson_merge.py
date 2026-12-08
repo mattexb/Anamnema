@@ -590,7 +590,7 @@ def _commit_merge(
     joined: list[dict[str, Any]],
     model: str,
 ) -> None:
-    """One merge, all or nothing (Elio, 2026-12-04): every joined lesson locked in one order
+    """One merge, all or nothing (Elian, 2026-12-04): every joined lesson locked in one order
     and held at the revision it was judged at, the kept lesson's write with its own source and
     revision guards, the absorbs and the discrepancy flags, in one transaction. A lesson revised,
     retired or merged by anyone since the judge read it refuses the whole merge, and the other

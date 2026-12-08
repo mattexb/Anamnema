@@ -194,7 +194,7 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 

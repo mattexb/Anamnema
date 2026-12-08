@@ -29,7 +29,7 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 
@@ -136,20 +136,20 @@ def test_the_suspects_of_held_briefings_join_the_list(tmp_path: Path) -> None:
     from anamnema.briefing_stack import HeldBrief, StackState, stack_policy
 
     refresh = RefreshDeployment(
-        instance="aurum",
+        instance="aura",
         briefing_root=tmp_path / "b",
         stack_root=tmp_path / "st",
         state_directory=tmp_path / "n",
         continuity_config=tmp_path / "c.json",
     )
-    folder = tmp_path / "st" / digest(["aurum", "s1"])
+    folder = tmp_path / "st" / digest(["aura", "s1"])
     folder.mkdir(parents=True)
     held = {"k": HeldBrief(briefing="brief-1", page=1, content_bytes=10)}
-    state = StackState(instance="aurum", session="s1", held=held)
+    state = StackState(instance="aura", session="s1", held=held)
     stack_file = folder / stack_policy().state_file
     stack_file.write_text(state.model_dump_json(), encoding="utf-8")
     stack_file.chmod(0o600)
-    review = tmp_path / "b" / digest("aurum") / "brief-1" / "review.md"
+    review = tmp_path / "b" / digest("aura") / "brief-1" / "review.md"
     review.parent.mkdir(parents=True)
     review.write_text("## Suspect\n\n- n9: two dates\n", encoding="utf-8")
     assert turn_review.held_reviews(refresh, "s1") == [review]
@@ -251,5 +251,5 @@ def test_the_batch_route_lists_absent_notes() -> None:
                 raise MemoryDenied("absent")
             return {"id": identity}
 
-    found = notes_batch(Store(), "aurum", NotesBatchRequest(notes=("a", "gone", "a")))
+    found = notes_batch(Store(), "aura", NotesBatchRequest(notes=("a", "gone", "a")))
     assert found == {"notes": [{"id": "a"}], "absent": ["gone"]}

@@ -62,7 +62,7 @@ class Source(StrictModel):
     # clean VM test of 0.3.0 found MongoDB's `mongodb` account and /var/log/mongodb left).
     account: Nonempty | None = None
     # The command (without the name) that creates the account before the package installs, so
-    # the account's creation is this installation's own operation (Elio's re-check of
+    # the account's creation is this installation's own operation (Elian's re-check of
     # 1fa635b: probes around apt cannot prove who created it).
     account_create: tuple[Nonempty, ...] = ()
     leftovers: tuple[Path, ...] = ()
@@ -139,7 +139,7 @@ class Receipt(StrictModel):
     database: Literal["mongodb", "neo4j"]
     inputs: Nonempty
     done: tuple[Step, ...]
-    # What this installation positively owns besides its fixed paths (Elio's review of
+    # What this installation positively owns besides its fixed paths (Elian's review of
     # e911326): the uid of the package account that appeared during its own package step, and
     # the leftover folders that were absent when the receipt was first saved. Uninstall deletes
     # only these; a receipt made before the fields existed owns neither.

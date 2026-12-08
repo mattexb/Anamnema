@@ -22,7 +22,7 @@ def _archive(disposable_mongo: Any) -> MongoArchive:
 
 def _row(text: str, kind: str = "conversation", line: int = 1) -> Record:
     source: Any = {"type": "user", "timestamp": STAMP, "message": text}
-    return Record("aurum", "claude", "session-one", kind, STAMP, line, source)
+    return Record("aura", "claude", "session-one", kind, STAMP, line, source)
 
 
 def _stored(archive: MongoArchive, *rows: Record) -> None:
@@ -38,13 +38,13 @@ def test_a_restore_names_between_one_and_a_batch_of_distinct_records(
     _stored(archive, row)
     for identities in ((), (row.identity, row.identity)):
         with pytest.raises(SetupError, match="exceeds configured count or repeats an id"):
-            archive.restore("aurum", "conversation", identities)
+            archive.restore("aura", "conversation", identities)
     too_many = tuple(str(n) for n in range(archive.settings.batch_size + 1))
     with pytest.raises(SetupError, match="exceeds configured count or repeats an id"):
-        archive.restore("aurum", "conversation", too_many)
+        archive.restore("aura", "conversation", too_many)
     with pytest.raises(SetupError, match="record kind is unavailable"):
-        archive.restore("aurum", "diary", (row.identity,))  # a kind the archive has no store for
-    assert archive.restore("aurum", "conversation", (row.identity,)) == (row,)
+        archive.restore("aura", "diary", (row.identity,))  # a kind the archive has no store for
+    assert archive.restore("aura", "conversation", (row.identity,)) == (row,)
 
 
 def test_records_together_over_the_byte_bound_are_not_restored(disposable_mongo: Any) -> None:
@@ -54,8 +54,8 @@ def test_records_together_over_the_byte_bound_are_not_restored(disposable_mongo:
     size = len(str(first.source))
     archive.settings = archive.settings.model_copy(update={"max_file_bytes": size + 10})
     with pytest.raises(SetupError, match="exceeds configured byte bound"):
-        archive.restore("aurum", "conversation", (first.identity, second.identity))
-    assert archive.restore("aurum", "conversation", (first.identity,)) == (first,)
+        archive.restore("aura", "conversation", (first.identity, second.identity))
+    assert archive.restore("aura", "conversation", (first.identity,)) == (first,)
 
 
 def test_a_record_stored_under_another_kind_is_not_restored(disposable_mongo: Any) -> None:
@@ -65,7 +65,7 @@ def test_a_record_stored_under_another_kind_is_not_restored(disposable_mongo: An
         encode_record(summary, archive.settings)
     )
     with pytest.raises(SetupError, match="ownership/kind differs"):
-        archive.restore("aurum", "conversation", (summary.identity,))
+        archive.restore("aura", "conversation", (summary.identity,))
 
 
 def test_a_record_of_another_assistant_is_not_found(disposable_mongo: Any) -> None:
@@ -90,7 +90,7 @@ def test_a_driver_outage_during_a_restore_is_redacted(disposable_mongo: Any) -> 
     archive = _archive(disposable_mongo)
     archive.database = FailedDatabase()
     with pytest.raises(SetupError, match=r"restore failed \(OperationFailure\)") as seen:
-        archive.restore("aurum", "conversation", ("any",))
+        archive.restore("aura", "conversation", ("any",))
     assert "synthetic-secret" not in str(seen.value)
 
 

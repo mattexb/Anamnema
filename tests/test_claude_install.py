@@ -282,7 +282,7 @@ def test_a_created_settings_file_keeps_hooks_the_user_added(
 
 
 def test_an_edit_made_during_removal_is_never_deleted(tmp_path: Path) -> None:
-    """Elio's review of e911326, finding 3: a write after the read is kept, not deleted."""
+    """Elian's review of e911326, finding 3: a write after the read is kept, not deleted."""
     claude = tmp_path / "claude"
     claude.mkdir()
     settings = claude / "settings.json"

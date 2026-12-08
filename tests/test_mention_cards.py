@@ -23,7 +23,7 @@ from anamnema.window_hook import run_window, window_hook_policy
 ROSTER = [
     {"name": "Andie Camden", "type": "person", "aliases": ["Andie", "Camden"]},
     {"name": "Saro Sgarlo", "type": "person", "aliases": ["Saro", "Camden"]},
-    {"name": "Elio Navarre", "type": "person", "aliases": ["Elio"]},
+    {"name": "Elian Naima", "type": "person", "aliases": ["Elian"]},
     {"name": "Proposed", "type": "machine", "aliases": [], "status": "unconfirmed"},
 ]
 CARDS: dict[str, list[dict[str, Any]]] = {
@@ -31,7 +31,7 @@ CARDS: dict[str, list[dict[str, Any]]] = {
         {"text": "Runs Ragnar.", "notes": ["n1", "n2", "n3", "n4"], "front": True},
         {"text": "Has a studio.", "notes": ["n6"], "front": False},
     ],
-    "Elio Navarre": [{"text": "Codex sister.", "notes": ["n5"], "front": True}],
+    "Elian Naima": [{"text": "Codex sister.", "notes": ["n5"], "front": True}],
     "Saro Sgarlo": [],
 }
 
@@ -48,8 +48,8 @@ def test_names_are_whole_words_and_proposed_never_come() -> None:
     sure, shared = mentioned("Andie.db, AndreaHome and the Proposed node", ROSTER)
     assert sure == []
     assert shared == {}
-    sure, shared = mentioned("ask andie, then send ElianBot to Elio", ROSTER)
-    assert sure == ["Andie Camden", "Elio Navarre"]
+    sure, shared = mentioned("ask andie, then send ElianBot to Elian", ROSTER)
+    assert sure == ["Andie Camden", "Elian Naima"]
     assert shared == {}
 
 
@@ -87,23 +87,23 @@ def test_a_card_comes_once_per_window_with_one_footer_and_the_rest_counted() -> 
     read: list[str] = []
     window = CardWindow([], [], None)
     first = mention_cards(
-        "tell Elio and Andie, and Camden too", lambda: ROSTER, _cards(read), window
+        "tell Elian and Andie, and Camden too", lambda: ROSTER, _cards(read), window
     )
     assert first is not None
-    assert "**Elio Navarre** (memory card" in first
+    assert "**Elian Naima** (memory card" in first
     assert "- Codex sister. [n5]" in first
     assert "- Runs Ragnar. [n1, n2, n3]" in first
     assert "Has a studio" not in first
     assert "1 more facts: anamnema card" in first
     assert first.count(CARD_FOOTER) == 1
-    again = mention_cards("Elio and Andie again", lambda: ROSTER, _cards(read), window)
+    again = mention_cards("Elian and Andie again", lambda: ROSTER, _cards(read), window)
     assert again is None
-    assert read == ["Andie Camden", "Elio Navarre"]
-    assert mention_cards("/clear Elio", lambda: ROSTER, _cards(read), CardWindow()) is None
+    assert read == ["Andie Camden", "Elian Naima"]
+    assert mention_cards("/clear Elian", lambda: ROSTER, _cards(read), CardWindow()) is None
 
 
 def test_a_room_limits_the_assistants_names_and_none_never_limits() -> None:
-    text = "Andie, Elio, Saro Sgarlo"
+    text = "Andie, Elian, Saro Sgarlo"
     once = mention_cards(text, lambda: ROSTER, _cards([]), CardWindow([], [], 1))
     assert once is not None
     assert once.count("memory card") == 1
@@ -117,11 +117,11 @@ def test_a_store_failure_brings_nothing_and_a_pending_card_comes_later() -> None
     def broken() -> list[dict[str, Any]]:
         raise RuntimeError("store down")
 
-    assert mention_cards("Elio", broken, _cards([]), CardWindow()) is None
+    assert mention_cards("Elian", broken, _cards([]), CardWindow()) is None
     window = CardWindow()
-    assert mention_cards("Elio", lambda: ROSTER, lambda _n: None, window) is None
+    assert mention_cards("Elian", lambda: ROSTER, lambda _n: None, window) is None
     assert window.brought == []  # pending: not counted, the next mention brings it
-    assert mention_cards("Elio", lambda: ROSTER, _cards([]), window) is not None
+    assert mention_cards("Elian", lambda: ROSTER, _cards([]), window) is not None
 
 
 class Engine(MemoryEngine):
@@ -155,7 +155,7 @@ def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 
@@ -164,9 +164,9 @@ def _service(sent: list[dict[str, Any]]) -> Any:
         if url.endswith("/v1/mentions"):
             sent.append(body)
             known = list(body["brought"])
-            new = [n for n in ("Elio Navarre",) if n not in known and "Elio" in body["text"]]
+            new = [n for n in ("Elian Naima",) if n not in known and "Elian" in body["text"]]
             return {
-                "context": "**Elio Navarre** card" if new else None,
+                "context": "**Elian Naima** card" if new else None,
                 "brought": known + new,
                 "asked": [],
             }
@@ -188,7 +188,7 @@ def test_a_short_prompt_still_brings_the_card_of_a_name(tmp_path: Path, bearer: 
         json.dumps(
             {
                 "hook_event_name": "UserPromptSubmit",
-                "prompt": "Elio?",
+                "prompt": "Elian?",
                 "cwd": str(tmp_path),
                 "session_id": "s1",
             }
@@ -198,9 +198,9 @@ def test_a_short_prompt_still_brings_the_card_of_a_name(tmp_path: Path, bearer: 
     # The session's first message also asks the subject question (feature 12), before the card.
     context = out["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("Memory subject check.")
-    assert context.endswith("\n\n**Elio Navarre** card")
+    assert context.endswith("\n\n**Elian Naima** card")
     assert sent[0]["room"] is None
-    assert load_session(tmp_path / "s" / "s1.recall.json").entity_cards == ("Elio Navarre",)
+    assert load_session(tmp_path / "s" / "s1.recall.json").entity_cards == ("Elian Naima",)
 
 
 def test_an_actions_names_spend_their_own_budget_and_a_read_brings_its_card(
@@ -211,16 +211,16 @@ def test_an_actions_names_spend_their_own_budget_and_a_read_brings_its_card(
     data = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
-        "tool_input": {"command": "git log", "description": "Elio's commits"},
+        "tool_input": {"command": "git log", "description": "Elian's commits"},
         "cwd": str(tmp_path),
         "session_id": "s1",
     }
     out = run_action(io.StringIO(json.dumps(data)), _deployment(tmp_path), policy, _service(sent))
-    assert out["hookSpecificOutput"]["additionalContext"] == "**Elio Navarre** card"
+    assert out["hookSpecificOutput"]["additionalContext"] == "**Elian Naima** card"
     assert sent[0]["room"] == 1
     state = load_session(tmp_path / "s" / "s1.recall.json")
     assert state.action_cards == 1
-    assert state.entity_cards == ("Elio Navarre",)
+    assert state.entity_cards == ("Elian Naima",)
     run_action(io.StringIO(json.dumps(data)), _deployment(tmp_path), policy, _service(sent))
     assert len(sent) == 1  # the window's own budget is spent: the service is not asked
 
@@ -229,7 +229,7 @@ def test_a_compaction_lets_every_card_come_again(tmp_path: Path) -> None:
     path = state_path(tmp_path / "s", "s1")
     assert path is not None
     save_session(
-        path, SessionState(entity_cards=("Elio Navarre",), entity_asked=("x",), action_cards=3)
+        path, SessionState(entity_cards=("Elian Naima",), entity_asked=("x",), action_cards=3)
     )
     event = {"session_id": "s1", "cwd": str(tmp_path), "source": "compact"}
     run_window(io.StringIO(json.dumps(event)), _deployment(tmp_path), window_hook_policy())
@@ -245,20 +245,20 @@ def test_a_card_comes_with_the_notice_when_the_advice_fails(tmp_path: Path, bear
 
     def ask(url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
         if url.endswith("/v1/mentions"):
-            return {"context": "**Elio Navarre** card", "brought": ["Elio Navarre"], "asked": []}
+            return {"context": "**Elian Naima** card", "brought": ["Elian Naima"], "asked": []}
         raise SetupError("memory service unreachable")
 
     data = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
-        "tool_input": {"command": "make deploy", "description": "Elio's deploy"},
+        "tool_input": {"command": "make deploy", "description": "Elian's deploy"},
         "cwd": str(tmp_path),
         "session_id": "s1",
     }
     out = run_action(
         io.StringIO(json.dumps(data)), _deployment(tmp_path), action_hook_policy(), ask
     )
-    assert out["hookSpecificOutput"]["additionalContext"] == "**Elio Navarre** card"
+    assert out["hookSpecificOutput"]["additionalContext"] == "**Elian Naima** card"
     assert "memory service unreachable" in out["systemMessage"]
 
 

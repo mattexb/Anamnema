@@ -41,7 +41,7 @@ ROUTES = ServiceRoutes(
 
 def deployment(tmp_path: Path, **changes: Any) -> RecallDeployment:
     values: dict[str, Any] = {
-        "instance": "aurum",
+        "instance": "aura",
         "cwd": tmp_path,
         "config": tmp_path / "setup.json",
         "state_dir": tmp_path / "s",
@@ -51,7 +51,7 @@ def deployment(tmp_path: Path, **changes: Any) -> RecallDeployment:
 
 def refresh_for(tmp_path: Path) -> RefreshDeployment:
     return RefreshDeployment(
-        instance="aurum",
+        instance="aura",
         briefing_root=tmp_path / "briefings",
         stack_root=tmp_path / "stacks",
         state_directory=tmp_path / "nightly",
@@ -125,11 +125,11 @@ def test_a_session_without_a_stack_or_with_one_holds_only_its_undropped_reviews(
 ) -> None:
     refresh = refresh_for(tmp_path)
     assert held_reviews(refresh, "s1") == []
-    folder = refresh.stack_root / digest(["aurum", "s1"])
+    folder = refresh.stack_root / digest(["aura", "s1"])
     folder.mkdir(parents=True, mode=0o700)
     refresh.stack_root.chmod(0o700)
     state = StackState(
-        instance="aurum",
+        instance="aura",
         session="s1",
         held={
             "a": HeldBrief(briefing="kept", page=1, content_bytes=5),

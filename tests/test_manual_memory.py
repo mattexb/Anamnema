@@ -52,7 +52,7 @@ def manual(graph: Any, disposable_mongo: Any) -> Iterator[tuple[str, Any, tuple[
 
 def test_a_remembered_fact_rests_on_its_own_original_and_takes_its_facets(manual: Any) -> None:
     instance, graph, services = manual
-    entry = Entry("fact", "The NAS srv-nas-007 is at 192.0.2.50 now.", "owner")
+    entry = Entry("fact", "The NAS srv-nas-007 is at 192.0.2.50 now.", "matteo")
     result = remember(services, speech_policy(), instance, entry)
     note = graph.note(instance, result["note"])
     assert note["kind"] == "fact"
@@ -62,7 +62,7 @@ def test_a_remembered_fact_rests_on_its_own_original_and_takes_its_facets(manual
     assert {"ip:192.0.2.50", "name:srv-nas-007"} <= set(result["facets"])
     opened = services[2].open_note(graph, instance, result["note"])
     assert opened["rows"] == [
-        {"speaker": "owner", "at": opened["rows"][0]["at"], "text": entry.text, "cited": True}
+        {"speaker": "matteo", "at": opened["rows"][0]["at"], "text": entry.text, "cited": True}
     ]
     assert opened["judge_against"] == [result["manual_entry"]]
 
@@ -71,7 +71,7 @@ def test_a_remembered_fact_joins_the_named_card_by_hand(manual: Any) -> None:
     instance, graph, services = manual
     cards = CardGraph(graph, card_policy())
     cards.create(instance, "Office NAS", "machine", "fixture machine")
-    entry = Entry("fact", "The office NAS has four disks.", "owner", entities=("office nas",))
+    entry = Entry("fact", "The office NAS has four disks.", "matteo", entities=("office nas",))
     result = remember(services, speech_policy(), instance, entry)
     assert result["cards"] == [
         {"entity": "Office NAS", "linked": True, "rebuilt": False, "why": "no card model"}
@@ -95,7 +95,7 @@ def test_a_bad_entry_is_refused_before_anything_is_written(manual: Any) -> None:
     with pytest.raises(SetupError, match="fits 0 entities"):
         remember(services, speech_rules, instance, unknown_entity_entry)
     speech_rules = speech_policy()
-    blank_text_entry = Entry("fact", "   ", "owner")
+    blank_text_entry = Entry("fact", "   ", "matteo")
     with pytest.raises(SetupError, match="needs its text"):
         remember(services, speech_rules, instance, blank_text_entry)
     assert (
@@ -120,7 +120,7 @@ def test_an_event_time_and_a_project_are_kept_and_any_live_entity_is_taken(manua
     entry = Entry(
         "failure",
         "The deploy broke the lab printer queue.",
-        "owner",
+        "matteo",
         entities=("Lab Printer",),
         event_time="2026-11-27T18:00:00+01:00",
         project="Anamnema",

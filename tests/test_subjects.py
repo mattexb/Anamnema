@@ -338,14 +338,14 @@ def test_the_behind_line_is_said_once_per_session(tmp_path: Path) -> None:
     from anamnema.briefing_refresh import RefreshDeployment, behind_lines, record_replacements
 
     deployment = RefreshDeployment(
-        instance="aurum",
+        instance="aura",
         briefing_root=tmp_path / "b",
         stack_root=tmp_path / "k",
         state_directory=tmp_path / "s",
         continuity_config=tmp_path / "c.json",
     )
     (tmp_path / "s").mkdir()
-    record_replacements(tmp_path / "s", "aurum", {}, 1 << 20, {"b1": "2 added"})
+    record_replacements(tmp_path / "s", "aura", {}, 1 << 20, {"b1": "2 added"})
     first = behind_lines(deployment, "s1", ["b1", "b2"])
     assert first == [
         "Briefing b1 was not rebuilt: 2 added since it was built, under the rebuild threshold. "

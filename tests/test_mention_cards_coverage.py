@@ -12,7 +12,7 @@ def test_a_card_that_cannot_be_read_brings_nothing_and_is_not_counted() -> None:
         raise OSError("graph unreachable")
 
     window = CardWindow()
-    assert mention_cards("Elio and Andie", lambda: ROSTER, failing, window) is None
+    assert mention_cards("Elian and Andie", lambda: ROSTER, failing, window) is None
     assert window.brought == []
 
 

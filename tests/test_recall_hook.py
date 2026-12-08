@@ -43,7 +43,7 @@ NOTES = {
 
 
 def _deployment(tmp_path: Path) -> RecallDeployment:
-    return RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json")
+    return RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "setup.json")
 
 
 def _payload(tmp_path: Path, prompt: str, **extra: Any) -> io.StringIO:
@@ -190,7 +190,7 @@ OTHER = "Which port does the reranker service listen on these days?"
 
 def _session(tmp_path: Path) -> RecallDeployment:
     return RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
 
 

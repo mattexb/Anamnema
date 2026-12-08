@@ -51,8 +51,8 @@ CardOf = Callable[[str], list[dict[str, Any]] | None]
 
 
 def _pattern(name: str) -> re.Pattern[str]:
-    """A name as a whole word: not inside another word, path, address or file name ("Aurum.db"
-    and "AurumHomeLab" are not Aurum; "Aurum's" is). A short name keeps its case."""
+    """A name as a whole word: not inside another word, path, address or file name ("Aura.db"
+    and "AuraHomeLab" are not Aura; "Aura's" is). A short name keeps its case."""
     flags = 0 if len(name) <= SHORT_NAME else re.IGNORECASE
     return re.compile(rf"(?<![\w./@-]){re.escape(name)}(?![\w/@-]|\.\w)", flags)
 

@@ -124,7 +124,7 @@ def test_a_review_stop_brings_the_entity_questions(tmp_path: Path, monkeypatch: 
         return {"notes": [], "absent": list(body.get("notes") or [])}
 
     deployment = RecallDeployment(
-        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
     path = state_path(tmp_path / "s", "s1")
     assert path is not None

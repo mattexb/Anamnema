@@ -50,5 +50,5 @@ def test_nothing_to_ask_means_no_pointer_and_no_page(tmp_path: Path) -> None:
     def nothing() -> dict[str, list[dict[str, Any]]]:
         return {"ambiguous": [], "unconfirmed": [], "moves": []}
 
-    assert entity_review(nothing, "aurum", tmp_path) is None
+    assert entity_review(nothing, "aura", tmp_path) is None
     assert list(tmp_path.iterdir()) == []

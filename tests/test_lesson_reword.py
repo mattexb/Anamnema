@@ -120,7 +120,7 @@ def test_a_conflict_is_listed_then_settled_by_hand_and_reworded(lessons):
         }
     ]
     args = Namespace(
-        instance=owner, lesson="lesson-one", reason="the owner, 2026-11-30", statement="Reworded."
+        instance=owner, lesson="lesson-one", reason="Matteo, 2026-11-30", statement="Reworded."
     )
     assert run_settle(args, graph.store, Encoder()) == {
         "lesson": "lesson-one",
@@ -173,7 +173,7 @@ def test_files_written_before_the_new_keys_still_load(tmp_path):
 
 
 def test_retired_is_final_in_the_guarded_write_and_merge_pairing(lessons):
-    # Elio, 2026-12-04: retired must hold in the storage write, not only in the reads.
+    # Elian, 2026-12-04: retired must hold in the storage write, not only in the reads.
     owner, graph = lessons
     graph.write(owner, document(), 0, tokens(owner, graph))
     retire_lesson(graph, Encoder(), owner, "lesson-one", "the rule changed")
