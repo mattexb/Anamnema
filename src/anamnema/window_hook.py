@@ -56,11 +56,8 @@ def run_window(
     deployment_file: Path | None = None,
 ) -> dict[str, Any]:
     """Start the session's new window after a compaction; any other start changes nothing."""
-    raw = stream.read(policy.max_input_bytes + 1)
     try:
-        if len(raw.encode("utf-8")) > policy.max_input_bytes:
-            raise SetupError("Claude hook input exceeds configured bound")
-        payload = json.loads(raw)
+        payload = recall_hook.read_hook_input(stream, policy.max_input_bytes)
         if not isinstance(payload, dict) or deployment.state_dir is None:
             return {}
         data = cast(dict[str, Any], payload)

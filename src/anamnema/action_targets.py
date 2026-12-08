@@ -134,13 +134,6 @@ class Target:
         thing = self.file or self.container or self.host or self.head
         return "|".join([self.operation, self.repository, thing])
 
-    def query(self, command_characters: int) -> str:
-        """The action in words: its own description, or the command when it has none."""
-        words = self.description or self.command[:command_characters]
-        parts = [words, self.operation, self.head, self.repository, Path(self.file).name]
-        parts += [self.container, self.host]
-        return " ".join(part for part in parts if part)
-
 
 def action_concepts(vocabulary: Vocabulary, action: dict[str, Any]) -> set[str]:
     """The concepts an action reaches, as the pre-tool hook decides it.
@@ -482,11 +475,7 @@ def _repository(path: Path) -> str | None:
 
 
 def only_reads(
-    tool: str,
-    command: str | None,
-    read_tools: tuple[str, ...],
-    read_commands: tuple[str, ...],
-    write_words: tuple[str, ...],
+    command: str | None, read_commands: tuple[str, ...], write_words: tuple[str, ...]
 ) -> bool:
     """Whether an action changes nothing.
 
@@ -495,8 +484,6 @@ def only_reads(
     command, with no redirect and no writing word; what cannot be parsed or is unknown counts as
     a change, so its lesson still comes.
     """
-    if tool in read_tools:
-        return True
     if not command:
         return False
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)

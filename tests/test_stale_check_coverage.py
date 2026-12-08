@@ -30,11 +30,11 @@ def test_a_note_named_by_its_id_answers_for_the_sentences_that_follow_it(tmp_pat
     )
     pointer = stale_review(
         IdStore({}, {}),
-        "aura",
         _settings(tmp_path),
+        tmp_path,
         "s1",
         {"last_assistant_message": message},
-        ([NAMED], []),
+        [NAMED],
         NOW,
     )
     assert pointer is not None
@@ -47,11 +47,11 @@ def test_a_note_pushed_twice_in_the_window_is_listed_once(tmp_path: Path) -> Non
     message = "The card line about the terminal typing fallback reaching Elian is stale."
     pointer = stale_review(
         IdStore({}, {}),
-        "aura",
         _settings(tmp_path),
+        tmp_path,
         "s2",
         {"last_assistant_message": message},
-        ([NAMED, NAMED, REVIEWER], []),
+        [NAMED, NAMED, REVIEWER],
         NOW,
     )
     assert pointer is not None

@@ -53,7 +53,7 @@ def _payload(tmp_path: Path, prompt: str, **extra: Any) -> io.StringIO:
 
 @pytest.fixture
 def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
 
 
 @pytest.fixture(autouse=True)

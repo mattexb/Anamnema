@@ -106,7 +106,7 @@ def test_a_proposed_concept_passes_its_guard_only_when_its_examples_hold() -> No
 
 @pytest.fixture
 def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
 
 
 def _pre_tool(tmp_path: Path, tool_input: dict[str, Any], tool: str = "Bash") -> io.StringIO:
@@ -239,9 +239,7 @@ def test_a_card_command_is_not_taken_for_a_read() -> None:
         "anamnema card --entity X --promote L1 --reason r",
         "anamnema card --entity X --prom L1 --reason r",
     ):
-        assert not only_reads("Bash", command, (), policy.read_commands, policy.write_words), (
-            command
-        )
+        assert not only_reads(command, policy.read_commands, policy.write_words), command
 
 
 def test_a_ruling_meets_every_live_lesson_on_its_activity(lessons: Any) -> None:

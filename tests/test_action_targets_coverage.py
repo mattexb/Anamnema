@@ -9,21 +9,6 @@ READ_COMMANDS = ("ls", "git status", "cat")
 WRITE_WORDS = ("rm", "mv")
 
 
-def test_a_target_in_words_is_its_description_or_its_command() -> None:
-    described = Target(
-        operation="run",
-        description="list the rack",
-        command="ls /srv",
-        head="ls",
-        file="/srv/rack.txt",
-        container="web",
-        host="laptop",
-    )
-    assert described.query(40) == "list the rack run ls rack.txt web laptop"
-    bare = Target(operation="run", command="docker compose up -d --build", head="docker compose up")
-    assert bare.query(14) == "docker compose run docker compose up"
-
-
 def test_a_cd_without_a_folder_goes_home_and_the_next_part_runs_there() -> None:
     program, folder, user = run_context("cd && ls -la", "/work")
     assert (program, folder, user) == (("ls", "-la"), str(Path.home()), "")
@@ -126,27 +111,26 @@ def test_plain_words_drop_message_values_and_scratch_files() -> None:
 
 
 def test_only_reads_accepts_a_read_tool_and_a_listing() -> None:
-    assert only_reads("Read", None, ("Read",), READ_COMMANDS, WRITE_WORDS)
-    assert only_reads("Bash", "ls -la | cat; git status", ("Read",), READ_COMMANDS, WRITE_WORDS)
+    assert only_reads("ls -la | cat; git status", READ_COMMANDS, WRITE_WORDS)
 
 
 def test_only_reads_refuses_an_empty_command() -> None:
-    assert not only_reads("Bash", "", ("Read",), READ_COMMANDS, WRITE_WORDS)
-    assert not only_reads("Bash", None, ("Read",), READ_COMMANDS, WRITE_WORDS)
+    assert not only_reads("", READ_COMMANDS, WRITE_WORDS)
+    assert not only_reads(None, READ_COMMANDS, WRITE_WORDS)
 
 
 def test_only_reads_refuses_what_cannot_be_parsed() -> None:
-    assert not only_reads("Bash", "cat 'open", ("Read",), READ_COMMANDS, WRITE_WORDS)
+    assert not only_reads("cat 'open", READ_COMMANDS, WRITE_WORDS)
 
 
 def test_only_reads_refuses_redirects_and_subshells() -> None:
     for command in ("cat a > b", "cat < a", "cat $(ls)", "ls (x)"):
-        assert not only_reads("Bash", command, ("Read",), READ_COMMANDS, WRITE_WORDS)
+        assert not only_reads(command, READ_COMMANDS, WRITE_WORDS)
 
 
 def test_only_reads_refuses_a_writing_word_and_an_unknown_command() -> None:
-    assert not only_reads("Bash", "ls rm", ("Read",), READ_COMMANDS, WRITE_WORDS)
-    assert not only_reads("Bash", "ls && make", ("Read",), READ_COMMANDS, WRITE_WORDS)
+    assert not only_reads("ls rm", READ_COMMANDS, WRITE_WORDS)
+    assert not only_reads("ls && make", READ_COMMANDS, WRITE_WORDS)
 
 
 def test_a_wrapper_with_nothing_after_its_separator_has_no_head() -> None:

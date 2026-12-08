@@ -150,7 +150,7 @@ def test_the_service_brings_a_built_card_and_not_a_pending_one(graph: Any) -> No
 
 @pytest.fixture
 def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
 
 
 def _deployment(tmp_path: Path) -> RecallDeployment:

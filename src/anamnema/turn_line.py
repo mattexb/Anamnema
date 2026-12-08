@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from anamnema.archive_models import digest
-from anamnema.delivery_log import BRIEFING_CHANNEL, delivery_path
+from anamnema.delivery_log import BRIEFING_CHANNEL, delivery_path, logged, row_ids
 from anamnema.hook_session import SessionState, load_session, record_session
 
 OMITTED = "omitted_for_budget"
@@ -50,28 +50,6 @@ class Turn:
         return not (sent or self.held_back or self.faded or self.waiting or self.background)
 
 
-def logged(path: Path) -> list[dict[str, Any]]:
-    """The delivery log's rows, oldest first; a line that is not a row is skipped."""
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(cast(dict[str, Any], row))
-    return rows
-
-
-def _ids(row: dict[str, Any], key: str) -> list[str]:
-    value = row.get(key)
-    return [str(i) for i in cast(list[object], value)] if isinstance(value, list) else []
-
-
 def take(state: SessionState, path: Path, budget: tuple[int, int]) -> tuple[Turn, dict[str, Any]]:
     """What happened since the last line, and the state's marks moved to now. A mark ahead of
     what it measures means a compaction emptied it: counting starts again from nothing.
@@ -82,14 +60,16 @@ def take(state: SessionState, path: Path, budget: tuple[int, int]) -> tuple[Turn
     new = rows[told:]
     cards_told = state.line_cards if state.line_cards <= len(state.entity_cards) else 0
     spent = state.line_injected if state.line_injected <= state.injected else 0
-    notes = [i for row in new if row.get("channel") != BRIEFING_CHANNEL for i in _ids(row, "notes")]
+    notes = [
+        i for row in new if row.get("channel") != BRIEFING_CHANNEL for i in row_ids(row, "notes")
+    ]
     turn = Turn(
         notes=len(notes),
-        lessons=sum(len(_ids(row, "lessons")) for row in new),
+        lessons=sum(len(row_ids(row, "lessons")) for row in new),
         briefings=tuple(str(row["briefing"]) for row in new if row.get("briefing")),
         cards=tuple(state.entity_cards[cards_told:]),
-        held_back=sum(len(_ids(row, OMITTED)) for row in new),
-        faded=sum(len(_ids(row, FADED)) for row in new),
+        held_back=sum(len(row_ids(row, OMITTED)) for row in new),
+        faded=sum(len(row_ids(row, FADED)) for row in new),
         waiting=len(state.missed),
         turn_tokens=round((state.injected - spent) / per_token),
         window_tokens=round(state.injected / per_token),

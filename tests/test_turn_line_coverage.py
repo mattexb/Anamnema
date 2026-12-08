@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 from anamnema.archive_models import digest
-from anamnema.turn_line import Turn, line, logged, rebuild_marks
+from anamnema.delivery_log import logged
+from anamnema.turn_line import Turn, line, rebuild_marks
 
 
 def test_the_delivery_log_skips_lines_that_are_not_rows(tmp_path: Path) -> None:

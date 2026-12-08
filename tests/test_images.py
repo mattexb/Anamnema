@@ -207,7 +207,7 @@ def test_a_held_turn_still_asks_for_a_pasted_picture(tmp_path: Path, monkeypatch
 
     from anamnema import recall_hook, turn_review
 
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
     images = tmp_path / "images.json"
     policy = image_policy().model_copy(update={"pending_dir": tmp_path / "pending"})
     images.write_text(policy.model_dump_json(), encoding="utf-8")

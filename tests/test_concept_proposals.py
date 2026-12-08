@@ -193,7 +193,7 @@ def test_the_review_command_reports_and_decides(lessons: Any) -> None:
 
 @pytest.fixture
 def bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(recall_hook, "_bearer", lambda _d, _s: "fixture-bearer")
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
 
 
 def _deployment(tmp_path: Path) -> RecallDeployment:

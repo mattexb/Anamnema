@@ -5,13 +5,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from anamnema import recall_hook, turn_review
 from anamnema.hook_session import SessionState, save_session, state_path
 from anamnema.lesson_review import lesson_review
 from anamnema.recall_hook import RecallDeployment
-from anamnema.setup_config import SetupError
 
 CONFLICT = {
     "id": "lesson-chain",
@@ -47,7 +44,7 @@ def test_a_review_stop_brings_the_lessons_in_conflict(tmp_path: Path, monkeypatc
     def bearer(_deployment: Any, _service: Any) -> str:
         return "fixture-bearer"
 
-    monkeypatch.setattr(recall_hook, "_bearer", bearer)
+    monkeypatch.setattr(recall_hook, "service_bearer", bearer)
 
     def ask(url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
         if url.endswith("/v1/lessons/conflicts"):
@@ -70,13 +67,3 @@ def test_a_review_stop_brings_the_lessons_in_conflict(tmp_path: Path, monkeypatc
     out = turn_review.run_review(stop, deployment, None, policy, ask)
     assert out["decision"] == "block"
     assert "1 lesson(s) in conflict are held back" in out["reason"]
-
-
-def test_the_conflicts_route_must_be_named_before_a_request() -> None:
-    def never(*_args: Any) -> dict[str, Any]:
-        raise AssertionError("asked")
-
-    policy = turn_review.turn_review_policy()
-    store = turn_review.ServiceNotes("http://x/notes", "b", never, policy)
-    with pytest.raises(SetupError, match="conflicts route"):
-        store.lesson_conflicts()

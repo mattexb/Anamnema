@@ -26,7 +26,6 @@ import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 PENDING = "pending"
 CLAIMED = "claimed"
@@ -270,8 +269,3 @@ def in_doubt(line: str, reason: str) -> str:
     why = why if len(why) <= DOUBT_CHARACTERS else why[: DOUBT_CHARACTERS - 1].rstrip() + "…"
     mark = f"IN DOUBT, not checked yet ({why}): "
     return f"- {mark}{line[2:]}" if line.startswith("- ") else mark + line
-
-
-def entry_dict(entry: Entry) -> dict[str, Any]:
-    """An entry as JSON for the command line."""
-    return asdict(entry)

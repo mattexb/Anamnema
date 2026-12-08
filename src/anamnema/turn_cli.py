@@ -8,14 +8,14 @@ which were left out as faded and which the budget held back, each with its text.
 
 import argparse
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from anamnema.delivery_log import delivery_path
+from anamnema.delivery_log import delivery_path, logged, row_ids
 from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.hook_session import state_path
 from anamnema.recall_hook import recall_deployment
 from anamnema.setup_config import SetupError
-from anamnema.turn_line import FADED, OMITTED, logged
+from anamnema.turn_line import FADED, OMITTED
 
 TEXT_CHARACTERS = 160
 LESSON_HINT = "a lesson: anamnema lesson --instance {instance} --lesson {id}"
@@ -43,11 +43,6 @@ def last_message(rows: list[dict[str, Any]], back: int) -> list[dict[str, Any]]:
     return runs[len(runs) - 1 - back]
 
 
-def _ids(row: dict[str, Any], key: str) -> list[str]:
-    value = row.get(key)
-    return [str(i) for i in cast(list[object], value)] if isinstance(value, list) else []
-
-
 def run_turn(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
     """The notes behind one message's deliveries, by road, with what was left out and why."""
     deployment = recall_deployment(args.deployment)
@@ -62,7 +57,7 @@ def run_turn(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
         raise SetupError(f"the log holds no message {args.back} back from the newest")
     texts: dict[str, str] = {}
     for row in chosen:
-        for note in (*_ids(row, "notes"), *_ids(row, FADED), *_ids(row, OMITTED)):
+        for note in (*row_ids(row, "notes"), *row_ids(row, FADED), *row_ids(row, OMITTED)):
             if note in texts:
                 continue
             try:
@@ -78,13 +73,13 @@ def run_turn(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
             "at": str(row.get("at", ""))[:19],
             "road": row.get("channel"),
             **({"briefing": row["briefing"]} if row.get("briefing") else {}),
-            "brought": shown(_ids(row, "notes")),
+            "brought": shown(row_ids(row, "notes")),
             "lessons": [
                 {"id": i, "text": LESSON_HINT.format(instance=args.instance, id=i)}
-                for i in _ids(row, "lessons")
+                for i in row_ids(row, "lessons")
             ],
-            "left_out_faded": shown(_ids(row, FADED)),
-            "held_back_for_budget": shown(_ids(row, OMITTED)),
+            "left_out_faded": shown(row_ids(row, FADED)),
+            "held_back_for_budget": shown(row_ids(row, OMITTED)),
         }
         for row in chosen
     ]

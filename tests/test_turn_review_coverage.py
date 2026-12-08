@@ -21,6 +21,7 @@ from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
 from anamnema.turn_review import (
     ServiceNotes,
+    ServiceRoutes,
     check_page,
     held_reviews,
     judge_use,
@@ -31,6 +32,10 @@ from anamnema.turn_review import (
     turn_end,
     turn_review_policy,
     turn_told,
+)
+
+ROUTES = ServiceRoutes(
+    "http://x/notes", "http://x/c", "http://x/questions", "http://x/conflicts", "http://x/use"
 )
 
 
@@ -88,24 +93,9 @@ def test_the_review_binding_needs_absolute_paths(tmp_path: Path) -> None:
     assert binding.command[1] == "review-hook"
 
 
-def test_routes_the_deployment_did_not_name_are_refused_before_a_request() -> None:
-    seen: list[dict[str, Any]] = []
-    store = ServiceNotes("http://x/notes", "b", notes_asking({}, seen), turn_review_policy())
-    with pytest.raises(SetupError, match="questions route"):
-        store.entity_questions()
-    with pytest.raises(SetupError, match="usefulness route"):
-        store.usefulness("answer", ["n1"], True)
-    with pytest.raises(SetupError, match="concepts route"):
-        store.unconfirmed()
-    assert seen == []
-
-
 def test_the_use_judgement_and_entity_questions_go_through_their_routes() -> None:
     seen: list[dict[str, Any]] = []
-    store = ServiceNotes(
-        "http://x/notes", "b", notes_asking({"ok": True}, seen), turn_review_policy()
-    )
-    store.usefulness_url, store.questions_url = "http://x/use", "http://x/questions"
+    store = ServiceNotes(ROUTES, "b", notes_asking({"ok": True}, seen), turn_review_policy())
     assert store.usefulness("it used n1", ["n1"], True) == {"ok": True}
     assert seen[0] == {"answer": "it used n1", "notes": ["n1"], "first": True}
     assert store.entity_questions() == {"ambiguous": [], "unconfirmed": [], "moves": []}
@@ -114,9 +104,7 @@ def test_the_use_judgement_and_entity_questions_go_through_their_routes() -> Non
 def test_the_unconfirmed_proposals_are_read_once_per_turn_end() -> None:
     seen: list[dict[str, Any]] = []
     answer = {"concepts": [{"name": "schema-migration"}]}
-    store = ServiceNotes(
-        "http://x/notes", "b", notes_asking(answer, seen), turn_review_policy(), "http://x/c"
-    )
+    store = ServiceNotes(ROUTES, "b", notes_asking(answer, seen), turn_review_policy())
     assert store.unconfirmed() == store.unconfirmed() == [{"name": "schema-migration"}]
     assert seen == [{"unconfirmed_only": True}]
 
@@ -125,7 +113,7 @@ def test_notes_past_the_call_budget_are_left_out_and_not_judged() -> None:
     policy = turn_review_policy().model_copy(update={"max_notes_read": 1, "max_note_calls": 1})
     seen: list[dict[str, Any]] = []
     answer = {"notes": [{"id": "a", "checked_at": "2026-11-01T10:00:00Z"}]}
-    store = ServiceNotes("http://x/notes", "b", notes_asking(answer, seen), policy)
+    store = ServiceNotes(ROUTES, "b", notes_asking(answer, seen), policy)
     assert [n["id"] for n in store.notes(["a", "b"])] == ["a"]
     assert len(seen) == 1
     assert store.judged_at(["a", "b"]) == {"a": "2026-11-01T10:00:00Z"}
@@ -156,7 +144,7 @@ def test_a_session_without_a_stack_or_with_one_holds_only_its_undropped_reviews(
 
 
 def test_a_turn_end_without_a_plain_session_or_state_asks_nothing(tmp_path: Path) -> None:
-    store = ServiceNotes("http://x/notes", "b", notes_asking({}), turn_review_policy())
+    store = ServiceNotes(ROUTES, "b", notes_asking({}), turn_review_policy())
     stateless = deployment(tmp_path, state_dir=None)
     assert turn_end({"session_id": "s1"}, stateless, None, turn_review_policy(), store) is None
     named = deployment(tmp_path)
@@ -174,7 +162,7 @@ def test_a_job_launched_long_ago_is_listed_as_unreconciled_on_the_check_page(
     _write(transcript, [_owner("hello"), _launch("old", long_ago)])
     queue = state_dir / policy.check_queue_file
     check_queue.save(queue, [check_queue.Entry("n1", "looks stale", check_queue.SOURCE_FLAG)])
-    store = ServiceNotes("http://x/notes", "b", notes_asking({"notes": [{"id": "n1"}]}), policy)
+    store = ServiceNotes(ROUTES, "b", notes_asking({"notes": [{"id": "n1"}]}), policy)
     turn = {
         "instance": "assistant",
         "session": "s1",
@@ -204,8 +192,7 @@ def test_a_use_judgement_that_fails_never_blocks_the_turn(
     def failing(*_args: Any) -> dict[str, Any]:
         raise failure
 
-    store = ServiceNotes("http://x/notes", "b", failing, turn_review_policy())
-    store.usefulness_url = "http://x/use"
+    store = ServiceNotes(ROUTES, "b", failing, turn_review_policy())
     judge_use(path, {"last_assistant_message": "It used n1."}, store)
     assert "use not judged" in capsys.readouterr().err
 

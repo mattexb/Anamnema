@@ -55,18 +55,3 @@ def test_a_delivered_line_says_it_is_in_doubt_and_cuts_a_long_reason() -> None:
     reason = long.split("(", 1)[1].split("):", 1)[0]
     assert len(reason) == checkqueue.DOUBT_CHARACTERS
     assert reason.endswith("…")
-
-
-def test_an_entry_is_written_to_the_command_line_as_its_own_fields() -> None:
-    entry = _entry("n1", "two values", subject="Retention", session="s1")
-    assert checkqueue.entry_dict(entry) == {
-        "note": "n1",
-        "reason": "two values",
-        "source": "flag",
-        "subject": "Retention",
-        "session": "s1",
-        "state": "pending",
-        "queued_at": "",
-        "updated_at": "",
-        "defer_reason": "",
-    }

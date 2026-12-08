@@ -1,11 +1,11 @@
 """The stop gate on transcripts with odd lines, odd owner messages and a damaged cache."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from anamnema.stop_gate import read_gate, utc_now
+from anamnema.stop_gate import read_gate
 
 GO_WORDS = ("go", "go on", "do it")
 NOW = datetime(2026, 11, 2, 6, 0, tzinfo=UTC)
@@ -132,7 +132,3 @@ def test_a_cache_that_cannot_be_written_only_costs_a_re_read(tmp_path: Path) -> 
 
 def test_an_unreadable_transcript_opens_the_gate(tmp_path: Path) -> None:
     assert gate(tmp_path / "absent.jsonl").open is True
-
-
-def test_the_clock_is_utc_and_current() -> None:
-    assert abs(utc_now() - datetime.now(UTC)) < timedelta(seconds=5)

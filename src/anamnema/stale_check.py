@@ -24,9 +24,12 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from anamnema.recall_hook import own_words
+
+if TYPE_CHECKING:
+    from anamnema.turn_review import TurnReviewPolicy
 
 SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n+")
 CODE = re.compile(r"`[^`]*`")
@@ -43,41 +46,6 @@ SETTLE_USAGE = (
 )
 
 
-class HookSettings(Protocol):
-    """The stale check's settings, as the source project names them (the turn review policy holds them)."""
-
-    @property
-    def stale_words(self) -> tuple[str, ...]: ...
-    @property
-    def stale_memory_words(self) -> tuple[str, ...]: ...
-    @property
-    def stale_ignore_phrases(self) -> tuple[str, ...]: ...
-    @property
-    def stale_general_words(self) -> tuple[str, ...]: ...
-    @property
-    def stale_specific_words(self) -> tuple[str, ...]: ...
-    @property
-    def stale_lookback_words(self) -> int: ...
-    @property
-    def stale_following_sentences(self) -> int: ...
-    @property
-    def stale_word_length(self) -> int: ...
-    @property
-    def stale_min_overlap(self) -> int: ...
-    @property
-    def stale_review_limit(self) -> int: ...
-    @property
-    def stale_rejudge_hours(self) -> float: ...
-    @property
-    def stale_id_characters(self) -> int: ...
-    @property
-    def stale_named_rejudge_minutes(self) -> float: ...
-    @property
-    def line_characters(self) -> int: ...
-    @property
-    def state_dir(self) -> Path: ...
-
-
 class StaleStore(Protocol):
     """The store reads the stale check needs."""
 
@@ -90,7 +58,7 @@ class StaleStore(Protocol):
         ...
 
 
-def flagged(message: str, settings: HookSettings) -> list[str]:
+def flagged(message: str, settings: TurnReviewPolicy) -> list[str]:
     """The sentences of the synth's message that call a memory line stale or wrong, judged on
     the synth's own words: quoted text and code never count.
     """
@@ -114,7 +82,7 @@ def flagged(message: str, settings: HookSettings) -> list[str]:
     return found
 
 
-def spoken_of(message: str, settings: HookSettings) -> str:
+def spoken_of(message: str, settings: TurnReviewPolicy) -> str:
     """The judging sentences and the ``stale_following_sentences`` after each, where a reply
     names the line it judged. Matched against the whole message, a long report shared words
     with any delivered note and the turn was held for nothing.
@@ -127,7 +95,7 @@ def spoken_of(message: str, settings: HookSettings) -> str:
     return " ".join(parts[i] for i in sorted(kept) if i < len(parts))
 
 
-def _pointing(tokens: list[str], index: int, settings: HookSettings) -> str | None:
+def _pointing(tokens: list[str], index: int, settings: TurnReviewPolicy) -> str | None:
     """Whether the words just before a memory word make it talk in general or of particular ones."""
     kind = None
     for before in reversed(tokens[max(0, index - settings.stale_lookback_words) : index]):
@@ -142,7 +110,7 @@ def _pointing(tokens: list[str], index: int, settings: HookSettings) -> str | No
     return kind
 
 
-def names_a_line(lowered: str, settings: HookSettings) -> bool:
+def names_a_line(lowered: str, settings: TurnReviewPolicy) -> bool:
     """Whether a memory word in the sentence points at particular notes or lines.
 
     Finding 19 of the 2026-11-04 memory test: the check fired on rule talk ("a partly wrong note
@@ -183,7 +151,7 @@ def _named(text: str, delivered: set[str], shortest: int) -> list[str]:
     return sorted(n for n in delivered if any(n.lower().startswith(t) for t in tokens))
 
 
-def _unnamed(message: str, delivered: set[str], settings: HookSettings) -> str:
+def _unnamed(message: str, delivered: set[str], settings: TurnReviewPolicy) -> str:
     """The message without the sentences a named note answers for: the one naming it and the
     ones after it, unless they judge on their own. What is left is matched by its words, so a
     second note judged beside a named one is not lost.
@@ -199,13 +167,7 @@ def _unnamed(message: str, delivered: set[str], settings: HookSettings) -> str:
 
 
 def candidates(
-    store: StaleStore,
-    synth: str,
-    message: str,
-    pushed: list[str],
-    cards: list[str],
-    settings: HookSettings,
-    now: datetime,
+    store: StaleStore, message: str, pushed: list[str], settings: TurnReviewPolicy, now: datetime
 ) -> list[tuple[int, str, str]]:
     """(shared words, note id, text shown) for the notes delivered in this window that the
     message most likely speaks of, closest first, at most ``stale_review_limit``.
@@ -213,9 +175,6 @@ def candidates(
     # The judging words themselves name no note: every note about notes shares them.
     judging = {*settings.stale_words, *settings.stale_memory_words}
     shown: dict[str, tuple[int, str]] = {}
-    # Card lines join with the cards on first mention (alignment feature 5); until then the
-    # notes pushed in the session are the delivered lines.
-    del cards, synth
     delivered = set(map(str, pushed))
     rest = _unnamed(message, delivered, settings)
     said = _words(rest, settings.stale_word_length) - judging
@@ -249,23 +208,22 @@ def candidates(
 
 def stale_review(
     store: StaleStore,
-    synth: str,
-    settings: HookSettings,
+    settings: TurnReviewPolicy,
+    state_dir: Path,
     session: str,
     payload: dict[str, Any],
-    window: tuple[list[str], list[str]],
+    pushed: list[str],
     now: datetime,
 ) -> str | None:
     """The one-line pointer to the notes to settle, or None when the message called nothing
-    stale or wrong, or no delivered note is close to what it said. ``window`` is the notes
-    pushed and the cards brought in this context window.
+    stale or wrong, or no note ``pushed`` in this context window is close to what it said.
+    The page goes in ``state_dir``.
     """
     message = str(payload.get("last_assistant_message") or "")
     sentences = flagged(message, settings)
     if not sentences:
         return None
-    pushed, cards = window
-    found = candidates(store, synth, spoken_of(message, settings), pushed, cards, settings, now)
+    found = candidates(store, spoken_of(message, settings), pushed, settings, now)
     if not found:
         return None
     lines = [
@@ -282,7 +240,7 @@ def stale_review(
     for overlap, note, text in found:
         flat = " ".join(text.split())[: settings.line_characters]
         lines.append(f"- {note} ({overlap} shared words): {flat}")
-    page = settings.state_dir / f"{session}.stale-review.md"
+    page = state_dir / f"{session}.stale-review.md"
     page.parent.mkdir(parents=True, exist_ok=True)
     Path(page).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return f"Memory: you called a memory line stale or wrong; settle it now: {page}"
