@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
@@ -199,32 +200,19 @@ def _parser() -> argparse.ArgumentParser:
 type _Outcome = tuple[Any, int | None, int]
 """What a command prints, the JSON indent it prints with, and its exit status."""
 
-_HOOK_EVENTS = {
-    "recall-hook": "prompt",
-    "action-hook": "pre-tool",
-    "result-hook": "post-tool",
-    "window-hook": "session-start",
-    "review-hook": "stop",
+_HOOKS: dict[str, tuple[str, Callable[..., Any]]] = {
+    "recall-hook": ("prompt", run_recall_hook),
+    "action-hook": ("pre-tool", run_action_hook),
+    "result-hook": ("post-tool", run_result_hook),
+    "window-hook": ("session-start", run_window_hook),
+    "review-hook": ("stop", run_review_hook),
 }
+"""Each hook command's native event and runner."""
 
 
-def _exit_two_if(result: dict[str, Any], key: str) -> int:
-    return 2 if result.get(key) else 0
-
-
-def _run_capture_events(args: argparse.Namespace) -> _Outcome:
-    result = run_capture_events(args, sys.stdin)
-    return result, None, _exit_two_if(result, "failed")
-
-
-def _run_web_extract(args: argparse.Namespace) -> _Outcome:
-    result = run_web_extract(args)
-    return result, 2, 2 if result["failed"] else 0
-
-
-def _run_nightly(args: argparse.Namespace) -> _Outcome:
-    record = run_nightly(args)
-    return record, 2, 2 if record["failed"] else 0
+def _run_hook(args: argparse.Namespace) -> _Outcome:
+    event, runner = _HOOKS[args.command]
+    return timed_hook(args, event, runner, sys.stdin, hook_bound(args)), None, 0
 
 
 def _run_memory_command(args: argparse.Namespace) -> _Outcome:
@@ -237,77 +225,62 @@ def _run_memory_command(args: argparse.Namespace) -> _Outcome:
     )
 
 
-def _run_hook(args: argparse.Namespace) -> _Outcome:
-    runners = {
-        "recall-hook": run_recall_hook,
-        "action-hook": run_action_hook,
-        "result-hook": run_result_hook,
-        "window-hook": run_window_hook,
-        "review-hook": run_review_hook,
-    }
-    bound = hook_bound(args)
-    return (
-        timed_hook(args, _HOOK_EVENTS[args.command], runners[args.command], sys.stdin, bound),
-        None,
-        0,
-    )
+def _failed(result: dict[str, Any], key: str = "failed") -> int:
+    return 2 if result.get(key) else 0
 
 
-def _route_workflows(args: argparse.Namespace) -> _Outcome | None:
-    """The batch, capture, link and nightly commands; None when the command is not one."""
-    if args.command == "batch-window":
-        return run_window_batch(args), 2, 0
-    if args.command == "briefing":
-        return run_briefing_delivery(args), 2, 0
-    if args.command == "keyring":
-        return run_keyring(args, sys.stdin), None, 0
-    if args.command == "capture-events":
-        return _run_capture_events(args)
-    if args.command == "continuity":
-        return run_continuity(args, sys.stdin), None, 0
-    if args.command == "web-capture":
-        return run_web_capture(args, sys.stdin, chain_starter(args)), None, 0
-    if args.command == "web-rescue":
-        return run_web_rescue(args), 2, 0
-    if args.command == "web-run":
-        return run_web_run(args), 2, 0
-    if args.command == "web-extract":
-        return _run_web_extract(args)
-    if args.command == "link-entities":
-        return run_link_entities(args), 2, 0
-    if args.command == "rebuild-session":
-        return run_rebuild_session(args), 2, 0
-    if args.command == "finish" or args.command == "nightly":
-        return _run_nightly(args)
-    return None
+def _capture_events(args: argparse.Namespace) -> _Outcome:
+    result = run_capture_events(args, sys.stdin)
+    return result, None, _failed(result)
 
 
-def _route_session_commands(args: argparse.Namespace) -> _Outcome | None:
-    """The hooks, reports, installer and memory commands; None when the command is not one."""
-    if args.command in _HOOK_EVENTS:
+def _web_extract(args: argparse.Namespace) -> _Outcome:
+    result = run_web_extract(args)
+    return result, 2, _failed(result)
+
+
+def _nightly(args: argparse.Namespace) -> _Outcome:
+    record = run_nightly(args)
+    return record, 2, _failed(record)
+
+
+# Every command but the hooks, the memory commands and setup: what it prints, with its indent.
+# Grouped as the help lists them: batches and captures, web, finishing, reports, install.
+_ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
+    "batch-window": lambda a: (run_window_batch(a), 2, 0),
+    "briefing": lambda a: (run_briefing_delivery(a), 2, 0),
+    "keyring": lambda a: (run_keyring(a, sys.stdin), None, 0),
+    "capture-events": _capture_events,
+    "continuity": lambda a: (run_continuity(a, sys.stdin), None, 0),
+    "web-capture": lambda a: (run_web_capture(a, sys.stdin, chain_starter(a)), None, 0),
+    "web-rescue": lambda a: (run_web_rescue(a), 2, 0),
+    "web-run": lambda a: (run_web_run(a), 2, 0),
+    "web-extract": _web_extract,
+    "link-entities": lambda a: (run_link_entities(a), 2, 0),
+    "rebuild-session": lambda a: (run_rebuild_session(a), 2, 0),
+    "finish": _nightly,
+    "nightly": _nightly,
+    "usage": lambda a: (run_usage(a), 2, 0),
+    "windows": lambda a: (run_windows(a), 2, 0),
+    "flag": lambda a: (run_flag(a), None, 0),
+    "oddity": lambda a: (run_oddity(a), None, 0),
+    "oddities": lambda a: (run_oddities(a), None, 0),
+    "install": lambda a: (run_install(a), None, 0),
+    "uninstall": lambda a: (run_uninstall(a), None, 0),
+    "briefing-refresh": lambda a: (run_briefing_refresh(a, sys.stdin), None, 0),
+    "process": lambda a: (run_process(a), 2, 0),
+    "import": lambda a: (run_import(a), 2, 0),
+}
+
+
+def _route(args: argparse.Namespace) -> _Outcome | None:
+    """What the command prints, or None for setup, which prints its own report."""
+    if args.command in _HOOKS:
         return _run_hook(args)
-    if args.command == "usage":
-        return run_usage(args), 2, 0
-    if args.command == "windows":
-        return run_windows(args), 2, 0
-    if args.command == "flag":
-        return run_flag(args), None, 0
-    if args.command == "oddity":
-        return run_oddity(args), None, 0
-    if args.command == "oddities":
-        return run_oddities(args), None, 0
-    if args.command == "install":
-        return run_install(args), None, 0
-    if args.command == "uninstall":
-        return run_uninstall(args), None, 0
-    if args.command == "briefing-refresh":
-        return run_briefing_refresh(args, sys.stdin), None, 0
+    if args.command in _ROUTES:
+        return _ROUTES[args.command](args)
     if args.command in COMMANDS:
         return _run_memory_command(args)
-    if args.command == "process":
-        return run_process(args), 2, 0
-    if args.command == "import":
-        return run_import(args), 2, 0
     return None
 
 
@@ -337,7 +310,7 @@ def _run_setup(args: argparse.Namespace) -> int:
 
 
 def _run_command(args: argparse.Namespace) -> int:
-    outcome = _route_workflows(args) or _route_session_commands(args)
+    outcome = _route(args)
     if outcome is None:
         return _run_setup(args)
     payload, indent, code = outcome
