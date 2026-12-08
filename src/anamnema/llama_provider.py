@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import http.client
 import os
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from anamnema.archive_models import canonical, digest
 from anamnema.extraction_config import ExtractionConfig
@@ -214,3 +215,38 @@ def hash_model(path: Path, config: ExtractionConfig) -> str:
 
 def _stamp(stat: os.stat_result) -> tuple[int, int, int, int]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def structured[A: BaseModel](
+    provider: LlamaProvider,
+    content: str,
+    answer: type[A],
+    request: tuple[Mapping[str, JsonValue], int],
+    what: str,
+    schema: JsonValue = None,
+) -> A:
+    """One structured call: the model options, then the alias, no streaming, the answer bound,
+    one user message and the answer's JSON schema (``schema`` when given), in that key order,
+    so the bytes on the wire stay the ones each writer sent by hand. ``request`` is the
+    policy's model options and answer tokens.
+
+    Raises:
+        SetupError: When the answer does not validate as ``answer`` (``what`` names the caller).
+    """
+    options, max_tokens = request
+    body: dict[str, JsonValue] = {
+        **options,
+        "model": str(provider.identity["alias"]),
+        "stream": False,
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": content}],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"schema": answer.model_json_schema() if schema is None else schema},
+        },
+    }
+    raw = provider.generate(body)
+    try:
+        return answer.model_validate_json(raw)
+    except ValidationError as exc:
+        raise SetupError(f"{what} returned an invalid structured answer") from exc

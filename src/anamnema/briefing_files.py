@@ -1,7 +1,6 @@
 """Immutable private briefing bundles; the manifest commits only after every page is durable."""
 
 import hashlib
-from importlib.resources import files
 from pathlib import Path
 from typing import Self
 
@@ -10,7 +9,7 @@ from pydantic import Field, JsonValue, ValidationError, model_validator
 from anamnema.archive_models import canonical, digest
 from anamnema.briefing_render import RenderedBrief
 from anamnema.private_files import PrivateFiles
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class BriefFilePolicy(StrictModel):
@@ -63,17 +62,12 @@ class BriefManifest(StrictModel):
 
 
 def brief_file_policy(path: Path | None = None) -> BriefFilePolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/briefing_files.json")
-            .read_text(encoding="utf-8")
-        )
-        return BriefFilePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("briefing file policy cannot be read or validated") from exc
+    return load_policy(
+        BriefFilePolicy,
+        "briefing_files.json",
+        path,
+        "briefing file policy cannot be read or validated",
+    )
 
 
 class BriefFiles:

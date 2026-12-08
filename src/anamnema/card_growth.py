@@ -25,11 +25,10 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.card_graph import CardGraph
 from anamnema.card_growth_store import GrowthStore
@@ -39,7 +38,7 @@ from anamnema.entity_link_graph import EntityLinkGraph
 from anamnema.graph_store import GraphStore
 from anamnema.marked_capture import CaptureMark
 from anamnema.native_judge import NativeJudge
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import SetupError, StrictModel, load_policy
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
 
@@ -81,15 +80,7 @@ class GrowthPolicy(StrictModel):
 
 def growth_policy(path: Path | None = None) -> GrowthPolicy:
     """The packaged growth policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/growth.json").read_text(encoding="utf-8")
-        )
-        return GrowthPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid growth policy ({type(exc).__name__})") from exc
+    return load_policy(GrowthPolicy, "growth.json", path, "invalid growth policy ({kind})")
 
 
 @dataclass(frozen=True)

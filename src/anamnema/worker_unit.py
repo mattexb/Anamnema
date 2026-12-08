@@ -1,13 +1,12 @@
 """Pure systemd worker units; generation never installs, enables or starts a service."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from anamnema.setup_choices import Account
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class WorkerUnitPolicy(StrictModel):
@@ -63,15 +62,9 @@ class WorkerUnit(StrictModel):
 
 def worker_unit_policy(path: Path | None = None) -> WorkerUnitPolicy:
     """Load service limits without consulting systemd, a native account or user settings."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/worker_unit.json").read_text(encoding="utf-8")
-        )
-        return WorkerUnitPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("worker unit policy cannot be read or validated") from exc
+    return load_policy(
+        WorkerUnitPolicy, "worker_unit.json", path, "worker unit policy cannot be read or validated"
+    )
 
 
 def _quoted(value: str) -> str:

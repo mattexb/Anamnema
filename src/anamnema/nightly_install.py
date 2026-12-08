@@ -10,7 +10,6 @@ finishes on the next run.
 
 import os
 import subprocess
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
@@ -18,7 +17,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from anamnema import process_start
 from anamnema.private_files import PrivateFiles
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class NightlyTimerPolicy(StrictModel):
@@ -44,15 +43,12 @@ class NightlyReceipt(StrictModel):
 
 
 def nightly_timer_policy(path: Path | None = None) -> NightlyTimerPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/finish_timer.json").read_text(encoding="utf-8")
-        )
-        return NightlyTimerPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid finishing-chain timer policy ({type(exc).__name__})") from exc
+    return load_policy(
+        NightlyTimerPolicy,
+        "finish_timer.json",
+        path,
+        "invalid finishing-chain timer policy ({kind})",
+    )
 
 
 def _quoted(value: str) -> str:

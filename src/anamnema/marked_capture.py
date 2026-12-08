@@ -5,14 +5,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.archive_models import Record, Snapshot, digest
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech import Row, marked_matches, scrub
 from anamnema.speech_policy import SpeechPolicy
 from anamnema.substrates.claude_speech import ClaudeSpeechReader
@@ -77,15 +76,7 @@ class CaptureMark:
 
 def capture_policy(path: Path | None = None) -> CapturePolicy:
     """Load a complete nonsecret capture policy without opening infrastructure."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/capture.json").read_text(encoding="utf-8")
-        )
-        return CapturePolicy.model_validate_json(raw)
-    except (OSError, ValidationError) as exc:
-        raise SetupError(f"invalid capture policy ({type(exc).__name__})") from exc
+    return load_policy(CapturePolicy, "capture.json", path, "invalid capture policy ({kind})")
 
 
 def capture_semantics(speech: SpeechPolicy) -> dict[str, Any]:

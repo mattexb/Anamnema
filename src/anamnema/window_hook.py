@@ -9,18 +9,17 @@ the session still owes (the concept review, the searches that got no answer) is 
 import argparse
 import json
 import sys
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, TextIO, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema import compaction_rebuild, recall_hook
 from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import new_window, state_path
 from anamnema.loop_start import start_loop_check
 from anamnema.recall_hook import RecallDeployment, recall_deployment
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class WindowHookPolicy(StrictModel):
@@ -33,15 +32,9 @@ class WindowHookPolicy(StrictModel):
 
 
 def window_hook_policy(path: Path | None = None) -> WindowHookPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/window_hook.json").read_text(encoding="utf-8")
-        )
-        return WindowHookPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid window hook policy ({type(exc).__name__})") from exc
+    return load_policy(
+        WindowHookPolicy, "window_hook.json", path, "invalid window hook policy ({kind})"
+    )
 
 
 def window_binding(executable: Path, deployment: Path, policy: WindowHookPolicy) -> HookBinding:

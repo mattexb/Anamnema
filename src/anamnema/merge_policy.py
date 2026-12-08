@@ -1,13 +1,12 @@
 """Explicit public repeat-judge policy, separate from extraction model settings."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from anamnema.archive_models import canonical
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class MergePolicy(StrictModel):
@@ -39,12 +38,6 @@ class MergePolicy(StrictModel):
 
 def merge_policy(path: Path | None = None) -> MergePolicy:
     """Read complete project policy without opening a model, keyring or database."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/merge.json").read_text(encoding="utf-8")
-        )
-        return MergePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("merge configuration cannot be read or validated") from exc
+    return load_policy(
+        MergePolicy, "merge.json", path, "merge configuration cannot be read or validated"
+    )

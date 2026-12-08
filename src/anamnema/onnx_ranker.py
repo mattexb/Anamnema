@@ -5,15 +5,14 @@ from __future__ import annotations
 import importlib
 import math
 import threading
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.memory_models import MemoryInputError
 from anamnema.search_services import OBJECT
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class OnnxSettings(StrictModel):
@@ -35,15 +34,7 @@ class OnnxSettings(StrictModel):
 
 def load_onnx(path: Path | None = None) -> OnnxSettings:
     """Load the neutral tested model family; alternative models are not auto-selected."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/reranker.json").read_text(encoding="utf-8")
-        )
-        return OnnxSettings.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid ONNX configuration ({type(exc).__name__})") from exc
+    return load_policy(OnnxSettings, "reranker.json", path, "invalid ONNX configuration ({kind})")
 
 
 class ONNXRanker:

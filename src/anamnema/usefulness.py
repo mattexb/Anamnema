@@ -13,18 +13,17 @@ before an action still bring it; one ``useful`` brings it back. Nothing is delet
 """
 
 from collections.abc import Iterable
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any
 
 from neo4j import ManagedTransaction
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.archive_models import digest
 from anamnema.graph_search import GraphSearch
 from anamnema.graph_store import GraphStore, query
 from anamnema.search_services import CPUEncoder
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class UsefulnessPolicy(StrictModel):
@@ -39,15 +38,9 @@ class UsefulnessPolicy(StrictModel):
 
 
 def usefulness_policy(path: Path | None = None) -> UsefulnessPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/usefulness.json").read_text(encoding="utf-8")
-        )
-        return UsefulnessPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid usefulness policy ({type(exc).__name__})") from exc
+    return load_policy(
+        UsefulnessPolicy, "usefulness.json", path, "invalid usefulness policy ({kind})"
+    )
 
 
 def faded(note: dict[str, Any], entity_types: Iterable[str], policy: UsefulnessPolicy) -> bool:

@@ -1,14 +1,13 @@
 """Card rating and writer bounds, without private people, projects or runner commands."""
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from anamnema.archive_models import canonical
 from anamnema.memory_config import Positive, Unit
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class CardPolicy(StrictModel):
@@ -48,12 +47,4 @@ class CardPolicy(StrictModel):
 
 def card_policy(path: Path | None = None) -> CardPolicy:
     """Load complete nonsecret card policy without making a model call."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/cards.json").read_text(encoding="utf-8")
-        )
-        return CardPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("card policy cannot be read or validated") from exc
+    return load_policy(CardPolicy, "cards.json", path, "card policy cannot be read or validated")

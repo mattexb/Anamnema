@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.entity_link_policy import EntityLinkPolicy
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -116,21 +116,13 @@ class EntityLinkWriter:
         )
         if len(prompt.encode("utf-8")) > self.policy.max_input_bytes:
             raise SetupError("entity-link prompt exceeds configured byte bound")
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [{"role": "user", "content": prompt}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": EntityLinkAnswer.model_json_schema()},
-            },
-        }
-        try:
-            answer = EntityLinkAnswer.model_validate_json(self.provider.generate(body))
-        except ValidationError as exc:
-            raise SetupError("entity linker returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (prompt),
+            EntityLinkAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "entity linker",
+        )
         return self._checked(eligible, known, answer, tuple(skipped), problems)
 
     def _require_bounded_notes(self, notes: list[dict[str, Any]]) -> None:

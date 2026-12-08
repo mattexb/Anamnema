@@ -3,14 +3,13 @@
 import hmac
 import os
 import subprocess
-from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema import process_start
-from anamnema.setup_config import Keyring, Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Keyring, Nonempty, SetupError, StrictModel, load_policy
 
 
 class KeyringRuntime(Protocol):
@@ -36,15 +35,9 @@ class SecretPolicy(StrictModel):
 
 
 def secret_policy(path: Path | None = None) -> SecretPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/keyring.json").read_text(encoding="utf-8")
-        )
-        return SecretPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("keyring policy cannot be read or validated") from exc
+    return load_policy(
+        SecretPolicy, "keyring.json", path, "keyring policy cannot be read or validated"
+    )
 
 
 # secret-tool's exit status for a lookup that matched nothing (checked on Debian 13); any other

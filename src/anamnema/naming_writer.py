@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.naming_policy import NamingPolicy
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
@@ -80,31 +80,19 @@ class NamingWriter:
             }
             for index, note in enumerate(notes, start=1)
         ]
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": self.policy.instructions.replace(
-                        "{characters}", str(self.policy.subject_characters)
-                    )
-                    + "\n"
-                    + canonical(payload).decode("utf-8"),
-                }
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": NamingAnswer.model_json_schema()},
-            },
-        }
-        raw = self.provider.generate(body)
-        try:
-            answer = NamingAnswer.model_validate_json(raw)
-        except ValidationError as exc:
-            raise SetupError("naming writer returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (
+                self.policy.instructions.replace(
+                    "{characters}", str(self.policy.subject_characters)
+                )
+                + "\n"
+                + canonical(payload).decode("utf-8")
+            ),
+            NamingAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "naming writer",
+        )
         return self._checked(notes, answer)
 
     def _checked(self, notes: list[dict[str, Any]], answer: NamingAnswer) -> NamingJudgement:

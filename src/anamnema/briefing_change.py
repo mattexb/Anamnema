@@ -11,13 +11,12 @@ A record that cannot show what it was built from always rebuilds.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 # The dates on a note that say it was added or corrected.
 STAMPS = ("created_at", "checked_at", "rewritten_at")
@@ -42,15 +41,7 @@ class RebuildPolicy(StrictModel):
 
 def rebuild_policy(path: Path | None = None) -> RebuildPolicy:
     """The packaged rebuild policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/rebuild.json").read_text(encoding="utf-8")
-        )
-        return RebuildPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid rebuild policy ({type(exc).__name__})") from exc
+    return load_policy(RebuildPolicy, "rebuild.json", path, "invalid rebuild policy ({kind})")
 
 
 def moment(value: object) -> datetime | None:

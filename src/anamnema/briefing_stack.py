@@ -5,7 +5,6 @@ import math
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Self
 
@@ -15,7 +14,7 @@ from anamnema.archive_models import canonical, digest
 from anamnema.briefing_files import BriefFiles
 from anamnema.briefing_policy import BriefingPolicy
 from anamnema.continuity import Continuity
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class StackPolicy(StrictModel):
@@ -35,17 +34,12 @@ class StackPolicy(StrictModel):
 
 
 def stack_policy(path: Path | None = None) -> StackPolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/briefing_stack.json")
-            .read_text(encoding="utf-8")
-        )
-        return StackPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("briefing stack policy cannot be read or validated") from exc
+    return load_policy(
+        StackPolicy,
+        "briefing_stack.json",
+        path,
+        "briefing stack policy cannot be read or validated",
+    )
 
 
 class HeldBrief(StrictModel):

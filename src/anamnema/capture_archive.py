@@ -1,18 +1,17 @@
 """Verified immutable archival frees terminal capture quota without discarding exact inputs."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Self
 
 from bson import BSON
-from pydantic import ValidationError, model_validator
+from pydantic import model_validator
 from pymongo.errors import PyMongoError
 
 from anamnema.archive_models import canonical, digest
 from anamnema.archive_mongo import MongoArchive
 from anamnema.capture_queue import CaptureJob, CaptureQueue
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
 class CaptureArchivePolicy(StrictModel):
@@ -57,17 +56,12 @@ class FailedCapture(StrictModel):
 
 
 def capture_archive_policy(path: Path | None = None) -> CaptureArchivePolicy:
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/capture_archive.json")
-            .read_text(encoding="utf-8")
-        )
-        return CaptureArchivePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("capture archive policy cannot be read or validated") from exc
+    return load_policy(
+        CaptureArchivePolicy,
+        "capture_archive.json",
+        path,
+        "capture archive policy cannot be read or validated",
+    )
 
 
 class MongoCaptureFailures:

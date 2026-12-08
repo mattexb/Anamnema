@@ -14,11 +14,10 @@ nothing. Without the deployment's ``state_dir`` the hook adds nothing.
 import argparse
 import json
 import sys
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, Literal, Self, TextIO, cast
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from anamnema import recall_hook
 from anamnema.delivery_log import RESULT_CHANNEL, record_delivery
@@ -33,7 +32,7 @@ from anamnema.hook_session import (
 )
 from anamnema.recall_hook import Fetch, RecallDeployment, note_lines, recall_deployment
 from anamnema.service_config import load_service
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 FAILURE_EVENT = "PostToolUseFailure"
 SUCCESS_EVENT = "PostToolUse"
@@ -72,15 +71,9 @@ class ResultHookPolicy(StrictModel):
 
 
 def result_hook_policy(path: Path | None = None) -> ResultHookPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/result_hook.json").read_text(encoding="utf-8")
-        )
-        return ResultHookPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid result hook policy ({type(exc).__name__})") from exc
+    return load_policy(
+        ResultHookPolicy, "result_hook.json", path, "invalid result hook policy ({kind})"
+    )
 
 
 def result_bindings(

@@ -1,14 +1,13 @@
 """Configured chunking, decision binding and extraction-request contract."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from anamnema.archive_models import canonical
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class Names(StrictModel):
@@ -106,12 +105,6 @@ def has_model_credentials(value: JsonValue) -> bool:
 
 def notes_policy(path: Path | None = None) -> NotesPolicy:
     """Load complete public settings without source-project configuration."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path is not None
-            else files("anamnema").joinpath("config/notes.json").read_text(encoding="utf-8")
-        )
-        return NotesPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("notes configuration cannot be read or validated") from exc
+    return load_policy(
+        NotesPolicy, "notes.json", path, "notes configuration cannot be read or validated"
+    )

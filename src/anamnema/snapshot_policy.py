@@ -1,13 +1,12 @@
 """Complete producer limits and explicit fresh-worker deployment, without live settings reads."""
 
 import json
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.worker_registry import RegistryConfig
 
 WORKER_REQUIRED = {
@@ -117,17 +116,12 @@ class SnapshotWorkerConfig(StrictModel):
 
 def producer_policy(path: Path | None = None) -> SnapshotProducerPolicy:
     """Load public limits without reading native settings or credentials."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/snapshot_producer.json")
-            .read_text(encoding="utf-8")
-        )
-        return SnapshotProducerPolicy.model_validate_json(raw)
-    except (OSError, ValidationError) as exc:
-        raise SetupError(f"invalid snapshot producer policy ({type(exc).__name__})") from exc
+    return load_policy(
+        SnapshotProducerPolicy,
+        "snapshot_producer.json",
+        path,
+        "invalid snapshot producer policy ({kind})",
+    )
 
 
 def worker_config(path: Path) -> SnapshotWorkerConfig:

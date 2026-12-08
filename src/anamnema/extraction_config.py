@@ -1,13 +1,12 @@
 """Bounded local extraction execution and result-collection settings."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class ExtractionConfig(StrictModel):
@@ -61,12 +60,9 @@ class ExtractionConfig(StrictModel):
 
 def extraction_config(path: Path | None = None) -> ExtractionConfig:
     """Read complete public settings, never a private model runner configuration."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/extraction.json").read_text(encoding="utf-8")
-        )
-        return ExtractionConfig.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("extraction configuration cannot be read or validated") from exc
+    return load_policy(
+        ExtractionConfig,
+        "extraction.json",
+        path,
+        "extraction configuration cannot be read or validated",
+    )

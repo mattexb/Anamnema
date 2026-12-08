@@ -10,7 +10,6 @@ import json
 import os
 import stat
 import tempfile
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self, cast
 
@@ -18,7 +17,7 @@ from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from anamnema.hook_merge import HookBinding, merge_hooks, merge_reads
 from anamnema.private_files import PrivateFiles
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import SetupError, StrictModel, load_policy
 
 
 class ClaudeHookPolicy(StrictModel):
@@ -64,15 +63,9 @@ class HookReceipt(StrictModel):
 
 
 def claude_hook_policy(path: Path | None = None) -> ClaudeHookPolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/claude_hooks.json").read_text(encoding="utf-8")
-        )
-        return ClaudeHookPolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid Claude hook policy ({type(exc).__name__})") from exc
+    return load_policy(
+        ClaudeHookPolicy, "claude_hooks.json", path, "invalid Claude hook policy ({kind})"
+    )
 
 
 def continuity_bindings(

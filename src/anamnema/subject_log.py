@@ -9,7 +9,6 @@ driver, can ask the subject question and log it.
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -18,7 +17,7 @@ from pydantic import Field, ValidationError
 from anamnema.archive_models import digest
 from anamnema.briefing_files import BriefFiles
 from anamnema.briefing_stack import StackPolicy, StackState
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 EXPOSURE = "exposure"
 REQUEST = "request"
@@ -43,15 +42,7 @@ class SubjectPolicy(StrictModel):
 
 def subject_policy(path: Path | None = None) -> SubjectPolicy:
     """The packaged subject policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/subject.json").read_text(encoding="utf-8")
-        )
-        return SubjectPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid subject policy ({type(exc).__name__})") from exc
+    return load_policy(SubjectPolicy, "subject.json", path, "invalid subject policy ({kind})")
 
 
 @dataclass(frozen=True)

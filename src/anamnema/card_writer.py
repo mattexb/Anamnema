@@ -3,12 +3,12 @@
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.card_policy import CardPolicy
-from anamnema.llama_provider import LlamaProvider
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.setup_config import Nonempty, StrictModel
 
 
 class CardLine(StrictModel):
@@ -69,27 +69,13 @@ class CardWriter:
                 for index, note in enumerate(notes, 1)
             ],
         }
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": self.policy.instructions + "\n" + canonical(data).decode("utf-8"),
-                }
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": CardAnswer.model_json_schema()},
-            },
-        }
-        raw = self.provider.generate(body)
-        try:
-            answer = CardAnswer.model_validate_json(raw)
-        except ValidationError as exc:
-            raise SetupError("card writer returned an invalid structured answer") from exc
+        answer = structured(
+            self.provider,
+            (self.policy.instructions + "\n" + canonical(data).decode("utf-8")),
+            CardAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "card writer",
+        )
         return self._checked(str(entity["name"]), answer, notes)
 
     def _checked(self, name: str, answer: CardAnswer, notes: list[dict[str, Any]]) -> WrittenCard:

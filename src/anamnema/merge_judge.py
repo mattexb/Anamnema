@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
-from anamnema.llama_provider import LlamaProvider
+from anamnema.llama_provider import LlamaProvider, structured
 from anamnema.memory_models import MemoryNote
 from anamnema.merge_policy import MergePolicy
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -82,27 +82,13 @@ class MergeJudge:
             {"pair": f"p{index}", "A": self._shown(old), "B": self._shown(new)}
             for index, (old, new) in enumerate(pairs, 1)
         ]
-        body: dict[str, JsonValue] = {
-            **self.policy.model_options,
-            "model": str(self.provider.identity["alias"]),
-            "stream": False,
-            "max_tokens": self.policy.answer_tokens,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": self.policy.instructions + "\n" + canonical(shown).decode("utf-8"),
-                }
-            ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"schema": Reply.model_json_schema()},
-            },
-        }
-        raw = self.provider.generate(body)
-        try:
-            reply = Reply.model_validate_json(raw)
-        except ValidationError as exc:
-            raise SetupError("repeat judge returned an invalid structured answer") from exc
+        reply = structured(
+            self.provider,
+            (self.policy.instructions + "\n" + canonical(shown).decode("utf-8")),
+            Reply,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "repeat judge",
+        )
         labels = {f"p{index}": index - 1 for index in range(1, len(pairs) + 1)}
         if len({item.pair for item in reply.verdicts}) != len(reply.verdicts):
             raise SetupError("repeat judge repeated a pair label")

@@ -18,7 +18,6 @@ import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Protocol
 from urllib.parse import quote
@@ -29,7 +28,7 @@ from pymongo.uri_parser import parse_uri
 
 from anamnema.archive_models import digest
 from anamnema.private_files import PrivateFiles
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 Step = Literal["secrets", "repository", "config", "package", "start", "bootstrap", "verify"]
 STEPS: tuple[Step, ...] = (
@@ -152,17 +151,9 @@ class Receipt(StrictModel):
 
 
 def database_policy(path: Path | None = None) -> DatabasePolicy:
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/debian_databases.json")
-            .read_text(encoding="utf-8")
-        )
-        return DatabasePolicy.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid database policy ({type(exc).__name__})") from exc
+    return load_policy(
+        DatabasePolicy, "debian_databases.json", path, "invalid database policy ({kind})"
+    )
 
 
 def mongo_config(policy: DatabasePolicy, targets: DatabaseTargets) -> str:

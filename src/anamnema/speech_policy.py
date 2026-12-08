@@ -1,13 +1,12 @@
 """Validated public Claude/spoken-row policy, independent of private configuration."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class ClaudeSpeech(StrictModel):
@@ -93,12 +92,6 @@ class SpeechPolicy(StrictModel):
 
 def speech_policy(path: Path | None = None) -> SpeechPolicy:
     """Read a complete public policy without private config or secret access."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path is not None
-            else files("anamnema").joinpath("config/speech.json").read_text(encoding="utf-8")
-        )
-        return SpeechPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError("speech configuration cannot be read or validated") from exc
+    return load_policy(
+        SpeechPolicy, "speech.json", path, "speech configuration cannot be read or validated"
+    )

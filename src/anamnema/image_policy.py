@@ -9,13 +9,12 @@ are off until the operator names their folders (``config/images.json``).
 import hashlib
 import re
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 # A place or kind is one folder name: no separators, no dots in front.
 FOLDER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -67,15 +66,7 @@ class ImagePolicy(StrictModel):
 
 def image_policy(path: Path | None = None) -> ImagePolicy:
     """The packaged picture policy, or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/images.json").read_text(encoding="utf-8")
-        )
-        return ImagePolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid image policy ({type(exc).__name__})") from exc
+    return load_policy(ImagePolicy, "images.json", path, "invalid image policy ({kind})")
 
 
 @dataclass(frozen=True)

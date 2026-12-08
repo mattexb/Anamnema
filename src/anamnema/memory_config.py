@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", max_length=64)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -114,12 +113,4 @@ class MemorySettings(StrictModel):
 
 def load_memory(path: Path | None = None) -> MemorySettings:
     """Load complete nonsecret graph settings, never a private checkout default."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path is not None
-            else files("anamnema").joinpath("config/memory.json").read_text(encoding="utf-8")
-        )
-        return MemorySettings.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid memory configuration ({type(exc).__name__})") from exc
+    return load_policy(MemorySettings, "memory.json", path, "invalid memory configuration ({kind})")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import http.client
 import math
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,7 +12,7 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError, model_valid
 from anamnema.archive_models import canonical
 from anamnema.memory_models import Piece, Rewrite
 from anamnema.readiness import ServiceNotReady
-from anamnema.setup_config import Endpoint, Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Endpoint, Nonempty, SetupError, StrictModel, load_policy
 
 Positive = Annotated[int, Field(gt=0)]
 Route = Annotated[str, Field(pattern=r"^/[A-Za-z0-9_./-]+$")]
@@ -57,17 +56,9 @@ class SearchServices(StrictModel):
 
 def load_search_services(path: Path | None = None) -> SearchServices:
     """Load explicit policy or the packaged neutral model defaults."""
-    try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema")
-            .joinpath("config/search_services.json")
-            .read_text(encoding="utf-8")
-        )
-        return SearchServices.model_validate_json(text)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid search service policy ({type(exc).__name__})") from exc
+    return load_policy(
+        SearchServices, "search_services.json", path, "invalid search service policy ({kind})"
+    )
 
 
 class LocalJSON:

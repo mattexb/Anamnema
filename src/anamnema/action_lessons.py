@@ -12,11 +12,10 @@ dropped lessons that applied (lesson-delivery fix, 2026-11-27). The candidate bo
 limits the vector search; the hook's byte budget bounds what reaches the session.
 """
 
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from anamnema.action_targets import SCRATCH_PREFIXES, plain_words, target_of
 from anamnema.concept_store import ConceptStore
@@ -38,7 +37,7 @@ from anamnema.lesson_rules import fitting
 from anamnema.lesson_search import LessonSearch
 from anamnema.memory_models import MemoryInputError
 from anamnema.search_services import CPUEncoder
-from anamnema.setup_config import SetupError, StrictModel
+from anamnema.setup_config import StrictModel, load_policy
 
 
 class ActionPolicy(StrictModel):
@@ -55,15 +54,9 @@ class ActionPolicy(StrictModel):
 
 def action_policy(path: Path | None = None) -> ActionPolicy:
     """Read the packaged policy or an explicit replacement."""
-    try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/action_lessons.json").read_text("utf-8")
-        )
-        return ActionPolicy.model_validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"invalid action lesson policy ({type(exc).__name__})") from exc
+    return load_policy(
+        ActionPolicy, "action_lessons.json", path, "invalid action lesson policy ({kind})"
+    )
 
 
 class ActionLessons:
