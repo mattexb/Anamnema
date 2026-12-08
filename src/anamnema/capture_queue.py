@@ -143,7 +143,8 @@ class CaptureQueue:
         while True:
             try:
                 with self.files.locked(self.folder / self.policy.lock_file):
-                    self._cleanup_temporary()
+                    # Only unreferenced reserved atomic-write files are removable, under the lock.
+                    self.files.cleanup_temporary(self.folder, self.policy.max_temporary_files)
                     self._save(update(self._load()))
                 return
             except PrivateStateBusy:
@@ -151,10 +152,6 @@ class CaptureQueue:
                 if remaining <= 0:
                     raise
                 time.sleep(min(self.policy.lock_poll_seconds, remaining))
-
-    def _cleanup_temporary(self) -> None:
-        """Only unreferenced reserved atomic-write files are removable under the journal lock."""
-        self.files.cleanup_temporary(self.folder, self.policy.max_temporary_files)
 
     def enqueue(self, job: CaptureJob) -> str:
         """No pending request is silently dropped to make room for a newer event."""

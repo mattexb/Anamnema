@@ -100,7 +100,8 @@ def matches(rule: Rule, tool: str, target: Target) -> bool:
         not rule.tools or tool in rule.tools,
         # The program where the run starts, never a word inside its arguments (2026-11-28).
         not rule.programs or any(runs(target.program, w) for w in rule.programs),
-        not rule.args_any or any(_whole(w).search(run) for w in rule.args_any),
+        not rule.args_any
+        or any(re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", run) for w in rule.args_any),
         not rule.folder_has or any(part in target.folder for part in rule.folder_has),
         not rule.file_suffix or target.file.lower().endswith(rule.file_suffix),
         rule.background is None or rule.background == target.background,
@@ -138,7 +139,3 @@ def _words(item: dict[str, Any], key: str, lower: bool = True) -> tuple[str, ...
         return ()
     words = [str(v) for v in cast(list[object], value) if str(v)]
     return tuple(w.lower() if lower else w for w in words)
-
-
-def _whole(word: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])")

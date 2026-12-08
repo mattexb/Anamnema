@@ -65,10 +65,6 @@ def merged(default: Any, change: Any) -> Any:
     return change
 
 
-def _is_json(name: str) -> bool:
-    return name.endswith(".json")
-
-
 def changes(name: str) -> dict[str, Any] | str | None:
     """The user's edit of ``name`` in the current format; None when there is none.
 
@@ -83,7 +79,7 @@ def changes(name: str) -> dict[str, Any] | str | None:
         return None
     except (OSError, UnicodeError) as exc:
         raise SetupError(f"setting {name} cannot be read ({type(exc).__name__})") from exc
-    if not _is_json(name):
+    if not name.endswith(".json"):
         return text
     try:
         data = json.loads(text)

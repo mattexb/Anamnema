@@ -256,18 +256,14 @@ _TOPIC_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
 }
 
 
-def _add_serve_judge_argument(command: argparse.ArgumentParser) -> None:
-    command.add_argument(
-        "--condition-judge-config",
-        type=Path,
-        help="judge deployment (executable, cwd, model) that checks lesson conditions",
-    )
-
-
 def _add_model_arguments(name: str, command: argparse.ArgumentParser) -> None:
     """The judge deployment of ``serve`` and the lesson model file of the commands that place."""
     if name == "serve":
-        _add_serve_judge_argument(command)
+        command.add_argument(
+            "--condition-judge-config",
+            type=Path,
+            help="judge deployment (executable, cwd, model) that checks lesson conditions",
+        )
     if name in ("check", "serve", "build-lessons", "remember"):
         command.add_argument("--lesson-model-file", type=Path, required=name == "build-lessons")
 
