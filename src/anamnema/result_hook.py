@@ -1,15 +1,12 @@
 """PostToolUse and PostToolUseFailure: notes for the subject a tool's failure opens.
 
-Ported from the source project (``hooks.py`` ``post_tool``, ``failure_lines``, ``success_lines``,
-``marker_lines``; 7b8d1c9): before it, Anamnema brought nothing after a failing command. Tool
-output is untrusted: only lines naming a failure are read, they only choose the search, and none
-of their text reaches the context. After a failed call its error and output are read; after a
-call that succeeded only a command's separate stderr is read, and the notes are worded as a
-possible issue, since stderr may hold a warning. The notes share the session state of the prompt
-hook (``hook_session``): never one already brought in the session, the same budget, and the same
-failure again (its vector at least ``same_topic_similarity`` close to the last one) brings
-nothing. Without the deployment's ``state_dir`` the hook adds nothing.
-"""
+Tool output is untrusted: only lines naming a failure are read, they only choose the search, and
+none of their text reaches the context. After a failed call its error and output are read; after a
+call that succeeded only a command's separate stderr is read, and the notes are worded as a possible
+issue, since stderr may hold a warning. The notes share the session state of the prompt hook
+(``hook_session``): never one already brought in the session, the same budget, and the same failure
+again (its vector at least ``same_topic_similarity`` close to the last one) brings nothing. Without
+the deployment's ``state_dir`` the hook adds nothing."""
 
 import argparse
 import json
@@ -103,7 +100,7 @@ def result_lines(data: dict[str, Any], policy: ResultHookPolicy) -> list[str]:
         text += "\n" + response
     elif isinstance(response, dict):
         values = cast(dict[str, Any], response)
-        # Each part on its own line: the source project 7b8d1c9 joined the error to the output's first line.
+        # Each part on its own line, never the error joined to the output's first line.
         text += "".join(
             "\n" + str(values[key])
             for key in policy.response_keys

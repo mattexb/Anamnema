@@ -90,7 +90,7 @@ class CaptureWriter:
         return rows[0]["note"] if rows else None
 
     def _project(self, instance: str, source: str) -> str | None:
-        """The project the marked line was written in: its record's folder (the source project)."""
+        """The project the marked line was written in: its record's folder."""
         records = self.sources.records(instance, (source,))
         return record_project([r.source for r in records], self.facets)
 

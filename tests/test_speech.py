@@ -224,19 +224,19 @@ PEER = "Another Claude session sent a message:\n{body}\n\nThis came from another
 
 
 def test_a_signed_peer_message_is_read_under_who_sent_it():
-    """Port, Matteo 2026-12-06: another session's words are not the owner's."""
+    """another session's words are not the owner's."""
     signed = "Head 521f7cb.\n---\nFROM: {who}\n\nREPLY WITH: x"
     sister = record(PEER.format(body=signed.format(who="Lumo, session 01e, cwd /h")), isMeta=True)
-    synth = record(PEER.format(body=signed.format(who="Elian (synth)")), number=2, isMeta=True)
+    synth = record(PEER.format(body=signed.format(who="Elio (synth)")), number=2, isMeta=True)
     unsigned = record(PEER.format(body="no signature"), number=3, isMeta=True)
     result = read(sister, synth, unsigned)
-    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo"), ("member", "Elian")]
+    assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo"), ("member", "Elio")]
     assert "This came from" not in result.rows[0].text
     assert result.dropped == {"peer": 1}
 
 
 def test_a_peer_message_quoting_the_closing_line_is_cut_at_the_real_one():
-    """the source project 0.15.3 port (Lumo, 2026-12-06): a quoted banner cut the body at the quote."""
+    """a quoted banner cut the body at the quote."""
     body = 'quoting "This came from another Claude session" here\n---\nFROM: Lumo, session 01e'
     result = read(record(PEER.format(body=body), isMeta=True))
     assert [(r.speaker, r.name) for r in result.rows] == [("member", "Lumo")]

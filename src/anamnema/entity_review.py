@@ -1,12 +1,9 @@
 """The turn end's entity questions: once per new set, a page and one line pointing at it.
 
-Ported from the source project (7b8d1c9, alignment feature 6, 2026-11-28): ``entity_review.py``. A name
-the linker could not settle and a person or thing it proposed are brought to the assistant once
-per new set of questions, with the commands that answer them. The assistant settles them from
-the sources and its memory;
-only who a person is, when no source says, goes to the owner. A question list that cannot be
-read never breaks the hook.
-"""
+A name the linker could not settle and a person or thing it proposed are brought to the assistant
+once per new set of questions, with the commands that answer them. The assistant settles them from
+the sources and its memory; only who a person is, when no source says, goes to the owner. A question
+list that cannot be read never breaks the hook."""
 
 import logging
 from collections.abc import Callable

@@ -1,10 +1,9 @@
 """Lessons that fit an action, chosen by fit rather than by a fixed count.
 
-Three roads, as in the source project (alignment feature 4, 2026-11-28): lessons near the action in
-meaning; lessons linked to the activity concepts the action reaches by its words, the file it
-edits and the shell operators it uses (``concepts``, ``action_targets``); and lessons whose
-proven match rule fits the action (``lesson_rules``), which come every time, outside the
-condition check, with the routes whose rules fit.
+Three roads, as in lessons near the action in meaning; lessons linked to the activity concepts the
+action reaches by its words, the file it edits and the shell operators it uses (``concepts``,
+``action_targets``); and lessons whose proven match rule fits the action (``lesson_rules``), which
+come every time, outside the condition check, with the routes whose rules fit.
 
 Every owned lesson whose passage is near the action text and that is admitted for delivery
 comes back, nearest first. There is no cap on how many fit: a fixed count of two had
@@ -47,7 +46,7 @@ class ActionPolicy(StrictModel):
     min_similarity: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
     max_action_characters: Annotated[int, Field(gt=0)]
     # The concept road: the nearest lessons of the reached concepts, and how many of them come
-    # when no condition check judges them (the source project: nearest 8, then action_notes 2).
+    # when no condition check judges them.
     concept_candidates: Annotated[int, Field(gt=0)]
     unchecked_concept_lessons: Annotated[int, Field(ge=0)]
 
@@ -95,17 +94,15 @@ class ActionLessons:
         condition check, only the lessons with a route whose condition holds come, each with
         those routes only; ``always`` is not checked.
 
-        ``road`` is the session's say on the concept road (the source project ``components`` and
-        ``action_concept_budget``): whether this target and operation is new in the context
-        window, and the concepts whose budget is spent. ``fired`` names the unconfirmed
-        proposals the action reached, recorded for their review; ``advised`` the concepts whose
-        lessons came, for the session to count.
+        ``road`` is the session's say on the concept road: whether this target and operation is new
+        in the context window, and the concepts whose budget is spent. ``fired`` names the
+        unconfirmed proposals the action reached, recorded for their review; ``advised`` the
+        concepts whose lessons came, for the session to count.
         """
         if not action.strip() or len(action) > self.policy.max_action_characters:
             raise MemoryInputError("action violates configured lesson limit")
         vector = self.encoder.encode([action], passage=False)[0]
-        # A target already met in this context window brings only its rule lessons (the source project:
-        # a met target returns before _advice).
+        # A target already met in this context window brings only its rule lessons.
         near = (
             LessonSearch(self.store).scored(instance, vector, self.policy.candidates)
             if road[0]
@@ -122,7 +119,7 @@ class ActionLessons:
             found += concept_lessons
         found = self._holding(action, cwd, found)
         always = self._by_rules(instance, tool, target, cwd) if tool and target else []
-        # Every concept reached counts once when its advice came (the source project ``advised``).
+        # Every concept reached counts once when its advice came.
         advised = reached if any(item.get("via") for item in found) else []
         return {"lessons": found, "always": always, "fired": fired, "advised": advised}
 
@@ -167,9 +164,9 @@ class ActionLessons:
         the unconfirmed proposals it fired and the confirmed concepts it reached.
 
         A scratch file is not the work, and the review of the concepts names their aliases in
-        its own arguments: neither reaches a concept (the source project). A proposal brings nothing until
-        a review confirms it; the action that reached it is recorded for that review (the source project
-        0.8.4 noise fix). Without a condition check only ``unchecked_concept_lessons`` come, so
+        its own arguments: neither reaches a concept. A proposal brings nothing until
+        a review confirms it; the action that reached it is recorded for that review. Without a
+        condition check only ``unchecked_concept_lessons`` come, so
         a broad concept never floods an action.
         """
         tool, target, cwd = action
@@ -206,7 +203,7 @@ class ActionLessons:
     ) -> list[dict[str, Any]]:
         """The lessons whose proven match rule fits, with the routes whose rules fit.
 
-        Outside admission and the condition check, as the source project' rule path (M4): a rule says
+        Outside admission and the condition check: a rule says
         the lesson fits, so it comes whenever its action comes.
         """
         fits = fitting(self.roads.rule_lessons(instance), tool, target)
@@ -218,7 +215,7 @@ class ActionLessons:
                 continue
             if lesson.get("status") != REVIEWED:
                 # A lesson in conflict waits for the review stop and a retired one never comes:
-                # a wrong lesson misleads action (Matteo, 2026-12-04; the source project 0.14.0).
+                # a wrong lesson misleads action.
                 continue
             item = _shown(lesson, 1.0)
             item["routes"] = [r for i, r in enumerate(item["routes"]) if i in fits[identity]]

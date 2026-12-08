@@ -1,4 +1,4 @@
-"""A card grows in the dialogue (the source project entity_growth port, alignment feature 6b), on Neo4j."""
+"""A card grows in the dialogue, on Neo4j."""
 
 import uuid
 from dataclasses import dataclass

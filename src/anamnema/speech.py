@@ -101,11 +101,7 @@ def secret_in_prose(word: str, policy: SpeechPolicy) -> bool:
 
 
 def scrub_prose(text: str, policy: SpeechPolicy) -> tuple[str, int]:
-    """Web text masked by the same rule: addresses whole, markdown emphasis set aside.
-
-    Ported from the source project (``redact.scrub_prose``, 2026-11-29): a web result writes names in bold,
-    and ``*`` is one of the rule's symbols, so the plain rule masked model names.
-    """
+    """Web text masked by the same rule: addresses whole, markdown emphasis set aside."""
     cleaned = sanitize_model_input(text)
     masked = 0
 

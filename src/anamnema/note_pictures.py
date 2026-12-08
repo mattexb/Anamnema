@@ -1,7 +1,6 @@
 """A recalled note brings where its picture is, and a question about pictures finds them.
 
-Ported from the source project (7b8d1c9, alignment feature 10, 2026-11-28): ``note_pictures.py`` and the
-``attach_pictures`` step of ``cli/images.py`` (finding 12 of the 2026-11-04 memory test). A delivered note that has a picture carries the picture's file path in its
+#A delivered note that has a picture carries the picture's file path in its
 line, right after the note's kind, so a line cut to its budget keeps it; the session opens it
 when it wants to see it. A question naming one of ``recall_words`` also searches the pictures by
 what they show, and the closest ones come with the notes as lines of their own. A failed lookup
@@ -37,7 +36,7 @@ def attach_pictures(
     about as notes of kind ``picture``; a failure says so in ``pictures`` and changes no note."""
     notes = [dict(note) for note in cast(list[dict[str, Any]], found.get("notes") or [])]
     failed: list[str] = []
-    # Two separate reads, as the source project: a failed search by meaning still lets the linked pictures
+    # Two separate reads, as a failed search by meaning still lets the linked pictures
     # come, and a failed linked lookup still lets the asked ones; neither ever fails the notes,
     # so both catch whatever the store or the encoder raises.
     try:

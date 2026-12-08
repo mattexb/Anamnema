@@ -1,17 +1,15 @@
 """``anamnema remember``: a fact, failure or principle written by hand, kept as its own original.
 
-Ported from the source project (7b8d1c9, alignment feature 8, 2026-11-28): ``cli/notes.py`` ``run_remember``,
-``_card_names`` and ``_add_to_cards``, and ``store.py`` ``remember`` and ``_manual_item``. Before
-this the only way a handwritten note entered was a marked line in an assistant reply. The entry
-is archived first as its own original record (substrate ``manual``), so the note rests on a
-source like every other note and ``anamnema source`` shows it; with ``--record`` it also cites
-the transcript record it is about. It is stored, given its exact facets and placed in its topics.
-With ``--entity`` it is linked to each named card by hand, which every relink keeps, and the card
-is rebuilt when a card model is given (else the finishing chain does it).
+Before this the only way a handwritten note entered was a marked line in an assistant reply. The
+entry is archived first as its own original record (substrate ``manual``), so the note rests on a
+source like every other note and ``anamnema source`` shows it; with ``--record`` it also cites the
+transcript record it is about. It is stored, given its exact facets and placed in its topics. With
+``--entity`` it is linked to each named card by hand, which every relink keeps, and the card is
+rebuilt when a card model is given (else the finishing chain does it).
 
-A failure or principle is placed in a lesson at once, as the source project does, when ``--lesson-model-file``
-names the lesson model; without one, or when the step cannot run, it waits for the finishing
-chain and the result says why. Differences from the source project: Anamnema links lessons, not notes, to
+A failure or principle is placed in a lesson at once when ``--lesson-model-file`` names the
+lesson model; without one, or when the step cannot run, it waits for the finishing
+chain and the result says why. Anamnema links lessons, not notes, to
 concepts, so there is no ``--concepts``; a text holding a secret is refused instead of being
 stored.
 """
@@ -58,8 +56,8 @@ class Entry:
     session: str | None = None
     record: str | None = None
     entities: tuple[str, ...] = ()
-    # When the event happened, when known (the source project --event-time), and the project it
-    # belongs to when no record names one (the source project --project).
+    # When the event happened, when known, and the project it
+    # belongs to when no record names one.
     event_time: str | None = None
     project: str | None = None
     # Who stated a rule: a rule written down by the assistant is still its speaker's.
@@ -175,11 +173,11 @@ def remember(
         window=None,
         run=MANUAL_RUN,
         said_at=at,
-        # The event's own time when known, as the source project; a failure written down at once
+        # The event's own time when known; a failure written down at once
         # happened when it was written.
         event_time=when or (at if entry.kind in event_kinds and not about else None),
         facets=facets_of(text, project, facet_policy()),
-        # Handwritten, as a marked line is (the source project): its origin is its own archived original.
+        # Handwritten, as a marked line is: its origin is its own archived original.
         capture_origin=CaptureOrigin(
             source_id=original.identity,
             index=0,
@@ -212,7 +210,7 @@ def _add_to_cards(
     entry: Entry,
 ) -> list[dict[str, Any]]:
     """Link the note to each card by hand and rebuild it when a card model is given; the link
-    stays when a rebuild fails, and the finishing chain picks it up (the source project)."""
+    stays when a rebuild fails, and the finishing chain picks it up."""
     from anamnema.card_policy import card_policy
 
     graph = cards or CardGraph(store, card_policy())

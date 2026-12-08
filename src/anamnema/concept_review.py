@@ -1,14 +1,11 @@
 """The turn-end review of the memory's unconfirmed concepts, which cannot be skipped.
 
-Ported from the source project (0.8.4, alignment feature 4, 2026-11-28): ``hooks.py`` ``_concept_review``,
-``_owed_review`` and ``concept_shape``. At a review stop, when a proposal fired since the last
-review, a page lists every unconfirmed proposal, the fired ones first with the action that fired
-them, at most ``concept_review_limit``. The fired ones shown are owed a decision: until each is
-confirmed, fixed, merged or dropped, the turn is held again, at every turn end, even one already
-held open (the source project 0.8.4: the old page was skipped by answering only part of it). A decision is
-read from the store: the proposal is gone, confirmed, or no longer has the shape it was shown in.
-The proposals that never fired are listed for reading only, since nothing can confirm them yet.
-"""
+At a review stop, when a proposal fired since the last review, a page lists every unconfirmed
+proposal, the fired ones first with the action that fired them, at most ``concept_review_limit``.
+The fired ones shown are owed a decision: until each is confirmed, fixed, merged or dropped, the
+turn is held again, at every turn end, even one already held open. A decision is read from the
+store: the proposal is gone, confirmed, or no longer has the shape it was shown in. The proposals
+that never fired are listed for reading only, since nothing can confirm them yet."""
 
 import json
 from pathlib import Path

@@ -14,7 +14,12 @@ from anamnema.graph_store import MemoryDenied
 
 @pytest.mark.parametrize(
     "raw",
-    ["not json at all", json.dumps({"name": "Camden"}), json.dumps(["Camden"]), json.dumps(7)],
+    [
+        "not json at all",
+        json.dumps({"name": "Camden"}),
+        json.dumps(["Camden"]),
+        json.dumps(7),
+    ],
 )
 def test_a_stored_ambiguity_that_cannot_be_read_is_shown_as_it_is(raw: str) -> None:
     assert ambiguity_line(raw) == (raw, raw)
@@ -38,14 +43,12 @@ def test_settling_onto_a_dropped_entity_says_what_state_it_is_in(asked: Any) -> 
     questions = EntityQuestions(graph)
     with pytest.raises(MemoryDenied, match="the entity 'Andie' is dropped"):
         questions.settle(owner, "note-one", "Camden", "Andie", "the source says")
-    assert EntityQuestions(graph).open_ambiguities(owner, "note-one") == [
-        "Camden -> Andie | Saro"
-    ]
+    assert EntityQuestions(graph).open_ambiguities(owner, "note-one") == ["Camden -> Andie | Saro"]
 
 
 def test_nothing_to_ask_means_no_pointer_and_no_page(tmp_path: Path) -> None:
     def nothing() -> dict[str, list[dict[str, Any]]]:
         return {"ambiguous": [], "unconfirmed": [], "moves": []}
 
-    assert entity_review(nothing, "aura", tmp_path) is None
+    assert entity_review(nothing, "aurum", tmp_path) is None
     assert list(tmp_path.iterdir()) == []

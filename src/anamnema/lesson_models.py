@@ -8,7 +8,7 @@ from anamnema.setup_config import Nonempty, StrictModel
 
 CONTENT_FIELDS = ("statement", "mechanism", "routes", "severity", "status", "conflict")
 # A lesson is delivered only when reviewed. One in conflict waits for the review stop; one
-# retired by hand is wrong and never comes again (Matteo, 2026-12-04; the source project 0.14.0).
+# retired by hand is wrong and never comes again.
 REVIEWED = "reviewed"
 CONFLICT = "conflict"
 RETIRED = "retired"

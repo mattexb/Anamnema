@@ -1,13 +1,11 @@
 """A card grows in the dialogue: a closing ``fact(<name>): ...`` line joins the card it names.
 
-Ported from the source project (7b8d1c9, alignment feature 6, 2026-11-28): ``entity_growth.py`` (
-common ground grows turn by turn). The assistant closes a turn with
-``fact(<name>): ...``; the capture stores the line as a note, and this module decides what it
-does to the card. One judge call reads the owner's words of that turn and the card's lines: a
-fact the owner did not say stays a plain note (a marked line is the assistant's claim); a fact a
-card line already holds adds a repeat under that line's first sound note, and no line; anything
-else joins the card by its rating, the other lines untouched. The whole card is rewritten only by
-a rebuild, never from one sentence.
+The assistant closes a turn with ``fact(<name>): ...``; the capture stores the line as a note, and
+this module decides what it does to the card. One judge call reads the owner's words of that turn
+and the card's lines: a fact the owner did not say stays a plain note (a marked line is the
+assistant's claim); a fact a card line already holds adds a repeat under that line's first sound
+note, and no line; anything else joins the card by its rating, the other lines untouched. The whole
+card is rewritten only by a rebuild, never from one sentence.
 
 An unknown or shared name, or a secret, reaches no card; a hand-moved or who-it-is line is never
 displaced; a clash keeps both. A name with no card gets one when the owner said the fact and the
@@ -15,7 +13,7 @@ judge calls it a person, place, company or machine (``grow_kinds``); a person na
 makes none. A card named by a first name takes the surname when the judge reads the same person;
 the old name stays a spoken name. A failure here leaves the note stored and plain.
 
-Differences from the source project: the judge is Anamnema's native judge (``--growth-judge-config``),
+Differences from the judge is Anamnema's native judge (``--growth-judge-config``),
 never an implicit runner; a repeat is an occurrence under the line's note as any repeat in
 Anamnema, which marks its card for a rebuild (Anamnema never shows a card older than its
 evidence); no ``live`` marker is needed, since extraction never reads marked lines.
@@ -70,7 +68,7 @@ class GrowthAnswer(StrictModel):
 
 
 class GrowthPolicy(StrictModel):
-    """the source project ``grow_instructions``, ``grow_kinds`` and ``grow_person_words``."""
+    """The ``grow_instructions``, ``grow_kinds`` and ``grow_person_words``."""
 
     source: str
     instructions: str
@@ -141,7 +139,7 @@ def _score(line: dict[str, Any]) -> float:
 def place(lines: list[dict[str, Any]], score: float, front: int) -> dict[str, Any]:
     """Where a new line with this score goes: its page, its rank, and the line it takes off page
     one when the page is full. Only the lowest-rated movable line leaves, and never a word of it
-    changes; a line that beats none goes to the facts (the source project ``place``)."""
+    changes; a line that beats none goes to the facts."""
     first = [line for line in lines if line["page"] == 1]
     later = [line for line in lines if line["page"] != 1]
     movable = [line for line in first if _movable(line)]
@@ -267,7 +265,7 @@ class CardGrowth:
         try:
             self.cards.create(self.instance, claim.entity, kind, "named in the dialogue")
         except SetupError:
-            # A taken or dropped name makes no card: that claim only (the source project: nothing made).
+            # A taken or dropped name makes no card: that claim only.
             return False
         if kind == PERSON:
             self.growth.set_aliases(self.instance, claim.entity, words, [])
@@ -286,7 +284,7 @@ class CardGrowth:
         try:
             self.cards.link(self.instance, name, claim.note, why)
         except SetupError:
-            # The link was refused: the line reaches no card (the source project: unknown for that line).
+            # The link was refused: the line reaches no card.
             return {"note": claim.note, "entity": name, "outcome": UNKNOWN_NAME}
         behind = [n for n in self.cards.inputs(self.instance, name).notes if n["id"] == claim.note]
         ranker = CardRanker(self.cards_policy, self.store.settings.rating, datetime.now(UTC))

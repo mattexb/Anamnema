@@ -73,7 +73,7 @@ class MergeJudge:
         self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
     ) -> dict[int, Verdict]:
         """The same judgment on (older, newer) notes as stored, for the cleanup pass over notes
-        already kept (the source project ``note_clean``, which asks the extraction judge the same way)."""
+        already kept."""
         return {place: answer.verdict for place, answer in self._answers(pairs).items()}
 
     def _answers(self, pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[int, Answer]:

@@ -1,8 +1,7 @@
 """What the prompt hook and ``brief-ask`` share about a session's subject: the subject policy,
 the briefings a session holds, the guard against asking what one already tells, and the log.
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): the store-free part of
-``subjects.py``. Kept apart from ``subjects`` so the prompt hook, which never loads the store
+Kept apart from ``subjects`` so the prompt hook, which never loads the store
 driver, can ask the subject question and log it.
 """
 
@@ -30,7 +29,7 @@ CONTINUED = "tail started"
 
 
 class SubjectPolicy(StrictModel):
-    """the source project's ``subject`` settings under the same names."""
+    """The ``subject`` settings under the same names."""
 
     reminder_every: Annotated[int, Field(gt=0)]
     reminder: Nonempty
@@ -105,7 +104,7 @@ def continuation(
 
     The subject is asked again, so the tail is worth reading now. The briefing
     tells the subject when it cites one of the notes and either ``asked`` is its own question
-    word for word or its build was given every one of them (the source project ``continuation``)."""
+    word for word or its build was given every one of them."""
     wanted = set(notes)
     said = " ".join(asked.split())
     for entry in holding:

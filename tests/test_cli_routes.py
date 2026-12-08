@@ -21,7 +21,7 @@ def test_every_parsed_command_has_a_route() -> None:
 
 
 def test_version_names_the_installed_release(capsys: pytest.CaptureFixture[str]) -> None:
-    """Matteo, 2026-12-06: the VM test had no way to ask which release was installed."""
+    """The owner, 2026-12-06: the VM test had no way to ask which release was installed."""
     with pytest.raises(SystemExit) as stopped:
         cli._parser().parse_args(["--version"])  # pyright: ignore[reportPrivateUsage]
     assert stopped.value.code == 0

@@ -144,8 +144,8 @@ def store_capture(
 def grow_capture(
     args: argparse.Namespace, prepared: CaptureInput, graph: GraphStore, stored: list[str]
 ) -> list[dict[str, Any]]:
-    """The fact lines just captured onto the cards they name, turn by turn (the source project
-    ``grow_turn``). Only with ``--growth-judge-config``: no judge is ever found implicitly."""
+    """The fact lines just captured onto the cards they name, turn by turn. Only with
+    ``--growth-judge-config``: no judge is ever found implicitly."""
     config = getattr(args, "growth_judge_config", None)
     if config is None or not prepared.marks or not stored:
         return []

@@ -306,7 +306,7 @@ class ClaudeHookInstaller:
 
         It is first moved aside in one atomic rename, so a writer after that point makes a new
         file; then the moved bytes must be the ones read, or the file is put back (or kept beside
-        a new one) and nothing is lost (Elian's review of e911326, finding 3).
+        a new one) and nothing is lost.
         """
         aside = self.settings.with_name(f".anamnema-removing-{os.getpid()}-{self.settings.name}")
         os.rename(self.settings, aside)

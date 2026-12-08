@@ -1,7 +1,6 @@
 """The hooks' side of first-mention cards: ask the service, keep the window's lists.
 
-Ported from the source project (7b8d1c9, alignment feature 5, 2026-11-28): ``hooks.py``
-``_first_mentions``. A name the owner writes always brings its card; the names in the assistant's
+A name the owner writes always brings its card; the names in the assistant's
 own actions share a budget of their own (``mention_cards_per_message`` at once,
 ``mention_cards_per_window`` in the window), so they never spend the owner's. A card that
 cannot come (the service down or slow) is no failure of the hook: the notes still come.

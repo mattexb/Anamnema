@@ -1,7 +1,6 @@
 """The note-to-concept linker: which activities each advice note matters before.
 
-Ported from the source project (7b8d1c9): ``Linker``, ``Links`` and ``_proposals`` of ``concepts.py`` and
-the linker settings. A batch of advice notes (``link_kinds``) goes to the model under short
+A batch of advice notes (``link_kinds``) goes to the model under short
 labels (n1, n2, ...; real ids are mapped back in code), each note whole, with code's candidates
 (the concepts whose aliases its words name) and its cited source rows. Every judged note gets a
 link state: ``linked`` to the known concepts named, ``no_fit`` when it names none or only unknown
@@ -10,9 +9,7 @@ it had. The model may propose a concept for an activity none covers; code's guar
 whether it goes live, unconfirmed.
 
 Differences: the install's own local model answers a schema-checked JSON object (``links`` and
-``proposed``), where the source project asks a detached Claude session for free JSON; a note whose source
-cannot be read is judged on its text alone, as in the source project.
-"""
+``proposed``); a note whose source cannot be read is judged on its text alone."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,7 +31,7 @@ LINKED, NO_FIT, FAILED, PENDING = "linked", "no_fit", "failed", "pending"
 
 
 class ConceptLinkPolicy(StrictModel):
-    """the source project's linker settings, for the install's own model."""
+    """The linker settings, for the install's own model."""
 
     link_kinds: tuple[Nonempty, ...]
     batch: Annotated[int, Field(gt=0)]
@@ -205,7 +202,7 @@ def source_rows(
     policy: ConceptLinkPolicy,
 ) -> list[str]:
     """A note's cited rows first, "speaker: text", each cut to ``row_characters``; none when
-    the source cannot be read (the note is still judged, the source project ``_rows``)."""
+    the source cannot be read."""
     if sources is None or policy.source_rows == 0:
         return []
     try:

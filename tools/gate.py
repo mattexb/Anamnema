@@ -1,16 +1,14 @@
 """The gate kin-commit runs at every integration: the CONTRIBUTING.md checks, in order.
 
-With no argument it is the full gate. With ``--changed <base>`` (git-lines.json,
-integration.gate) it checks only what the branch changed against ``base``: ruff, format and
-pyright on the touched Python files, and the tests of the touched modules with their
-coverage (Matteo, 2026-12-06, a task: a one-line change cost a nine-minute full run). A
-change it cannot map to modules (the project files, tools/, packaged data) runs the full
-gate. The full gate runs again before ``kin-commit promote`` (SHIP.md, Gates).
+With no argument it is the full gate. With ``--changed <base>`` (git-lines.json, integration.gate)
+it checks only what the branch changed against ``base``: ruff, format and pyright on the touched
+Python files, and the tests of the touched modules with their coverage. A change it cannot map to
+modules (the project files, tools/, packaged data) runs the full gate. The full gate runs again
+before ``kin-commit promote`` (SHIP.md, Gates).
 
 It stops at the first failing check and exits with its code, so a red gate leaves the line
 where it was.
 """
-
 import argparse
 import json
 import re

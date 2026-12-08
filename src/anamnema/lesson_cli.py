@@ -142,7 +142,7 @@ def run_lessons(
 def place_notes(
     builder: LessonBuilder | None, graph: GraphStore, instance: str, notes: tuple[str, ...]
 ) -> dict[str, Any]:
-    """Place hand-written advice notes in lessons at once (the source project ``remember`` chain). A step
+    """Place hand-written advice notes in lessons at once. A step
     that cannot run says so and leaves the notes to the finishing chain; it never undoes the
     note that was stored."""
     if builder is None:
@@ -188,7 +188,7 @@ def run_settle(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder)
 
 
 def run_rules(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
-    """Set an owned lesson's match rules from a JSON file (the source project M4 rules, by hand)."""
+    """Set an owned lesson's match rules from a JSON file."""
     try:
         raw = json.loads(args.rules_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -224,9 +224,8 @@ def run_against(
 
 
 def run_lessons_stopped(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
-    """Every owned lesson with a counterexample, its vote, and which ones stopped coming
-    (the source project ``lessons-stopped``, 7b8d1c9, alignment feature 11). A lesson whose rebuild is
-    pending is read as stored, so its vote is still shown."""
+    """Every owned lesson with a counterexample, its vote, and which ones stopped coming . A lesson
+    whose rebuild is pending is read as stored, so its vote is still shown."""
     rows = graph.read(
         f"MATCH (l:{graph.settings.lesson_label} {{instance:$instance}}) "
         "WHERE size(coalesce(l.against, [])) > 0 RETURN l.lesson_id AS id ORDER BY id",

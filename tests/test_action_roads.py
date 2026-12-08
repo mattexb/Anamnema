@@ -1,4 +1,4 @@
-"""The concept road and the rule lessons before an action (the source project port, feature 4).
+"""The concept road and the rule lessons before an action.
 
 Real-store lessons, as in test_action_lessons: a lesson linked to an activity concept comes when
 the action reaches that concept, even far in meaning; a lesson whose proven match rule fits comes
@@ -135,7 +135,7 @@ def test_the_hook_warns_a_foreground_gate_sends_the_input_and_shows_rules_first(
         }
         return {"always": [lesson], "lessons": []}
 
-    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
     out = run_action(_pre_tool(tmp_path, GATE), deployment, action_hook_policy(), ask)
     context = out["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("Foreground gate: this runs pytest in the foreground.")
@@ -148,7 +148,7 @@ def test_a_command_that_only_reads_brings_nothing(tmp_path: Path, bearer: None) 
     def ask(*_args: Any) -> dict[str, Any]:
         raise AssertionError("no lessons before a read")
 
-    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
     for command in ("git status", "grep -rn pytest src", "ls -la"):
         stream = _pre_tool(tmp_path, {"command": command})
         assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command
@@ -161,7 +161,7 @@ def test_the_gate_warning_comes_while_the_service_rests(tmp_path: Path, bearer: 
     assert path is not None
     save_session(path, SessionState(resting_until=10**12))
     deployment = RecallDeployment(
-        instance="aura", cwd=tmp_path, config=tmp_path / "s.json", state_dir=tmp_path / "st"
+        instance="aurum", cwd=tmp_path, config=tmp_path / "s.json", state_dir=tmp_path / "st"
     )
     out = run_action(
         _pre_tool(tmp_path, GATE), deployment, action_hook_policy(), action_hook.recall_hook.fetch
@@ -181,7 +181,7 @@ def test_without_a_check_the_concept_road_brings_only_the_nearest_two(lessons: A
 
 
 def test_a_scratch_file_reaches_no_concept_lessons(lessons: Any) -> None:
-    """A throwaway file is not the work (the source project)."""
+    """A throwaway file is not the work."""
     from anamnema.action_targets import SCRATCH_PREFIXES
 
     owner, graph = lessons
@@ -207,7 +207,7 @@ def test_anamnemas_own_reads_bring_nothing(tmp_path: Path, bearer: None) -> None
     def ask(*_args: Any) -> dict[str, Any]:
         raise AssertionError("no lessons before a read")
 
-    deployment = RecallDeployment(instance="aura", cwd=tmp_path, config=tmp_path / "s.json")
+    deployment = RecallDeployment(instance="aurum", cwd=tmp_path, config=tmp_path / "s.json")
     for command in ("anamnema source --note n1", "anamnema search --question x"):
         stream = _pre_tool(tmp_path, {"command": command})
         assert run_action(stream, deployment, action_hook_policy(), ask) == {}, command
@@ -243,7 +243,7 @@ def test_a_card_command_is_not_taken_for_a_read() -> None:
 
 
 def test_a_ruling_meets_every_live_lesson_on_its_activity(lessons: Any) -> None:
-    # the source project 0.14.0, a task: on 2026-11-30 a changed rule met only the one of its three
+    # on 2026-11-30 a changed rule met only the one of its three
     # lessons that was among the nearest in meaning; the others kept telling the old rule.
     owner, graph = lessons
     save(owner, graph, "lesson-gate", ("code-quality-gate",))
@@ -281,7 +281,7 @@ class _Rows:
 def test_one_call_meets_narrow_activities_first_and_never_more_than_the_total(
     lessons: Any,
 ) -> None:
-    # the source project a task: the cap held per activity, so 40 rules over many activities gave the
+    # the cap held per activity, so 40 rules over many activities gave the
     # judge 420 lessons. One call now gives at most all_up_to + limit, the narrowest first.
     _, graph = lessons
 
@@ -303,7 +303,7 @@ def test_one_call_meets_narrow_activities_first_and_never_more_than_the_total(
 
 
 def test_pairs_of_the_lessons_just_born_only(lessons: Any) -> None:
-    # the source project a task: the birth merge asks only about the lessons a build just made.
+    # the birth merge asks only about the lessons a build just made.
     from anamnema.lesson_search import LessonSearch
 
     owner, graph = lessons

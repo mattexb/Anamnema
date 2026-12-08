@@ -1,4 +1,4 @@
-"""The lesson step after a capture (the source project ``capture.chain``): no lesson waits for a night run."""
+"""The lesson step after a capture: no lesson waits for a night run."""
 
 import json
 import time

@@ -1,13 +1,12 @@
 """The day's real-use numbers of the hooks, read from the memory log.
 
-Ported from the source project (7b8d1c9, alignment feature 14, 2026-11-28): ``usage.py`` and the hooks'
-log lines of ``cli/hook_events.py``. Before tuning recall, the memory needs measured numbers:
-how long the hooks take, how often they are skipped or fail, and how much context they add. Each
-hook run appends one line to the log file the recall deployment names (``log_file``; none, no
-log); ``usage`` reads one local day of it. No model call, no store access.
+Before tuning recall, the memory needs measured numbers: how long the hooks take, how often they are
+skipped or fail, and how much context they add. Each hook run appends one line to the log file the
+recall deployment names (``log_file``; none, no log); ``usage`` reads one local day of it. No model
+call, no store access.
 
 Anamnema keeps each extraction window's metrics in its batch journal rather than in this log,
-so the extraction and model-stage parts of the source project's report are read there, not here.
+so the extraction and model-stage parts are read there, not here.
 """
 
 import os

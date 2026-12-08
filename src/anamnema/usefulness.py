@@ -1,16 +1,13 @@
 """Was a delivered note used? Judged at the turn end from the answer, and a note never used fades.
 
-Ported from the source project (7b8d1c9, alignment feature 13, 2026-11-28): ``usefulness.py`` and the
-``count_usefulness``/``count_judged`` writes of ``graph.py`` (noise fix part 2, with
-fading). At Stop each note the prompt delivered with this message is
-scored against the final answer: the answer cut into encoder-sized pieces, each embedded as a
-query, a note's best piece counts, the search's own score. At least ``use_floor`` is one more
-``useful``, below ``unused_floor`` one more ``not_useful`` (off at -1, the lowest cosine: one miss
-tells nothing), between them nothing. Each judged delivery counts one ``use_judged``; a note
-judged at least ``fade_after`` times and never once useful stops coming on a message by itself,
-unless its kind or an entity it is about is exempt. A search asked for, a briefing and the road
-before an action still bring it; one ``useful`` brings it back. Nothing is deleted or rewritten.
-"""
+At Stop each note the prompt delivered with this message is scored against the final answer: the
+answer cut into encoder-sized pieces, each embedded as a query, a note's best piece counts, the
+search's own score. At least ``use_floor`` is one more ``useful``, below ``unused_floor`` one more
+``not_useful`` (off at -1, the lowest cosine: one miss tells nothing), between them nothing. Each
+judged delivery counts one ``use_judged``; a note judged at least ``fade_after`` times and never
+once useful stops coming on a message by itself, unless its kind or an entity it is about is exempt.
+A search asked for, a briefing and the road before an action still bring it; one ``useful`` brings
+it back. Nothing is deleted or rewritten."""
 
 from collections.abc import Iterable
 from pathlib import Path
@@ -27,7 +24,7 @@ from anamnema.setup_config import Nonempty, StrictModel, load_policy
 
 
 class UsefulnessPolicy(StrictModel):
-    """the source project's ``use_floor``, ``unused_floor``, ``fade_after`` and fading exemptions; a floor
+    """The ``use_floor``, ``unused_floor``, ``fade_after`` and fading exemptions; a floor
     of null turns the judgement off, and with it fading."""
 
     use_floor: Annotated[float, Field(ge=-1, le=1)] | None
@@ -139,7 +136,7 @@ def record_use(
     """Judge and count the use of one message's prompt notes against its answer. ``first`` is
     False when this message was judged once already: a turn a Stop hook holds open stops again
     with a new answer, which may use a note, but the notes came only once, so the delivery that
-    fading counts is not counted again (the source project, 2026-11-11)."""
+    fading counts is not counted again."""
     answer, notes, first = turn
     if policy.use_floor is None or policy.unused_floor is None or not answer.strip() or not notes:
         return {"used": [], "unused": [], "judged": 0}

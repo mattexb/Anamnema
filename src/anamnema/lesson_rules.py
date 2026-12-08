@@ -1,7 +1,5 @@
 """Match rules: a lesson comes before an action because a rule says it fits, not by strength.
 
-Ported from the source project lesson_rules.py (7b8d1c9, alignment feature 4, 2026-11-28).
-
 Lesson-delivery fix M4 (room public-memory, 2026-11-27). Each rule belongs to one route of a lesson
 and is matched, by code and with no model, against what the action really is
 (``hooks_targets.target_of``: the tool, the program and its arguments, the folder, the file, the
@@ -12,14 +10,12 @@ selection. Rules are kept on the lesson apart from its judged fields (``match_ru
 one never makes a new lesson version.
 
 A rule is a JSON object; every field it has must hold, and a missing field holds for anything:
-  tools        tool names, e.g. ["Bash"]
-  programs     words the run starts with (hooks_targets.runs), any of them; never its arguments
-  args_any     further words of which at least one must stand whole there
-  folder_has   substrings of which one must be in the folder the action runs in
-  file_suffix  file endings, e.g. [".py"], of which the action's file must have one
-  background   true or false: the call's run_in_background must be this
-  proven_by    recorded test case ids that hit the rule
-"""
+  tools        tool names, e.g. ["Bash"] programs     words the run starts with
+  (hooks_targets.runs), any of them; never its arguments args_any     further words of which at
+  least one must stand whole there folder_has   substrings of which one must be in the folder the
+  action runs in file_suffix  file endings, e.g. [".py"], of which the action's file must have one
+  background   true or false: the call's run_in_background must be this proven_by    recorded test
+  case ids that hit the rule"""
 
 from __future__ import annotations
 

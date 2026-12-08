@@ -1,12 +1,10 @@
 """Exact facets of a note: the names in its text and the project its records were written in.
 
-Ported from the source project (7b8d1c9, alignment feature 7, 2026-11-28): ``facets.py``. Exact
-facets come from explicit identifiers and reliable metadata, by
-code, never by a model. The vocabulary is open: a facet is whatever the patterns find, so an
-unseen machine or tool gets its group the first time it is named. ``aliases`` only merges two
-spellings of one name; it never decides what counts. Before this nothing filled a note's
-facets, so ``search --facet`` found nothing and a question naming a host found it only by
-meaning or words.
+Exact facets come from explicit identifiers and reliable metadata, by code, never by a model. The
+vocabulary is open: a facet is whatever the patterns find, so an unseen machine or tool gets its
+group the first time it is named. ``aliases`` only merges two spellings of one name; it never
+decides what counts. Before this nothing filled a note's facets, so ``search --facet`` found nothing
+and a question naming a host found it only by meaning or words.
 
 - ``project``: the folder the cited records ran in (their ``cwd``), its last part.
 - ``ip``: an IPv4 address, without a port.
@@ -15,7 +13,7 @@ meaning or words.
   (``srv-db-001``, ``node-ws3``), or a tool name with one of the configured prefixes.
 - ``acronym``: a word of capitals and digits, three or more long, starting with a capital.
 
-the source project counts its own ``kin-`` tool names as names; Anamnema reads the prefixes from its
+Anamnema reads the tool-name prefixes it counts as names from its
 policy (``config/facets.json`` ``tool_prefixes``), empty by default.
 """
 

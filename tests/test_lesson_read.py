@@ -210,7 +210,7 @@ def test_lesson_candidates_and_pairs_widen_past_foreign_crowds(graph):
 
 
 def test_lessons_stopped_lists_every_lesson_with_a_counterexample(lessons):
-    """the source project lessons-stopped (alignment feature 11): its vote, and which ones stopped."""
+    """its vote, and which ones stopped."""
     import argparse
 
     from anamnema.lesson_cli import run_lessons_stopped

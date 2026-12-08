@@ -92,8 +92,8 @@ def test_the_condition_check_also_narrows_the_concept_road(lessons: Any) -> None
 
 
 def test_a_retired_lesson_never_comes_by_any_road(lessons: Any) -> None:
-    # the source project 0.14.0, a task (Matteo, 2026-12-04): the rule road skipped admission, so a
-    # wrong lesson with a proven rule still came before every matching action.
+    # the rule road skipped admission, so a wrong lesson with a proven rule still came before every
+    # matching action.
     owner, graph = lessons
     save(owner, graph, "lesson-wrong", ("code-quality-gate",))
     LessonRoads(graph.store).set_rules(owner, "lesson-wrong", [{**RULE, "proven_by": ["c001"]}])

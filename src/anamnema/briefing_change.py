@@ -1,12 +1,9 @@
 """How far a briefing's subject moved since it was built, and whether that is worth a rebuild.
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``Change`` and
-``changed_since`` of ``rebuild.py`` (task 113) and the ``rebuild`` settings. A briefing is
-rebuilt only when more than ``min_changed_notes`` notes, or more than ``min_changed_share`` of
-the notes it was built from, were added, went, or were checked or rewritten after its build
-started; below that it stands, and the session is told it is a little behind, with the count.
-A record that cannot show what it was built from always rebuilds.
-"""
+A briefing is rebuilt only when more than ``min_changed_notes`` notes, or more than
+``min_changed_share`` of the notes it was built from, were added, went, or were checked or rewritten
+after its build started; below that it stands, and the session is told it is a little behind, with
+the count. A record that cannot show what it was built from always rebuilds."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -23,7 +20,7 @@ STAMPS = ("created_at", "checked_at", "rewritten_at")
 
 
 class RebuildPolicy(StrictModel):
-    """the source project's ``rebuild`` settings that a single-machine rebuild uses."""
+    """The ``rebuild`` settings that a single-machine rebuild uses."""
 
     min_changed_notes: Annotated[int, Field(ge=0)]
     min_changed_share: Annotated[float, Field(ge=0, le=1)]
@@ -32,7 +29,7 @@ class RebuildPolicy(StrictModel):
     pending: Nonempty
     failed: Nonempty
     # The merged question of a briefing rebuilt with its narrower ones; {focus} is their
-    # numbered subjects (the source project rebuild.question).
+    # numbered subjects.
     question: Nonempty = (
         "Carried over a compaction: the subjects below were held together before it. Cover each"
         " one as its own focus, so none is lost in the others:\n{focus}"

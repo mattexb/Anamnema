@@ -359,7 +359,7 @@ def test_the_reranker_service_starts_with_the_packaged_model(
     setup["keyring"]["executable"] = str(script)
     config = tmp_path / "setup.json"
     config.write_text(json.dumps(setup), encoding="utf-8")
-    access = Access(instance="aura", entry="reranker/local", field="token")
+    access = Access(instance="aurum", entry="reranker/local", field="token")
     service = tmp_path / "service.json"
     service.write_text(
         load_service().model_copy(update={"access": (access,)}).model_dump_json(), encoding="utf-8"

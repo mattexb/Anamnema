@@ -1,4 +1,4 @@
-"""An assistant's pictures (the source project images port, alignment feature 10, 2026-11-28)."""
+"""An assistant's pictures."""
 
 import argparse
 import base64
@@ -202,7 +202,7 @@ def test_a_pasted_picture_waits_then_is_kept(pictures: Any, tmp_path: Path) -> N
 
 
 def test_a_held_turn_still_asks_for_a_pasted_picture(tmp_path: Path, monkeypatch: Any) -> None:
-    """the source project ``stop_context`` asks while any paste waits, a turn already held included."""
+    """The ``stop_context`` asks while any paste waits, a turn already held included."""
     from test_turn_review import _deployment, _notes, _stop
 
     from anamnema import recall_hook, turn_review
@@ -227,7 +227,7 @@ def test_a_held_turn_still_asks_for_a_pasted_picture(tmp_path: Path, monkeypatch
 
 
 def test_one_failed_picture_read_keeps_the_other_and_the_notes(pictures: Any) -> None:
-    """The linked lookup and the search by meaning fail apart (the source project)."""
+    """The linked lookup and the search by meaning fail apart."""
     instance, records = pictures
     linked = {"n1": [{"id": "a", "kind": "screenshot", "description": "x", "path": "p"}]}
     found = {"notes": [{"id": "n1", "kind": "fact", "text": "a note"}]}

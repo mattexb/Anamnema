@@ -90,7 +90,7 @@ def test_targets_sharing_a_missing_parent_record_it_once(home: Path) -> None:
 def test_a_data_home_linked_outside_is_never_recorded_nor_removed(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Elian's review of e911326, finding 4: XDG_DATA_HOME through a link to outside."""
+    """Elio's review of e911326, finding 4: XDG_DATA_HOME through a link to outside."""
     outside = tmp_path / "outside"
     outside.mkdir()
     (home / "linked").symlink_to(outside)

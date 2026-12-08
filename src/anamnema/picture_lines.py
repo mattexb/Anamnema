@@ -1,4 +1,4 @@
-"""How a recalled note's pictures read in its line (the source project ``with_pictures``, ``picture_note``).
+"""How a recalled note's pictures read in its line.
 
 Kept apart from ``note_pictures`` so the prompt hooks, which never load the store driver, can
 render the lines the service sends them.

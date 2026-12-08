@@ -81,7 +81,7 @@ def prepare_briefing(
 
 
 # A row longer than ``row_characters`` is cut here to fit the prompt, never in the record. The
-# marker says so: the source project' bare "[clipped]" was written into briefings as "the dialogue row is
+# marker says so: a bare "[clipped]" was once written into briefings as "the dialogue row is
 # clipped", and sessions told the user the record was cut off while the source held the whole
 # row.
 ROW_CUT = " [shortened in this briefing only; the full row is in the note's source]"

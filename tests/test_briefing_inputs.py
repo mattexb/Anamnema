@@ -90,7 +90,7 @@ def test_policy_validates_budget_order_and_estimate_includes_multibyte_margin():
 
 
 def test_the_instructions_say_a_shortened_row_is_not_missing_information():
-    """the source project a task: a bare cut marker was reported to the user as a gap in the record."""
+    """a bare cut marker was reported to the user as a gap in the record."""
     text = briefing_policy().instructions
     assert "shortened in this briefing only" in text
     assert "never missing information" in text

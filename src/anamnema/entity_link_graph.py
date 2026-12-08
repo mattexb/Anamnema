@@ -1,11 +1,9 @@
 """Persist automatic entity links: only on the text the linker judged, never over a person's answer.
 
-Port of the source write path at the source project 1cac580 (graph_entity_links.write_entity_links and
-entity_feed.link_notes), on this project's schema. A linker row lands only while the note still
-holds the exact text that was judged; a stale row writes nothing and the note stays due. A link
-settled by hand (``settled``) survives every relink. A note is due again when its text changes,
-so a rewrite needs no separate invalidation: the linked text is recorded with the link version.
-"""
+A linker row lands only while the note still holds the exact text that was judged; a stale row
+writes nothing and the note stays due. A link settled by hand (``settled``) survives every relink. A
+note is due again when its text changes, so a rewrite needs no separate invalidation: the linked
+text is recorded with the link version."""
 
 import json
 from typing import Any

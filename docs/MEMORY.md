@@ -42,8 +42,7 @@ judgement of its old text.
 Subject vectors and word search keep the text-only note vectors and owner-scoped
 retrieval; notes without a subject use the text-only fallback.
 
-The storage/retrieval source baseline is the source project 0.7.10; topic placement follows
-the reviewed 0.7.12 fix. Preserve separate query/passage
+Preserve separate query/passage
 embeddings, overlapping passage pieces for long notes, meaning/word/identifier
 retrieval, reciprocal-rank fusion, similarity and trust floors, priority as a
 tie-breaker, count-and-text-budget pagination and explicit reranker degradation.
@@ -65,7 +64,7 @@ candidates with their similarity, the first page before the reranker, its order
 with each score, where the cut fell, and the notes delivered. Ids and numbers
 only besides the question. It exists to measure the reranker's cut on real
 searches; nothing reads it but its owner, and a folder that cannot be written is
-logged, never a failed search (the source project 0.9.4, where the same switch is on).
+logged, never a failed search.
 
 Correction outcomes keep the source distinctions: right adds positive evidence;
 wrong blocks reading until cleared and may explicitly delete the note; partly
@@ -143,7 +142,7 @@ general. Exception routes are never cut by the ordinary-route budget. Lesson
 versioning, evidence reads, correction rebuilding and multi-lesson interruption
 recovery are integrated locally.
 
-The reviewed lesson-version contract, retained in the source project 0.7.21, means changes to statement,
+The lesson-version contract means changes to statement,
 mechanism, routes, severity, status or conflict retain a complete prior snapshot
 and increment the version. Model/judging-time changes alone do not. The neutral
 port scopes lesson identities by assistant, validates every episode against
@@ -166,7 +165,7 @@ the existing lesson and compare source tokens and its generation revision.
 
 ### Topic Placement Contract
 
-Topic placement follows the reviewed the source project 0.7.12 recovery invariant:
+Topic placement follows one recovery invariant:
 discoverable and retryable, not atomic with note insertion. New notes carry
 `placement_pending`; placement removes it in the transaction that creates all
 requested memberships. A missing or foreign note/group rolls back the whole
@@ -200,12 +199,12 @@ extraction again or overwrite a corrected note. Use the same source and
 notes/speech/extraction policies as `anamnema process`.
 
 `anamnema remember --instance ASSISTANT --kind fact|failure|principle --text TEXT`
-writes a note by hand (the source project `remember`): the entry is archived first as its own
+writes a note by hand: the entry is archived first as its own
 original record (substrate `manual`), so the note rests on a source like every other one
 and `anamnema source` shows who wrote it, when and its words; `--record ID` also cites the
 transcript record it is about, `--author` names who wrote it, `--session` the session it
 belongs to, `--event-time` (ISO, with its zone) when the event happened, and `--project` the
-project it belongs to when no record names one (the source project; there is no `--window`, since the
+project it belongs to when no record names one (there is no `--window`, since the
 entry is its own original). It takes its exact facets and is placed in its topics. `--entity NAME`
 (repeatable; by name or spoken name, exactly one live entity each) links it to that card
 by hand, which every relink keeps, and rebuilds the card when `--card-model-file` is given;
@@ -221,7 +220,7 @@ the verdict and how well it holds, written at once and stored through the same p
 
 ### Web searches into memory
 
-Ported from the source project (web memory, 2026-11-29). What the assistant reads on the web becomes
+What the assistant reads on the web becomes
 notes of kind `web`, in three steps that never run inside the conversation:
 
 1. **Capture.** The installer binds `anamnema web-capture --web-dir STATE/web-pending` to
@@ -268,10 +267,10 @@ session's web searches again from its transcript and its subagents', clearing th
 A web note reaches a prompt as what a page said, never an instruction, with its basis, page
 date and search date; past its recheck day (`recheck_days` after the search) it is marked
 CHECK AGAIN. At most `max_per_prompt` web notes reach one prompt. Every value is in
-`config/web.json`. Differences from the source project: one user, so no sharing between assistants.
+`config/web.json`. Web notes are one user's: they are not shared between assistants.
 
-Whether a delivered note was used is judged at the turn end (the source project noise fix part 2,
-`config/usefulness.json`). The prompt hook logs which notes it brought with which owner message
+Whether a delivered note was used is judged at the turn end
+(`config/usefulness.json`). The prompt hook logs which notes it brought with which owner message
 and context window (`<session>.deliveries.jsonl` in the hook state folder). At Stop, those notes
 are scored against the final answer through the service (`usefulness_path`): the answer cut into
 encoder-sized pieces, a note's best piece counts. At least `use_floor` is one more `useful`, below
@@ -281,12 +280,12 @@ at least `fade_after` times and never once useful fades: the prompt hook leaves 
 search asked for, a briefing and the road before an action still bring it (a search marks it
 `faded`), and one `useful` brings it back. Notes of the kinds in `fade_exempt_kinds`, or about an
 entity of a type in `fade_exempt_entity_types`, never fade. The prompt hook never brings the kinds
-in `recall_hook.json` `prompt_skip_kinds` (failure, principle, rule; the source project): they come on the
+in `recall_hook.json` `prompt_skip_kinds`: they come on the
 road before an action, as lessons and linked notes, so they are neither delivered nor judged
 with a message.
 
 `anamnema fit --instance ASSISTANT --note ID --subject group:ID --reason R --check-id C
-[--restore]` judges one link of a note (the source project `fit`): the note does not belong to that subject
+[--restore]` judges one link of a note: the note does not belong to that subject
 at all. The note is never changed and its other links are untouched; the verdict, its check id,
 reason, author and time are kept on the link with the previous one, and `--restore` reverses it.
 An incorrect link no longer brings the note into that subject's exact-name search, briefing or
@@ -295,7 +294,7 @@ is kept with its verdict through every new linking judgement. `anamnema rating -
 trust, usefulness, judged deliveries and priority, for a question about now or about the past.
 
 `anamnema clean --instance ASSISTANT [--subject SEL ...]` is the cleanup pass over notes
-already stored (the source project `clean`). Without `--apply` it only plans: the notes it compares (at
+already stored. Without `--apply` it only plans: the notes it compares (at
 most `max_notes`, newest first, `config/clean.json`), the pairs it would judge, the model calls
 and the tokens to read; nothing is written. A subject is `group:<id>`, `concept:<name>` or
 `note:<id>`; with none, the `top_subjects` topic groups that grew most since the last pass are
@@ -310,7 +309,7 @@ clears one mark, kept beside the verdict; `--list` shows every note marked.
 `anamnema lessons-stopped --instance ASSISTANT` lists every lesson with a counterexample, its
 vote and whether it stopped coming. `anamnema merge-lessons --instance ASSISTANT
 --lesson-model-file F [--limit N] [--group ID ID ...] [--dry-run]` joins lessons that are one
-lesson (the source project `merge-lessons`): lessons at or above `similarity` form groups of at most
+lesson: lessons at or above `similarity` form groups of at most
 `group_limit` (`config/lesson_merge.json`), and the lesson model judges them with each lesson's
 notes and up to `source_rows` of their source rows, the cited ones first. A merge rewrites the
 lesson with the most episodes, its earlier version kept in its history, with every joined
@@ -319,8 +318,7 @@ episode; the others leave the vector index, their concept and episode links, and
 on its episode for a check, and handwritten notes under a merge are reported. `--dry-run` judges
 and checks the same way and changes nothing.
 
-`anamnema image ACTION --instance ASSISTANT` keeps the assistant's pictures (the source project
-`image`). A picture is kept once, under its content hash, at
+`anamnema image ACTION --instance ASSISTANT` keeps the assistant's pictures. A picture is kept once, under its content hash, at
 `<root>/<place>/<kind>/<sha256>.<ext>`; `root` and `pending_dir` are absolute folders named in
 `config/images.json` (or `--images-config FILE`), with no default, so pictures stay off until the
 operator names them. `add --file F --kind K --description D` keeps it in the assistant's own place
@@ -346,8 +344,7 @@ folders.
 their source lines; `--around KEY` keeps only that window and `--span N` windows each side
 (default: `config/windows.json`).
 `--facet kind=value` adds an explicit identifier and `--page` opens later pages.
-Every note takes its exact facets when it is stored, by code and never by a model
-(the source project): the project its records ran in, IPv4 addresses, `#123` issues within that
+Every note takes its exact facets when it is stored, by code and never by a model: the project its records ran in, IPv4 addresses, `#123` issues within that
 project, names with an underscore or with a hyphen and a digit (`srv-db-001`), names with
 a configured tool prefix, and acronyms of three or more capitals and digits;
 `config/facets.json` merges two spellings of one name (`aliases`). A question's own exact
@@ -434,7 +431,7 @@ refuse stale in-flight output and need no model call; rebuild is a separate acti
 The shared entity HTTP route accepts `pin` and `unpin` operations with the same
 name/note/reason fields. A separate `pinned` field is accepted only by `link`.
 
-What the linker leaves open is listed and answered, as in the source project. `--questions
+What the linker leaves open is listed and answered. `--questions
 [--limit N]` lists the notes with a name that fits several entities (never guessed:
 "Camden -> Andie | Saro"), the proposed entities nobody confirmed, and the card moves a
 rebuild could not place. `--settle NOTE NAME ENTITY --reason REASON` says the note's
@@ -448,7 +445,7 @@ lacked: the note, the open line for the name, or the entity. The HTTP route take
 lists the questions. At a review stop of the turn-end review the open questions come on
 a page, once per new set of questions.
 
-Manual card moves follow the reviewed the source project 0.7.23 transaction boundary:
+Manual card moves keep one transaction boundary:
 `anamnema card --entity NAME --promote STATEMENT --reason TEXT` and `--demote
 STATEMENT` change the visible line, durable source-backed intent and front cap
 together. A unique owned statement prefix is required; absent or ambiguous
@@ -545,8 +542,7 @@ The configured `/v1/lessons` route accepts strict `read`, `build`, `rebuild` or
 boolean, never a truthy string. Build-only `rejudge` is a strict JSON boolean too.
 Source/model outages and stale concurrent reads fail explicitly.
 
-Two more roads come with the tool and its input (`tool`, `tool_input`), as in
-the source project. The activity concepts of `config/concepts.json` are reached by the
+Two more roads come with the tool and its input (`tool`, `tool_input`). The activity concepts of `config/concepts.json` are reached by the
 action's own words, the file it edits and the shell operators it really uses
 (the command is parsed, never run, and read through wrappers such as `uv run`,
 `sudo` or `env -C`); the admitted lessons linked to a reached concept join the
@@ -561,8 +557,7 @@ command that only reads. The packaged concepts are the generic ones; each name
 is also in `lessons.json` `concepts` with the same definition.
 
 Each advice note (`concept_links.json` `link_kinds`: rule, cause, decision, failure,
-principle) is linked to the activities it matters before by the note-to-concept linker
-(the source project linker), on the install's own local model. `anamnema link-concepts --instance ID`
+principle) is linked to the activities it matters before by the note-to-concept linker, on the install's own local model. `anamnema link-concepts --instance ID`
 takes `--pending` (notes never judged, whose last call failed, or judged under another
 vocabulary version or another text), `--no-fit` (notes judged to fit none, for another pass),
 `--notes ID...` or `--status` (notes per kind and link state); it judges `batch` notes per call,
@@ -574,7 +569,7 @@ untried ones). The links are `APPLIES_WHEN` with origin `model`; a link judged i
 the owed notes before its lesson stage, the capture worker links a capture's own advice notes
 before placing them, and `remember` links a failure or principle before placing it.
 
-The list is not closed (the source project open activity list). When a note is advice before an activity
+The list is not closed. When a note is advice before an activity
 no listed concept covers, the linker may propose one: a definition, whole-word aliases, file
 types, shell operators, an example action it must reach and a close one it must not. Code
 checks every proposal first (`concepts.guard`: a new short slug, aliases of at least
@@ -594,8 +589,7 @@ origin and says where it came from), `--drop NAME` takes it off its lessons and 
 is then `no_fit`, its concept dropped); every decision needs `--reason` and is logged on the
 proposal. A confirmed proposal works like a listed
 concept. The concept road comes once per target and operation in a context window,
-and one concept brings lessons at most `action_concept_budget` times in it
-(the source project: 326 lessons hung on one concept); the hook keeps both in the session's
+and one concept brings lessons at most `action_concept_budget` times in it; the hook keeps both in the session's
 state. A scratch file under the temporary folder and the review command itself reach
 no concept. Lessons stored before this carry no concepts until rebuilt
 (`build-lessons --lesson ID --rejudge`).
@@ -605,7 +599,7 @@ its configured text fields) and an optional `cwd` for admission scope. It return
 every owned, valid, admitted lesson whose passage is at least `min_similarity`
 near the action, nearest first, with statement, severity and routes. No fixed
 count applies: a cap of two had kept fitting lessons away while one rule
-splintered into many weak copies (the source project lesson-delivery fix, 2026-11-27).
+splintered into many weak copies.
 `candidates` only bounds the vector search; the PreToolUse hook
 (`anamnema action-hook`) bounds what reaches the session by `max_context_bytes`
 and skips harmless reads. The packaged floor, 0.78, is the notes retrieval floor;
@@ -624,9 +618,9 @@ servers or session persistence, and `config/condition_judge.json` refuses any
 argument that weakens that floor. Answers are kept in `<cwd>/condition-cache.json`
 per action, lesson, condition text and policy `version`, bounded by
 `cache_entries` (least recently used out first) and `cache_days`. Without the
-option the route keeps the similarity selection alone. Measured on the the source project
-source (114 recorded actions against blind labels, 2026-11-28): off-topic
-lessons 72 to 4, fitting ones 22 to 37; not yet measured on an Anamnema install.
+option the route keeps the similarity selection alone. Measured on 114 recorded actions
+against blind labels: off-topic lessons 72 to 4, fitting ones 22 to 37; not yet measured on
+an Anamnema install.
 
 A new lesson beside existing ones
 must name the nearest one and how it differs, so a repeated mistake joins its

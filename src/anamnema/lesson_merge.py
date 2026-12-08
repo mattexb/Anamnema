@@ -1,11 +1,9 @@
 """Merging lessons that already exist (memory plan step 14).
 
-Ported from the source project (7b8d1c9, alignment feature 11, 2026-11-28): ``merging.py`` and the
-``absorb_lessons``/``flag_discrepancies`` writes of ``graph_lessons.py``. The lesson judge places
-new notes beside the nearest lessons but never joins two lessons it wrote earlier, so the same
-mistake stated twice stays two lessons. This pass groups lessons close in meaning and asks the
-assistant's own model, with each lesson's notes and their source rows in front of it, which of
-them are one lesson.
+The lesson judge places new notes beside the nearest lessons but never joins two lessons it wrote
+earlier, so the same mistake stated twice stays two lessons. This pass groups lessons close in
+meaning and asks the assistant's own model, with each lesson's notes and their source rows in front
+of it, which of them are one lesson.
 
 A merge rewrites the lesson that holds the most episodes (its previous version kept in
 ``history``) with every episode of the lessons it joins, and absorbs the others: they leave the
@@ -346,7 +344,7 @@ class Merger:
             if not routes:
                 # Every route was dropped, so the write would leave the kept lesson with no
                 # condition and correction, and the absorbed ones would lose theirs; the lessons
-                # stay apart instead (the source project drops no route, so never meets this).
+                # stay apart instead.
                 problems.append(f"merge {number}: no route left, the lessons stay apart")
                 continue
             used |= set(joined)
@@ -592,7 +590,7 @@ def _commit_merge(
     joined: list[dict[str, Any]],
     model: str,
 ) -> None:
-    """One merge, all or nothing (Elian, 2026-12-04): every joined lesson locked in one order
+    """One merge, all or nothing (Elio, 2026-12-04): every joined lesson locked in one order
     and held at the revision it was judged at, the kept lesson's write with its own source and
     revision guards, the absorbs and the discrepancy flags, in one transaction. A lesson revised,
     retired or merged by anyone since the judge read it refuses the whole merge, and the other

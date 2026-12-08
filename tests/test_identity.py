@@ -1,4 +1,4 @@
-"""The critical identity entries and their boot file (the source project port, alignment feature 9)."""
+"""The critical identity entries and their boot file."""
 
 import argparse
 import threading

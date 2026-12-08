@@ -1,18 +1,15 @@
 """The cleanup pass over notes already stored (memory plan step 14, the occasional pass).
 
-Ported from the source project (7b8d1c9, alignment feature 11, 2026-11-28): ``note_clean.py``. The merge at
-store time stops a repeat before it is kept. Notes kept before it, or by a run that had it off,
-still repeat each other. This pass compares the stored notes of a subject with their closest
+The merge at store time stops a repeat before it is kept. Notes kept before it, or by a run that had
+it off, still repeat each other. This pass compares the stored notes of a subject with their closest
 stored notes and asks the same judge, with the same four verdicts.
 
-It runs on the owner's word only, and shows first how many pairs it would judge and how much
-reading that is. A stored repeat stays a note,
-exactly as it was, with its checks and links; it is marked as a repeat of the older note
-(``repeat_of``) and no search, hook or briefing brings it any more. Nothing moves, so one command
-undoes it. A handwritten note (one with a capture origin) is never marked: it is listed for a
-check. The one exception is a word-for-word copy of at least ``copy_characters``. The judge still
-decides: identity alone marks nothing.
-"""
+It runs on the owner's word only, and shows first how many pairs it would judge and how much reading
+that is. A stored repeat stays a note, exactly as it was, with its checks and links; it is marked as
+a repeat of the older note (``repeat_of``) and no search, hook or briefing brings it any more.
+Nothing moves, so one command undoes it. A handwritten note (one with a capture origin) is never
+marked: it is listed for a check. The one exception is a word-for-word copy of at least
+``copy_characters``. The judge still decides: identity alone marks nothing."""
 
 import logging
 import math
@@ -179,7 +176,7 @@ def judge_pairs(
         part = planned.pairs[start : start + merge.batch_pairs]
         try:
             found = judge.stored_verdicts([(p.old_note, p.new_note) for p in part])
-        except Exception as exc:  # one failed call must not lose the others (the source project)
+        except Exception as exc:  # one failed call must not lose the others
             LOGGER.warning("clean pass: %s pairs deferred: %s", len(part), exc)
             deferred += len(part)
             continue

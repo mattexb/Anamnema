@@ -1,15 +1,10 @@
 """The to-check list: suspect notes waiting for a check of their source, and its Stop batch.
 
-Ported from the source project checkqueue.py (7b8d1c9, alignment feature 3, 2026-11-28): the reviews
-read are Anamnema's briefing ``review.md`` files (``## Suspect``) and the page names
-Anamnema's commands; unchanged otherwise.
-
-The correction tools existed but nothing made the assistant use them: in one measured day, 0
-checks while about 20 briefing suspects sat untouched and stale notes came back unmarked. Two
-sources fill the list:
-a suspect a briefing review flagged (already judged by the model as a same-claim conflict), and a
-note the synth flags while answering (``anamnema flag``). Nothing enters for being older.
-Both are suspicions until the sources settle them.
+The correction tools existed but nothing made the assistant use them: in one measured day, 0 checks
+while about 20 briefing suspects sat untouched and stale notes came back unmarked. Two sources fill
+the list: a suspect a briefing review flagged (already judged by the model as a same-claim
+conflict), and a note the synth flags while answering (``anamnema flag``). Nothing enters for being
+older. Both are suspicions until the sources settle them.
 
 An entry is keyed by note, subject and reason, so the same suspicion is queued once, and moves
 through ``pending`` → ``claimed`` (shown in a Stop batch) → ``checked`` (a check or a fit verdict

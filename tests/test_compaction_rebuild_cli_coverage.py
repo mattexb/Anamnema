@@ -37,13 +37,13 @@ def arguments(path: Path) -> argparse.Namespace:
 
 
 def prepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    config = _nightly(tmp_path, "aura")
+    config = _nightly(tmp_path, "aurum")
     path = tmp_path / "nightly.json"
     path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
     changes = {"b1": Change("", 0, 100), "b2": Change("", 0, 100)}
     _job(monkeypatch, Graph, changes, [])
-    record = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
+    record = compaction_rebuild.record_path(config.state_directory, "aurum", "s1", "100")
     return config, path, record
 
 
@@ -108,7 +108,7 @@ def test_a_rebuild_whose_members_are_no_longer_held_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, path, record = prepared(tmp_path, monkeypatch)
-    stack = config.briefings.stack_root / digest(["aura", "s1"]) / "stack.json"
+    stack = config.briefings.stack_root / digest(["aurum", "s1"]) / "stack.json"
     stack.unlink()
     compaction_rebuild_cli.run_rebuild_session(arguments(path))
     assert read_record(record)["published"] is False

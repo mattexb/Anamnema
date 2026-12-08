@@ -1,4 +1,4 @@
-"""One denser rewrite of an over-size first page, port of the source project 1cac580 ``_condense``.
+"""One denser rewrite of an over-size first page.
 
 The condensed claims name the draft claims they carry (``d1``, ``d2``, ...). A draft claim
 that no accepted condensed claim carries goes to the further pages, never away, even when a

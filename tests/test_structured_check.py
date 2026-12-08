@@ -9,7 +9,7 @@ from anamnema.archive_models import digest
 from anamnema.graph_corrections import check_fingerprint
 from anamnema.memory_models import Correction, Outcome
 
-AGAINST = "the record names Lumo, not Elian"
+AGAINST = "the record names Lumo, not Elio"
 
 
 def correction(outcome: str, **more: Any) -> Correction:

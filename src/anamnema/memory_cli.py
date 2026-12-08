@@ -547,7 +547,7 @@ def _run_capture(
     ids: object = done.get("note_ids") or []
     stored = [str(n) for n in cast(list[object], ids)] if isinstance(ids, list) else []
     # The capture's own advice notes no lesson has judged: the capture worker places
-    # them at once (the source project capture.chain), so a marked mistake never waits for a run.
+    # them at once, so a marked mistake never waits for a run.
     p = capture.policy
     owed = (
         lesson_notes(
@@ -607,7 +607,7 @@ def _run_remember(
     )
     if advice and done.get("note"):
         # A hand-written failure or principle is linked to its activities and joins a
-        # lesson at once, as a captured one is (the source project remember); without the model
+        # lesson at once, as a captured one is; without the model
         # it waits for the chain.
         done["link_step"] = link_now(linker, graph, sources, args.instance, [str(done["note"])])
         done["lesson_step"] = place_notes(builder, graph, args.instance, (str(done["note"]),))
@@ -813,7 +813,7 @@ def _dispatch(
 
 
 def _past(value: str | None) -> datetime | None:
-    """A past moment for ``search --at`` (the source project ``recall --at``); its offset is required, so
+    """A past moment for ``search --at``; its offset is required, so
     the moment is never read in an unstated zone."""
     if value is None:
         return None

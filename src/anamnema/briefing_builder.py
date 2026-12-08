@@ -67,7 +67,7 @@ class BriefBuilder:
             JSON_VALUE.validate_python(selected.notes)
         )
         # A change under the threshold keeps the briefing and says it is behind, with the count
-        # (the source project task 113); a different reader, or a record that cannot show what it was
+        # ; a different reader, or a record that cannot show what it was
         # built from, always rebuilds.
         change = changed_since(dict(previous.metadata), selected.notes)
         if same_reader and (same_notes or not change.due(rebuild_policy())):
@@ -112,7 +112,7 @@ class BriefBuilder:
         sources, eligible = self._read_sources(instance, selected.notes, ledger)
         inputs = prepare_briefing(eligible, sources, self.policy, self.speech)
         # Past the read limit the first notes are read and the rest left as a tail: the first
-        # page is still served, never nothing (the source project ``_within_reach``).
+        # page is still served, never nothing.
         ledger.beyond = set(inputs.unread)
         warnings = self._warnings(inputs, len(selected.notes))
         models = self._read_batches(subject, inputs, ledger)
@@ -152,7 +152,7 @@ class BriefBuilder:
             "tokens_estimated": list(rendered.tokens_estimated),
             "oversized_pages": list(rendered.oversized_pages),
             "condensed": condensed,
-            # What a later request on the same subject checks against (the source project ledger): the
+            # What a later request on the same subject checks against: the
             # notes page 1 cites, the notes judged off the subject, each further page's notes,
             # and the briefing this one narrows.
             "cited": list(rendered.cited_pages[0]) if rendered.cited_pages else [],
@@ -160,9 +160,9 @@ class BriefBuilder:
             "pages": [list(cited) for cited in rendered.cited_pages[1:]],
             "parent": parent,
             # The subjects first asked behind a compaction rebuild, each with its first
-            # selectors (the source project ``origins``); empty for a briefing built from its own ask.
+            # selectors; empty for a briefing built from its own ask.
             "origins": list(origins),
-            # The notes past the read limit, for a later build under this one (the source project).
+            # The notes past the read limit, for a later build under this one.
             "tail": sorted(ledger.beyond),
             "started": started,
         }
@@ -259,9 +259,8 @@ class BriefBuilder:
 
 def judged(ledger: BriefLedger, cited_pages: tuple[tuple[str, ...], ...]) -> list[str]:
     """The notes the judge itself left out as off the subject: never one it skipped, one lost in
-    combining, one cut for size (its claim is on a further page), one cited or never read
-    (the source project ``explicit``: otherwise a request for such a note is told
-    it is already covered)."""
+     combining, one cut for size (its claim is on a further page), one cited or never read
+    ."""
     written = {UNACCOUNTED, LOST_IN_COMBINING, CUT_FOR_SIZE}
     cited = {note for page in cited_pages for note in page}
     explicit = {item.note for item in ledger.left_out if item.reason not in written}

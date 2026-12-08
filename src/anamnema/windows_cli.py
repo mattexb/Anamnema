@@ -1,7 +1,6 @@
 """``anamnema windows``: a session's closed windows, or only those around one.
 
-Ported from the source project (7b8d1c9, alignment feature 15, 2026-11-28): ``windows --around --span``
-(cli/notes.py run_windows). ``--around KEY`` keeps that window and ``--span`` windows each side
+``--around KEY`` keeps that window and ``--span`` windows each side
 of it; the default span is ``config/windows.json``. Reads the transcript only: no store, no model.
 """
 

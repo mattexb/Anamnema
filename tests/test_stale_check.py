@@ -1,5 +1,4 @@
-"""Ported from the source project tests/consolidate/test_stalecheck.py (7b8d1c9, alignment feature 3).
-
+"""
 The Stop hook's stale check: a memory line the synth called stale or wrong
 is put in front of it before the turn ends; quoted text, code and settled notes never ask.
 """
@@ -20,11 +19,11 @@ OLD_CHECKED = "n-checked"
 # The card line and the reply of 2026-11-04 that started this.
 CARD = [
     {
-        "text": "I reach Elian through the terminal D-Bus fallback, never the job queue or tmux.",
+        "text": "I reach Elio through the terminal D-Bus fallback, never the job queue or tmux.",
         "notes": [DBUS],
     },
     {
-        "text": "Elian is my main reviewer and co-designer for the memory system.",
+        "text": "Elio is my main reviewer and co-designer for the memory system.",
         "notes": [REVIEWER],
     },
 ]
@@ -46,11 +45,11 @@ class FakeStore:
         return []
 
     def entity_card(self, synth: str, name: str) -> list[dict[str, Any]]:
-        return CARD if name == "Elian Naima" else []
+        return CARD if name == "Elio Navarre" else []
 
     def notes(self, ids: list[str]) -> list[dict[str, Any]]:
         texts = {
-            OLD_CHECKED: "Through the terminal fallback I reach Elian by typing into her session.",
+            OLD_CHECKED: "Through the terminal fallback I reach Elio by typing into her session.",
             # Until cards are delivered (feature 5) the card line comes as a pushed note.
             DBUS: CARD[0]["text"],
             REVIEWER: CARD[1]["text"],
@@ -98,7 +97,7 @@ def test_quoted_or_code_words_never_flag(tmp_path: Path) -> None:
     # The feature's own name is not a line called stale (2026-11-04, a live false trigger).
     gate = "The full gate is running: the stale check, the card limit, paged cards."
     assert flagged(gate, settings) == []
-    subject = "- **the source project:** feat(consolidate): stale lines settled when met, paged cards."
+    subject = "- **toolkit:** feat(consolidate): stale lines settled when met, paged cards."
     assert flagged(subject, settings) == []
     # A denial is not a judgement that a line is stale (2026-11-04, a live false trigger).
     assert flagged("You're right: the note is incomplete, not wrong.", settings) == []

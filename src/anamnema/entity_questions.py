@@ -1,8 +1,6 @@
 """What the entity linker left open, and the decisions that close it.
 
-Ported from the source project (7b8d1c9, alignment feature 6, 2026-11-28): ``graph_entity_links.py``
-``entity_questions``, ``settle_ambiguity`` and ``refuse_link``, and the refusal messages of
-``cli/entities.py``. A name the linker could not settle ("Camden" is Andie or Saro) was stored
+A name the linker could not settle ("Camden" is Andie or Saro) was stored
 on the note and never read back; now it is listed, and answered by one decision that links the
 note to the entity meant, by hand, so every relink keeps it. A link that is wrong is refused on
 the note: it goes, settled or not, and no relink writes it again (a removed

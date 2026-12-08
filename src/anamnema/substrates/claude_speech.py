@@ -43,7 +43,7 @@ def _peer_row(text: str, schema: ClaudeSpeech, number: int, record: Record) -> R
     """Another session's message, read under the name its signature gives.
 
     A sender in ``own_names`` is the assistant itself; any other signed sender is a named
-    member; an unsigned message stays unread, as before (Matteo 2026-12-06).
+    member; an unsigned message stays unread, as before.
     """
     body = _peer_body(text, schema)
     found = (

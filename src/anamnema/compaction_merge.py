@@ -1,17 +1,15 @@
 """A compaction's rebuild by groups: each held briefing with the narrower ones under it.
 
-Ported from the source project (7b8d1c9): ``groups_of``, ``origins``, ``covered`` and ``keeps_focus`` of
-``rebuild.py`` and ``_rebuild_group`` of ``cli/briefings.py``. Each member is planned from the
-subjects first asked behind it (its ``origins``, never the last rebuild's grown selectors), every
-one looked up again in the store as it is now, so notes added since come in. A group in which
-nothing moved past the threshold stands. A top briefing with narrower ones is rebuilt as one
-page that keeps each subject as its own focus; when that page leaves a member without one of
-its close notes, or is not ready, each member is rebuilt alone. A merged page replaces its
-members for this session only; a member rebuilt alone replaces its old bundle as a timed
-rebuild does.
+Each member is planned from the subjects first asked behind it (its ``origins``, never the last
+rebuild's grown selectors), every one looked up again in the store as it is now, so notes added
+since come in. A group in which nothing moved past the threshold stands. A top briefing with
+narrower ones is rebuilt as one page that keeps each subject as its own focus; when that page leaves
+a member without one of its close notes, or is not ready, each member is rebuilt alone. A merged
+page replaces its members for this session only; a member rebuilt alone replaces its old bundle as a
+timed rebuild does.
 
-Difference: the source project captures the window's marked lines first; here the queued PreCompact
-capture stores them, so the rebuild reads what the capture worker has stored by then.
+The queued PreCompact capture stores the window's marked lines, so the rebuild reads what the
+capture worker has stored by then.
 """
 
 from collections.abc import Callable
@@ -92,7 +90,7 @@ def plan_of(member: Member, resolver: Resolver | None) -> Plan:
 
     Without a lookup (the encoder is down) the close notes are the ones the member's own first
     page cites, so a merge must still cite one of them: an empty list would pass every merge
-    unchecked, where the source project fails the rebuild rather than merge blind."""
+    unchecked."""
     keys: list[str] = []
     close: list[str] = []
     for origin in member.origins:
@@ -118,7 +116,7 @@ def change_of(store: GraphStore, instance: str, member: Member, plan: Plan) -> C
 
 def keeps_focus(close: list[str], cited: list[str]) -> bool:
     """A member keeps its focus in a merge when the merged page cites one of its close notes,
-    or when it has none to cite (the source project ``keeps_focus``)."""
+    or when it has none to cite."""
     return not close or bool(set(close) & set(cited))
 
 

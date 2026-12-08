@@ -6,7 +6,7 @@ from typing import Literal
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 # The left-out reasons code writes, not the judge: a note with one was never judged off the
-# subject (the source project ``explicit``).
+# subject.
 UNACCOUNTED = "neither cited nor explicitly left out"
 LOST_IN_COMBINING = "cited in its batch, lost in combining"
 
@@ -62,7 +62,7 @@ class BriefLedger:
     problems: list[str] = field(default_factory=list[str])
     processed: set[str] = field(default_factory=set[str])
     # The notes past the read limit: never read by this build, on no page, and no fault of it;
-    # the same subject asked again reads them (the source project ``NOT_READ``, 2026-10-31).
+    # the same subject asked again reads them.
     beyond: set[str] = field(default_factory=set[str])
 
     def __post_init__(self) -> None:

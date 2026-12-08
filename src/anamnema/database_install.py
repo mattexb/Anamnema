@@ -62,7 +62,7 @@ class Source(StrictModel):
     # clean VM test of 0.3.0 found MongoDB's `mongodb` account and /var/log/mongodb left).
     account: Nonempty | None = None
     # The command (without the name) that creates the account before the package installs, so
-    # the account's creation is this installation's own operation (Elian's re-check of
+    # the account's creation is this installation's own operation (Elio's re-check of
     # 1fa635b: probes around apt cannot prove who created it).
     account_create: tuple[Nonempty, ...] = ()
     leftovers: tuple[Path, ...] = ()
@@ -139,7 +139,7 @@ class Receipt(StrictModel):
     database: Literal["mongodb", "neo4j"]
     inputs: Nonempty
     done: tuple[Step, ...]
-    # What this installation positively owns besides its fixed paths (Elian's review of
+    # What this installation positively owns besides its fixed paths (Elio's review of
     # e911326): the uid of the package account that appeared during its own package step, and
     # the leftover folders that were absent when the receipt was first saved. Uninstall deletes
     # only these; a receipt made before the fields existed owns neither.
@@ -231,7 +231,7 @@ class DatabaseInstaller:
         self.inputs = self._digest({"key_provenance", "account", "account_create", "leftovers"})
         # e911326 (development only) bound account and leftovers into the hash and wrote
         # account_preexisting; its receipts are accepted under that hash and own nothing new
-        # (Elian's re-check of 1fa635b).
+        # .
         self._legacy_inputs = self._digest({"key_provenance", "account_create"})
         self._done: list[Step] = []
         self._account_name: str | None = None
@@ -473,7 +473,7 @@ class DatabaseInstaller:
         uid before anything else runs; the package then finds and reuses it. An account that
         already exists is never created, owned or removed. The creation command must fail on an
         existing name (useradd exits 9), so only its own success grants ownership: adduser
-        --system reports success for an existing account (Elian's re-check of 4b920b1)."""
+        --system reports success for an existing account."""
         account = source.account
         if not account or not source.account_create or self._account_uid is not None:
             return

@@ -1,4 +1,4 @@
-"""The note-to-concept linker (the source project Linker port): labels, states and guarded proposals."""
+"""The note-to-concept linker: labels, states and guarded proposals."""
 
 import json
 from typing import Any, cast

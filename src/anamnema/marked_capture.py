@@ -37,7 +37,7 @@ class CapturePolicy(StrictModel):
     max_marks: Annotated[int, Field(gt=0)]
     max_text_characters: Annotated[int, Field(gt=0)]
     # At most this many of a capture's own advice notes are placed in lessons right after it
-    # (the source project capture.chain_limit 40); older pending notes wait for the finishing chain.
+    # ; older pending notes wait for the finishing chain.
     chain_limit: Annotated[int, Field(gt=0)] = 40
 
     def check(self, speech: SpeechPolicy) -> None:
@@ -239,8 +239,8 @@ def owner_turns(
 ) -> dict[str, tuple[str, str]]:
     """For each agent record, the owner prompt that opened its turn: its record id and words.
 
-    The card growth judges a marked fact against what the owner said in that turn (the source project
-    ``turn_prompt``); a record before any owner prompt has none.
+    The card growth judges a marked fact against what the owner said in that turn; a record before
+    any owner prompt has none.
     """
     reader = ClaudeSpeechReader(speech)
     opened: tuple[str, str] = ("", "")

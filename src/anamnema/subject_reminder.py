@@ -1,7 +1,6 @@
 """The subject question at a prompt (memory plan step 8).
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``Hooks._reminder`` and the
-message count of ``Hooks.prompt``. At the first owner message of a session or of a context window
+At the first owner message of a session or of a context window
 (a compaction resets the count), and every ``reminder_every`` messages after it, one line asks
 whether the subject is the same, narrower or new, naming the briefings held; "same" costs
 nothing, narrower or new is one ``brief-ask`` call. Each reminder shown is logged as an exposure

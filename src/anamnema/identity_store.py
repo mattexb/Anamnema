@@ -1,12 +1,9 @@
 """The critical identity entries in the store, and the ``identity`` command that keeps their boot
 file current.
 
-Ported from the source project (7b8d1c9, alignment feature 9, 2026-11-28): ``cli/identity.py`` and the
-CRITICAL observations of ``graph_entities.py`` (``memory_add_observations``,
-``memory_tombstone``, ``memory_critical``). The entries live in the store; session start reads
-them from the boot file, so the identity base loads even when the store cannot be reached.
-Every change rewrites the file at once, so the file never lags the store by
-a forgotten export.
+The entries live in the store; session start reads them from the boot file, so the identity base
+loads even when the store cannot be reached. Every change rewrites the file at once, so the file
+never lags the store by a forgotten export.
 
 Anamnema has no observation layer on entities, so an entry is its own node (``identity_label``),
 about one live entity, and a drop keeps it with its reason. The file goes to an explicit,
@@ -69,7 +66,7 @@ class IdentityStore:
             ):
                 raise MemoryConflict(f"{entity!r} already holds that entry")
             # The entry points at the entity node, so a rename or a drop reaches it
-            # (the source project reads the entity through its ABOUT link at every export).
+            # .
             query(
                 tx,
                 f"MATCH (e:{s.entity_label} {{id:$entity}}) "
@@ -112,7 +109,7 @@ class IdentityStore:
     def critical(self, instance: str) -> dict[str, Any]:
         """One coherent read: the live entries of live entities, under each entity's current
         name and type, and the revision: the last change of any entry or of its entity, so a
-        drop or a rename of the entity moves it too (the source project ``memory_critical``)."""
+        drop or a rename of the entity moves it too."""
         rows = self.store.read(
             f"MATCH (i:{self.label} {{instance:$instance}})-[:IDENTITY_OF]->"
             f"(e:{self.store.settings.entity_label}) "

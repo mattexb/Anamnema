@@ -1,5 +1,4 @@
-"""Ported from the source project tests/consolidate/test_check_trigger.py (7b8d1c9, alignment feature 3).
-
+"""
 The check trigger: the to-check list and the Stop gate (check-trigger plan, 2026-11-02).
 """
 
@@ -218,7 +217,7 @@ def test_the_list_survives_a_save_and_load(tmp_path: Path) -> None:
 def test_a_go_is_the_owners_instruction_never_quoted_text() -> None:
     assert is_go("go", GO_WORDS, 6)
     assert is_go("ok then go at will", GO_WORDS, 6)
-    assert is_go("go with both, share with elian first", GO_WORDS, 6)
+    assert is_go("go with both, share with elio first", GO_WORDS, 6)
     assert not is_go("what does `go` mean here", GO_WORDS, 6)
     assert not is_go('he wrote "go" yesterday, is that still right?', GO_WORDS, 6)
     assert not is_go("settings.py is out of standards", GO_WORDS, 6)

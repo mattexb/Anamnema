@@ -51,7 +51,7 @@ class EmbedRequest(StrictModel):
 
 
 class UsefulnessRequest(StrictModel):
-    """One message's prompt notes and its final answer, judged at the turn end (the source project)."""
+    """One message's prompt notes and its final answer, judged at the turn end."""
 
     answer: Annotated[str, Field(max_length=200_000)]
     notes: tuple[Nonempty, ...] = Field(max_length=64)
@@ -96,12 +96,11 @@ class AdviceRequest(StrictModel):
     action: Nonempty
     cwd: str | None = None
     # The tool and its input as the hook received them: the concept road and the match rules
-    # read what really runs (the source project hooks_targets), not the action's flattened text.
+    # read what really runs, not the action's flattened text.
     tool: Nonempty | None = None
     tool_input: dict[str, JsonValue] | None = None
-    # The session's say on the concept road (the source project ``components`` and
-    # ``action_concept_budget``): a target already met in this context window brings no concept
-    # lessons, and a concept whose budget is spent is passed over.
+    # The session's say on the concept road: a target already met in this context window brings no
+    # concept lessons, and a concept whose budget is spent is passed over.
     new_target: bool = True
     spent: tuple[Nonempty, ...] = Field(default=(), max_length=256)
 

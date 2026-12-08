@@ -1,7 +1,6 @@
 """SessionStart after a compaction: the session's hook state starts a new context window.
 
-Ported from the source project (7b8d1c9, alignment feature 4, 2026-11-28): ``hooks.py`` ``session_start``
-on a compaction. The compaction took out of the context the notes brought, so they may come
+The compaction took out of the context the notes brought, so they may come
 again; the concept road's targets and counts are per context window, so they start over. What
 the session still owes (the concept review, the searches that got no answer) is kept.
 """
@@ -74,7 +73,7 @@ def run_window(
             session = str(data.get("session_id"))
             compaction_rebuild.start(deployment.finish_config, session, transcript)
         if path is not None and deployment_file is not None and transcript.is_file():
-            # The window this compaction closed gets its loop check, detached (the source project).
+            # The window this compaction closed gets its loop check, detached.
             start_loop_check(deployment, deployment_file, str(data.get("session_id")), transcript)
     except (SetupError, OSError, json.JSONDecodeError) as exc:
         print(f"window ERROR: {exc}", file=sys.stderr)

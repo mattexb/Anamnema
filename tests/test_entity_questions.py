@@ -1,6 +1,6 @@
 """Entity questions: listed, settled, a wrong link refused for good, brought at the turn end.
 
-the source project port, alignment feature 6a (2026-11-28), on actual Neo4j.
+on actual Neo4j.
 """
 
 import io
@@ -124,7 +124,7 @@ def test_a_review_stop_brings_the_entity_questions(tmp_path: Path, monkeypatch: 
         return {"notes": [], "absent": list(body.get("notes") or [])}
 
     deployment = RecallDeployment(
-        instance="aura", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
+        instance="aurum", cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
     )
     path = state_path(tmp_path / "s", "s1")
     assert path is not None

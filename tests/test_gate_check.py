@@ -1,11 +1,8 @@
-"""Ported from the source project tests/consolidate/test_gate_check.py (7b8d1c9, alignment feature 4).
-
+"""
 The foreground-gate warning (lesson-delivery fix M3, 2026-11-27).
 
 The gate runs are real ones the owner had to background by hand; the gate words come from the
-shipped
-concept list and config, as in live use.
-"""
+shipped concept list and config, as in live use."""
 
 from __future__ import annotations
 
@@ -78,7 +75,7 @@ def test_a_gate_word_in_the_arguments_is_not_a_gate_run(config: None = None) -> 
 
 
 def test_a_disabled_check_gives_no_warning() -> None:
-    """Anamnema keeps the settings in the action policy (the source project: an absent block)."""
+    """Anamnema keeps the settings in the action policy."""
     off = action_hook_policy().foreground_gate.model_copy(update={"enabled": False})
     target = target_of("Bash", {"command": "uv run pytest -q"}, TOOLS)
     assert foreground_gate(target, load_vocabulary(), off) is None

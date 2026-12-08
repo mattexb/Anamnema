@@ -14,7 +14,7 @@ from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_models import RewordRequest
 from anamnema.setup_config import SetupError
 
-NEW = "Aura keeps the boiling point of water at sea level in mind: 100 C."
+NEW = "Aurum keeps the boiling point of water at sea level in mind: 100 C."
 REASON = "memory voice: one voice, the assistant named"
 
 
@@ -35,7 +35,7 @@ def first_note(engine: MemoryEngine, instance: str) -> str:
 
 
 def request(note: str, text: str = NEW) -> RewordRequest:
-    return RewordRequest(note=note, text=text, reason=REASON, by="aura")
+    return RewordRequest(note=note, text=text, reason=REASON, by="aurum")
 
 
 def test_a_reword_changes_the_words_keeps_the_old_and_records_no_check(
@@ -50,7 +50,7 @@ def test_a_reword_changes_the_words_keeps_the_old_and_records_no_check(
     assert after["text"] == NEW
     entries: list[dict[str, Any]] = [json.loads(entry) for entry in after["text_history"]]
     assert [(e["text"], e["by"], e["reason"]) for e in entries] == [
-        (before["text"], "aura", REASON)
+        (before["text"], "aurum", REASON)
     ]
     for kept in ("status", "trust_positive", "trust_negative", "subject", "source_ids"):
         assert after.get(kept) == before.get(kept)

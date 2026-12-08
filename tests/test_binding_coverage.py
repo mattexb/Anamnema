@@ -81,7 +81,7 @@ def test_episodes_that_share_a_record_after_joining_stay_one_event() -> None:
 
 
 def test_a_members_message_between_proposal_and_answer_binds_nothing() -> None:
-    """Port: another session's message is not the owner's answer, and it does not
+    """another session's message is not the owner's answer, and it does not
     cancel the proposal the owner then answers."""
     rows = (
         row(1, "agent", PROPOSAL),

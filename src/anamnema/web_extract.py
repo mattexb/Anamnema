@@ -1,11 +1,11 @@
 """A saved web result turned into facts, off the conversation (web memory, part 2).
 
-Ported from the source project (``web_extract.py``, 2026-11-29). A worker claims one capture by renaming it
-into its session's ``claimed`` folder, so two workers never read the same one, and a claim older
-than ``claim_seconds`` is taken back. The model is the install's own judge (``NativeJudge``):
-tool-free, hook-free, no session kept, answering a strict schema, so it can only read the result
-and answer. The prompt's rule not to obey the page is needed, but the enforcement is that it can
-do nothing else, and that its answer is checked before anything is written.
+A worker claims one capture by renaming it into its session's ``claimed`` folder, so two workers
+never read the same one, and a claim older than ``claim_seconds`` is taken back. The model is the
+install's own judge (``NativeJudge``): tool-free, hook-free, no session kept, answering a strict
+schema, so it can only read the result and answer. The prompt's rule not to obey the page is needed,
+but the enforcement is that it can do nothing else, and that its answer is checked before anything
+is written.
 
 Each fact gets a stable id (the capture's id, its place and its text), so a run repeated after a
 crash writes the same facts again, never a second set. The facts file is written whole or not at

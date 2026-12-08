@@ -1,4 +1,4 @@
-"""A subject in words as a briefing (the source project subjects port, alignment feature 12)."""
+"""A subject in words as a briefing."""
 
 import argparse
 import uuid
@@ -258,7 +258,7 @@ def test_the_subject_question_comes_at_the_first_message_and_every_fifth(
 
 
 def test_a_build_past_the_read_limit_is_ready_with_its_tail() -> None:
-    """the source project _within_reach: the first page is still served, the rest is a tail."""
+    """the first page is still served, the rest is a tail."""
     from anamnema.briefing_models import BriefLedger
 
     ledger = BriefLedger(("a", "b", "c"))
@@ -315,7 +315,7 @@ def test_brief_ask_builds_the_tail_under_its_holder(
 
 
 def test_a_change_under_the_threshold_keeps_the_briefing_behind() -> None:
-    """the source project task 113: more than 5 notes or 5% changed rebuilds; less says behind."""
+    """more than 5 notes or 5% changed rebuilds; less says behind."""
     from anamnema.briefing_change import changed_since, rebuild_policy
 
     policy = rebuild_policy()
@@ -338,14 +338,14 @@ def test_the_behind_line_is_said_once_per_session(tmp_path: Path) -> None:
     from anamnema.briefing_refresh import RefreshDeployment, behind_lines, record_replacements
 
     deployment = RefreshDeployment(
-        instance="aura",
+        instance="aurum",
         briefing_root=tmp_path / "b",
         stack_root=tmp_path / "k",
         state_directory=tmp_path / "s",
         continuity_config=tmp_path / "c.json",
     )
     (tmp_path / "s").mkdir()
-    record_replacements(tmp_path / "s", "aura", {}, 1 << 20, {"b1": "2 added"})
+    record_replacements(tmp_path / "s", "aurum", {}, 1 << 20, {"b1": "2 added"})
     first = behind_lines(deployment, "s1", ["b1", "b2"])
     assert first == [
         "Briefing b1 was not rebuilt: 2 added since it was built, under the rebuild threshold. "

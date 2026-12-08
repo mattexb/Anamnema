@@ -16,5 +16,5 @@
     "min_p": 0.0,
     "chat_template_kwargs": {"enable_thinking": false}
   },
-  "source": "the source project 7b8d1c9 concepts (link_kinds, link_batch 40, source_rows 6, row_characters 500, instructions, propose_instructions, proposal_alias_min_characters 5). The answer is a schema-checked JSON object of links and proposed, from the install's own local model, where the source project asks a detached Claude session for free JSON."
+  "source": "Concept linking settings (link_kinds, link_batch 40, source_rows 6, row_characters 500, instructions, propose_instructions, proposal_alias_min_characters 5). The answer is a schema-checked JSON object of links and proposed, from the install's own local model."
 }

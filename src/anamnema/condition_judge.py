@@ -1,7 +1,7 @@
 """Which routes of the lessons near an action hold for it, judged by a model and remembered.
 
-Similarity alone cannot tell a fitting lesson from an off-topic one: in the the source project replay
-(2026-11-28, 114 recorded actions, 289 action and lesson pairs labelled blind) fitting and
+Similarity alone cannot tell a fitting lesson from an off-topic one: in a replay of 114
+recorded actions (289 action and lesson pairs labelled blind) fitting and
 off-topic lessons both sat between 0.76 and 0.89. The narrow part of a lesson is its route's
 written condition, so the condition is read at delivery: a small model is told the action and
 each candidate route's condition and says which hold. Only those routes come, with no count

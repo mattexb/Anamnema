@@ -65,8 +65,8 @@ class NightlyConfig(StrictModel):
     naming_rounds: int = Field(gt=0)
     max_cards: int = Field(gt=0)
     lesson_batch: int = Field(gt=0)
-    # Advice notes owed an activity link, judged per run before the lessons (the source project place:
-    # link --pending, then aggregate); the first run on an older store works through them.
+    # Advice notes owed an activity link, judged per run before the lessons; the first run on an
+    # older store works through them.
     concept_link_limit: int = Field(default=200, gt=0)
     stage_deadline_seconds: float = Field(gt=0, allow_inf_nan=False)
     max_output_bytes: int = Field(gt=0)
@@ -75,8 +75,8 @@ class NightlyConfig(StrictModel):
     )
     history: int = Field(gt=0)
     briefings: NightlyBriefings | None = None
-    # Hours an advice note may stay in no lesson before the run fails on it (the source project
-    # ``capture.deadline_hours`` 24: one working day covers a session that runs all day without
+    # Hours an advice note may stay in no lesson before the run fails on it (24: one
+    # working day covers a session that runs all day without
     # compacting and one outage). Null turns the check off; the record then says not checked.
     placement_deadline_hours: float | None = Field(default=24.0, gt=0, allow_inf_nan=False)
 
@@ -236,7 +236,7 @@ def lesson_notes(
     ids: list[str] | None = None,
 ) -> list[str]:
     """Active advice notes no lesson has judged yet, oldest first; with ``ids``, only those
-    (a capture's own notes, the source project ``capture.chain``)."""
+    ."""
     rows = graph.read(
         f"MATCH (n:{graph.settings.note_label} {{instance:$instance}}) "
         "WHERE n.insertion_complete=true AND n.status='active' AND n.kind IN $kinds "
@@ -254,8 +254,8 @@ def lesson_notes(
 def overdue_unplaced(
     graph: GraphStore, instance: str, kinds: tuple[str, ...], hours: float
 ) -> list[str]:
-    """Active advice notes stored over ``hours`` ago that no lesson has judged (the source project
-    ``overdue_unplaced``): every lesson stage missed them, so no lesson can bring them back."""
+    """Active advice notes stored over ``hours`` ago that no lesson has judged: every lesson stage
+    missed them, so no lesson can bring them back."""
     rows = graph.read(
         f"MATCH (n:{graph.settings.note_label} {{instance:$instance}}) "
         "WHERE n.insertion_complete=true AND n.status='active' AND n.kind IN $kinds "
@@ -339,7 +339,7 @@ class Nightly:
             )
         except SetupError as exc:
             # A check that cannot run says so and fails the run; the night's record is still
-            # kept, every stage's outcome with it (the source project placement_warning).
+            # kept, every stage's outcome with it.
             return {"checked": False, "error": str(exc)}
         return {
             "checked": True,

@@ -1,14 +1,11 @@
 """The rebuild of a session's held briefings across a compaction (memory plan step 10).
 
-Ported from the source project (7b8d1c9, alignment feature 12, 2026-11-28): ``rebuild.py`` ``begin``,
-``lines`` and ``_kept``, and ``start_rebuild`` and ``run_rebuild`` of ``cli/briefings.py``. At
-the compaction's SessionStart the window hook records the held set under a generation named by
-the transcript's size, so a second start for the same compaction starts nothing, marks an
-earlier rebuild of the session still running as replaced, and launches the rebuild detached. The
-job rebuilds the held briefings by groups (``compaction_merge``), under the finishing chain's
-lock. Until it ends the session is told the old briefings are pending; a failed rebuild is said
-once and leaves them as they were; a finished one names those it left unchanged or behind.
-"""
+At the compaction's SessionStart the window hook records the held set under a generation named by
+the transcript's size, so a second start for the same compaction starts nothing, marks an earlier
+rebuild of the session still running as replaced, and launches the rebuild detached. The job
+rebuilds the held briefings by groups (``compaction_merge``), under the finishing chain's lock.
+Until it ends the session is told the old briefings are pending; a failed rebuild is said once and
+leaves them as they were; a finished one names those it left unchanged or behind."""
 
 import json
 import os

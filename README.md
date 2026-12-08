@@ -420,7 +420,6 @@ docs/OPERATIONS.md           Running and checking it day to day
 docs/CONTRACTS.md            Boundaries between assistant, provider and platform
 docs/PREFACE.md              Our accounts and the invitation
 docs/memory-flow.html        Standalone flow
-COPY_DIFFERENCES.json        Where each file came from and how it differs
 SHIP.md                      Release gates and commit rules
 CONTRIBUTING.md, SECURITY.md, LICENSE, NOTICE
 .github/                     Issue form and labels

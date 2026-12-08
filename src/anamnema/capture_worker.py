@@ -100,7 +100,7 @@ def chain_lessons(
     policy: CaptureQueuePolicy,
     deadline: float,
 ) -> dict[str, JsonValue]:
-    """Place a capture's own advice notes in lessons at once (the source project ``capture.chain``).
+    """Place a capture's own advice notes in lessons at once.
 
     The capture is already complete: a step that cannot run, times out or fails leaves the
     notes pending for the finishing chain and is reported, never turned into a capture failure.
@@ -115,8 +115,8 @@ def chain_lessons(
         return {"notes": len(notes), "placed": False, "reason": "worker deadline reached"}
     started = time.monotonic()
     bounds = policy.model_copy(update={"job_timeout_seconds": remaining})
-    # The notes are linked to their activities first, then placed (the source project _chain: link, then
-    # aggregate); a link step that cannot run leaves them owed a link, and placing still runs.
+    # The notes are linked to their activities first, then placed; a link step that cannot run
+    # leaves them owed a link, and placing still runs.
     linked: JsonValue
     try:
         command = _lesson_command(notes, deployment, model, "link-concepts")

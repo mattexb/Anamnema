@@ -1,11 +1,10 @@
 """Activity concepts: the activities a lesson applies to, the bridge between an action and what
 was learned.
 
-Ported from the source project ``concepts.py`` (7b8d1c9, alignment feature 4, 2026-11-28). A small, versioned
-vocabulary of activity concepts; an action reaches
-concepts by exact words, by the file it edits and by the shell operators it really uses, never by
-a model call. Measured in the source project on recorded actions: calibration 6 of 7, held-out 9 of 10,
-fresh 5 of 5; meaning search alone had found 3 of 7.
+A small, versioned vocabulary of activity concepts; an action reaches concepts by exact words, by
+the file it edits and by the shell operators it really uses, never by a model call. Measured in the
+original on recorded actions: calibration 6 of 7, held-out 9 of 10, fresh 5 of 5; meaning search
+alone had found 3 of 7.
 
 The vocabulary is the operator's (``config/concepts.json``): each concept's definition is the
 lesson writer's concept list (``lessons.json`` ``concepts``) and its recognition is here, so one

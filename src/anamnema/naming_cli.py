@@ -55,7 +55,7 @@ def run_naming(
 
 
 def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:
-    """A seeded draw, so the same seed draws the same notes again (the source project ``name --sample``).
+    """A seeded draw, so the same seed draws the same notes again.
 
     Each id is ranked by the SHA-256 of the seed and the id, and the first ``size`` are taken: the
     same seed draws the same notes on any Python version, and no random generator is involved.

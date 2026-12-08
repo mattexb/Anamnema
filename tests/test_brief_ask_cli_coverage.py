@@ -92,7 +92,7 @@ def test_the_stack_belongs_to_the_assistant_of_the_continuity_deployment(tmp_pat
     continuity = tmp_path / "continuity.json"
     continuity.write_text(
         ContinuityConfig(
-            instance="aura", state_root=tmp_path / "continuity", identity_files=(identity,)
+            instance="aurum", state_root=tmp_path / "continuity", identity_files=(identity,)
         ).model_dump_json(),
         encoding="utf-8",
     )
@@ -108,11 +108,11 @@ def test_the_stack_belongs_to_the_assistant_of_the_continuity_deployment(tmp_pat
     )
     with pytest.raises(SetupError, match="briefing assistant differs"):
         brief_ask_cli.stack_of(args)
-    args.instance = "aura"
+    args.instance = "aurum"
     stack, files = brief_ask_cli.stack_of(args)
     assert isinstance(stack, BriefStack)
     assert isinstance(files, BriefFiles)
-    assert brief_ask_cli.held_briefings(stack, files, "aura", "s1") == []
+    assert brief_ask_cli.held_briefings(stack, files, "aurum", "s1") == []
 
 
 def test_a_briefing_needs_a_judge_that_can_be_read(

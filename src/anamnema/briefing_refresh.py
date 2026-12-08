@@ -31,12 +31,12 @@ class Replacements(StrictModel):
 
     instance: Nonempty
     replaced: dict[str, str] = Field(default_factory=dict[str, str])
-    # A held bundle a rebuild kept although some notes changed, with what changed (the source project
-    # ``behind``): the session is told once, at the next prompt.
+    # A held bundle a rebuild kept although some notes changed, with what changed: the session is
+    # told once, at the next prompt.
     behind: dict[str, str] = Field(default_factory=dict[str, str])
     # One session's own replacements, keyed by digest([instance, session]): a compaction merges
     # a held briefing with its narrower ones into one page for that session only, since another
-    # session holding one of them never asked for the others (the source project rebuild groups).
+    # session holding one of them never asked for the others.
     sessions: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
 
     def current(self, identity: str, session: str | None = None) -> str:

@@ -366,7 +366,7 @@ def test_the_tail_is_bounded_by_the_output_bound_and_defaults_for_old_configs(
 def test_an_advice_note_past_the_placement_deadline_fails_the_run(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
-    """the source project capture.deadline_hours: an unplaced advice note is a fault, never silent."""
+    """an unplaced advice note is a fault, never silent."""
     default = Nightly(_config(tmp_path, owner), graph, Recorder()).run()
     assert default["placement"]["deadline_hours"] == 24.0
     assert default["failed"] == []

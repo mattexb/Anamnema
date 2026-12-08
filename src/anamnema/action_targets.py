@@ -1,7 +1,5 @@
 """What an action touches, read from its tool input without running anything.
 
-Ported from the source project hooks_targets.py (7b8d1c9, alignment feature 4, 2026-11-28).
-
 The activity concepts it names too: the target of a Read, Edit, Write or Bash call, its command
 head and operands, its plain words, and what really runs through its wrappers.
 

@@ -1,15 +1,13 @@
 """A web search saved whole, to wait for extraction (web memory, part 1).
 
-Ported from the source project (``web_capture.py``, 2026-11-29). Claude Code's PostToolUse hook hands every
-``WebSearch`` and ``WebFetch`` call to ``anamnema web-capture``, its own hook, bound to those two
-tools only. One call is one capture: its id is the hash of the session, the tool-use id and the
-tool input, so the same call delivered twice (the hook, then a rescue) is one capture, and a
-genuine repeat search is another. The capture is masked (``speech.scrub_prose``, a password-shape
-heuristic, not a secret scanner), written owner-only to a temporary name and renamed into place,
-under the install's own state folder. A write that fails leaves a marker and the call goes on:
-the transcript still holds the result, and ``anamnema web-rescue`` saves it again from the
-session's transcript or its subagents'.
-"""
+Claude Code's PostToolUse hook hands every ``WebSearch`` and ``WebFetch`` call to ``anamnema
+web-capture``, its own hook, bound to those two tools only. One call is one capture: its id is the
+hash of the session, the tool-use id and the tool input, so the same call delivered twice (the hook,
+then a rescue) is one capture, and a genuine repeat search is another. The capture is masked
+(``speech.scrub_prose``, a password-shape heuristic, not a secret scanner), written owner-only to a
+temporary name and renamed into place, under the install's own state folder. A write that fails
+leaves a marker and the call goes on: the transcript still holds the result, and ``anamnema
+web-rescue`` saves it again from the session's transcript or its subagents'."""
 
 from __future__ import annotations
 
