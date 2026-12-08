@@ -43,6 +43,7 @@ def test_a_valid_precompact_event_names_its_session_transcript_and_trigger(worke
     event = precompact_event(payload(worker), worker, POLICY)
     assert (event.session, event.trigger) == ("session-one", "manual")
     assert event.transcript == worker.cwd.parent / "session.jsonl"
+    assert event.project == worker.cwd
 
 
 @pytest.mark.parametrize("bad", [[], "text", None, 5])

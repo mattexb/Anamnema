@@ -30,6 +30,8 @@ class ClaudeSnapshotEvent:
     session: str
     transcript: Path
     trigger: str
+    # The folder the session works in, which is its project; the worker's own folder is not.
+    project: Path
 
 
 def precompact_event(
@@ -52,7 +54,9 @@ def precompact_event(
         used[key] = value
     if not Path(used["cwd"]).is_absolute() or not Path(used["transcript"]).is_absolute():
         raise SetupError("Claude PreCompact paths must be absolute")
-    return ClaudeSnapshotEvent(used["session"], Path(used["transcript"]), used["trigger"])
+    return ClaudeSnapshotEvent(
+        used["session"], Path(used["transcript"]), used["trigger"], Path(used["cwd"])
+    )
 
 
 def _snapshot_record(line: str, number: int) -> dict[str, JsonValue]:

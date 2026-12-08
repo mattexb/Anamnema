@@ -17,7 +17,7 @@
   "severities": ["high", "normal"],
   "concepts": {
     "commit-changes": "Committing, staging or pushing code changes to a git repository.",
-    "code-quality-gate": "Running lint, type checks, tests or ratchets before calling code work done.",
+    "code-quality-gate": "Running lint, type checks or tests before calling code work done.",
     "write-code": "Writing or changing program source code in a project.",
     "package-install": "Installing Python or system packages.",
     "secret-handling": "Looking up, reading or listing credentials in a secret store or keyring.",

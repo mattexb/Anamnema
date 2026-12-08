@@ -47,6 +47,7 @@ def add_continuity(parser: argparse.ArgumentParser) -> None:
                 command.add_argument("--session", required=True)
                 command.add_argument("--transcript", type=Path, required=True)
                 command.add_argument("--trigger", required=True)
+                command.add_argument("--project", type=Path, help="the folder the session works in")
             command.add_argument("--worker-config", type=Path, required=True)
             command.add_argument("--producer-policy", type=Path)
             command.add_argument("--speech-policy", type=Path)
@@ -114,9 +115,9 @@ def _produce(args: argparse.Namespace, core: Continuity, stream: TextIO) -> dict
     producer = SnapshotProducer(core, policy, worker, speech_policy(args.speech_policy))
     if args.continuity_action == "precompact":
         event = precompact_event(_payload(stream, core.policy.max_input_bytes), worker, policy)
-        producer.produce(event.session, event.transcript, event.trigger)
+        producer.produce(event.session, event.transcript, event.trigger, event.project)
         return {}
-    return producer.produce(args.session, args.transcript, args.trigger)
+    return producer.produce(args.session, args.transcript, args.trigger, args.project)
 
 
 def run_continuity(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
