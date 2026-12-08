@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anamnema"
-version = "0.3.2.dev2"
+version = "0.3.2.dev3"
 description = "Source-linked memory for AI collaborators"
 requires-python = ">=3.14"
 license = "Apache-2.0"
