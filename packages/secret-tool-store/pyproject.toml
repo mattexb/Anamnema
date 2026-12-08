@@ -4,11 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "secret-tool-store"
-version = "0.1.0"
+version = "0.2.0"
 description = "Store, read and clear secrets in the desktop keyring through secret-tool, values on pipes only"
 requires-python = ">=3.14"
 license = "Apache-2.0"
 dependencies = []
+
+[project.scripts]
+secret-tool-store = "secret_tool_store.cli:main"
+secret-tool-store-askpass = "secret_tool_store.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/secret_tool_store"]

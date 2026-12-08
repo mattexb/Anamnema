@@ -10,7 +10,7 @@ members = [
 
 [[package]]
 name = "anamnema"
-version = "0.3.2.dev4"
+version = "0.3.2.dev5"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -890,7 +890,7 @@ wheels = [
 
 [[package]]
 name = "secret-tool-store"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/secret-tool-store" }
 
 [[package]]
