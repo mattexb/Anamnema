@@ -14,8 +14,8 @@ from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
-from anamnema.lesson_merge import Merger, MergeServices, lesson_merge_policy, merge_born
-from anamnema.lesson_merge_cli import source_rows
+from anamnema.lesson_merge import Merger, lesson_merge_policy, merge_born
+from anamnema.lesson_merge_cli import merge_services
 from anamnema.lesson_models import LessonRoute
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.lesson_policy import lesson_policy
@@ -94,13 +94,11 @@ def _birth_merge(
     The judge is the lesson model already loaded for the build; ``--lesson-merge-config`` sets
     its policy as it does for ``merge-lessons``.
     """
-    graph, encoder, sources = reach
     merging = lesson_merge_policy(getattr(args, "lesson_merge_config", None))
     merger = Merger(provider, merging, load_vocabulary())
 
     def birth(instance: str, born: dict[str, int]) -> dict[str, Any]:
-        rows = source_rows(sources, graph, instance, merging.source_rows, merging.row_characters)
-        return merge_born(MergeServices(graph, encoder, merger, rows), instance, born)
+        return merge_born(merge_services(reach, merger, instance), instance, born)
 
     return birth
 

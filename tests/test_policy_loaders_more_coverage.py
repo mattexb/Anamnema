@@ -19,7 +19,7 @@ from anamnema.briefing_change import rebuild_policy
 from anamnema.card_policy import CardPolicy, card_policy
 from anamnema.entity_link_policy import entity_link_policy
 from anamnema.ingest_config import archive_settings
-from anamnema.lesson_gate import routes_for, system_of
+from anamnema.lesson_gate import system_of
 from anamnema.memory_config import MemorySettings, RatingSettings, load_memory
 from anamnema.memory_rating import NoteRating, priority
 from anamnema.model_runtime import ModelRuntime, model_units
@@ -286,12 +286,3 @@ def test_web_notes_show_their_web_fields_and_mark_only_what_applies():
     unreplaced = {"kind": "web", "status": "outdated"}
     assert "outdated" in web_notes.web_line(unreplaced, "Tea.", "2026-12-01", policy)
     assert "replaced by" not in web_notes.web_line(unreplaced, "Tea.", "2026-12-01", policy)
-
-
-def test_routes_within_the_budget_are_all_kept_without_embedding():
-    routes = [{"condition": "a", "correction": "b"}, {"condition": "c", "exception": True}]
-
-    def forbidden(texts: list[str]) -> list[tuple[float, ...]]:
-        pytest.fail("no embedding is needed inside the budget")
-
-    assert routes_for(routes, (1.0,), 5, forbidden) == routes

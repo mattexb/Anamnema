@@ -26,6 +26,13 @@ class LessonRoute(StrictModel):
     exception: bool
 
 
+def lesson_text(statement: str, mechanism: str, routes: tuple[LessonRoute, ...]) -> str:
+    """The text a lesson is embedded from; every writer uses this one, so vectors compare."""
+    return " ".join(
+        [statement, mechanism, *(f"{route.condition} {route.correction}" for route in routes)]
+    )
+
+
 class LessonEpisode(StrictModel):
     """A judged event with the original note's own source records, not model-made citations."""
 

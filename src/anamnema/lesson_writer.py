@@ -14,7 +14,6 @@ from anamnema.concepts import (
     Concept,
     Vocabulary,
     guard,
-    load_vocabulary,
 )
 from anamnema.lesson_models import LessonContent, LessonEpisode, LessonRoute, validate_support
 from anamnema.lesson_policy import LessonPolicy
@@ -117,11 +116,10 @@ class JudgedLesson:
 
 @dataclass(frozen=True)
 class Judgement:
-    """One call's lessons, unresolved notes, and the proposals kept and rejected."""
+    """One call's lessons, unresolved notes, and the concept names it was refused."""
 
     lessons: list[JudgedLesson]
     unresolved: list[str]
-    proposals: list[Proposal]
     rejected: list[dict[str, Any]]
 
 
@@ -133,12 +131,9 @@ class LessonWriter:
         provider: LlamaProvider,
         policy: LessonPolicy,
         speech: SpeechPolicy | None = None,
-        vocabulary: Vocabulary | None = None,
     ) -> None:
         self.provider, self.policy = provider, policy
         self.speech = speech or speech_policy()
-        # The packaged activity list the guard checks a proposal against (concepts.json).
-        self.vocabulary = vocabulary or load_vocabulary()
         self.identity = digest(
             {
                 "model": provider.identity,
@@ -217,7 +212,6 @@ class LessonWriter:
         # Only the note-to-concept linker proposes a concept, as in the source project: it reads every
         # advice note, where the lesson writer sees one batch. A name the writer makes up is
         # refused, never stored.
-        proposals: list[Proposal] = []
         rejected = [
             {"id": name, "problems": ["the lesson writer does not propose concepts"]}
             for name in answer.proposed
@@ -238,7 +232,7 @@ class LessonWriter:
             )
         except ValidationError as exc:
             raise SetupError("lesson writer returned an invalid structured answer") from exc
-        return Judgement(lessons, unresolved, proposals, rejected)
+        return Judgement(lessons, unresolved, rejected)
 
     def _check_labels(
         self, answer: LessonAnswer, note_ids: dict[str, dict[str, Any]], old: dict[str, Any]

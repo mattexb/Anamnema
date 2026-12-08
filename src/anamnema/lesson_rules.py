@@ -113,16 +113,15 @@ def matches(rule: Rule, tool: str, target: Target) -> bool:
     return has_condition and all(checks)
 
 
-def fitting(
-    lessons: list[dict[str, Any]], tool: str, target: Target, proven_only: bool = True
-) -> dict[str, list[int]]:
-    """The lessons with a rule that fits this action, and the routes whose rules fit.
+def fitting(lessons: list[dict[str, Any]], tool: str, target: Target) -> dict[str, list[int]]:
+    """The lessons with a proven rule that fits this action, and the routes whose rules fit.
+
+    Only a rule a recorded test case has hit is used.
 
     Args:
         lessons: Lessons with their ``match_rules`` (``id`` and ``match_rules`` are enough).
         tool: The tool name of the call.
         target: The action as ``target_of`` read it.
-        proven_only: Only rules a recorded test case has hit (the live path).
 
     Returns:
         Lesson id to the indexes of its fitting routes.
@@ -130,7 +129,7 @@ def fitting(
     found: dict[str, list[int]] = {}
     for lesson in lessons:
         for rule in parse_rules(lesson.get("match_rules")):
-            if proven_only and not rule.proven:
+            if not rule.proven:
                 continue
             if matches(rule, tool, target):
                 found.setdefault(str(lesson["id"]), []).append(rule.route)

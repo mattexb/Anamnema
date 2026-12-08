@@ -71,10 +71,6 @@ def test_only_proven_rules_take_the_live_path() -> None:
     ]
     target = _bash(f"env -C {TOOLS} ./check")
     assert fitting(lessons, "Bash", target) == {"lesson-bg": [0]}
-    assert fitting(lessons, "Bash", target, proven_only=False) == {
-        "lesson-bg": [0],
-        "lesson-new": [0],
-    }
 
 
 def test_unreadable_rules_are_skipped_never_an_error() -> None:

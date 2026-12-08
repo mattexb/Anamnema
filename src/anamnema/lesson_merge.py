@@ -37,6 +37,7 @@ from anamnema.lesson_models import (
     LessonJudgement,
     LessonRoute,
     LessonWrite,
+    lesson_text,
 )
 from anamnema.lesson_search import LessonSearch
 from anamnema.llama_provider import LlamaProvider, structured
@@ -559,13 +560,7 @@ def _merge_judgement(
                     json.dumps({k: stored[k] for k in EPISODE_FIELDS})
                 ),
             )
-    text = " ".join(
-        [
-            merge.statement,
-            merge.mechanism,
-            *(f"{route.condition} {route.correction}" for route in merge.routes),
-        ]
-    )
+    text = lesson_text(merge.statement, merge.mechanism, merge.routes)
     document = LessonDocument(
         id=str(kept["lesson_id"]),
         statement=merge.statement,

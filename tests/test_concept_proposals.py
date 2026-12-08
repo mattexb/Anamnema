@@ -63,7 +63,6 @@ def test_the_lesson_writer_proposes_nothing_and_a_made_up_name_is_left_off(write
     body["proposed"] = {NAME: PROPOSAL}
     model.chat_replies.append(completion(json.dumps(body)))
     judged = generator.judged("owner", notes(), [], [])
-    assert judged.proposals == []
     assert judged.rejected[0]["id"] == NAME
     assert "does not propose" in judged.rejected[0]["problems"][0]
     assert judged.lessons[0].content.concepts == ()
