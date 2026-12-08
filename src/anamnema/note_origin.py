@@ -12,9 +12,9 @@ from __future__ import annotations
 import json
 from datetime import date
 from functools import cache
-from importlib.resources import files
 from typing import Any
 
+from anamnema import settings_files
 from anamnema.facets import FacetPolicy, facet_policy
 from anamnema.setup_config import SetupError, StrictModel
 
@@ -36,7 +36,7 @@ def origin_policy() -> OriginPolicy:
         SetupError: When it cannot be read or does not validate.
     """
     try:
-        text = files("anamnema").joinpath("config/origin.json").read_text(encoding="utf-8")
+        text = settings_files.text("origin.json")
         return OriginPolicy.model_validate_json(json.dumps(json.loads(text)["origin"]))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SetupError(f"invalid origin policy ({type(exc).__name__})") from exc

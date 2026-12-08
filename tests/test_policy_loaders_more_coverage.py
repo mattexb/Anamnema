@@ -57,14 +57,7 @@ def test_every_policy_loader_names_failures_as_setup_errors(loader, content, tmp
 
 @pytest.mark.parametrize("text", ["{}", "[]", '"notes"'], ids=["no-notes", "list", "string"])
 def test_web_notes_policy_failure_is_a_setup_error(monkeypatch: pytest.MonkeyPatch, text: str):
-    class Broken:
-        def joinpath(self, name: str) -> Broken:
-            return self
-
-        def read_text(self, encoding: str) -> str:
-            return text
-
-    monkeypatch.setattr(web_notes, "files", lambda package: Broken())
+    monkeypatch.setattr(web_notes.settings_files, "text", lambda _name: text)
     web_notes.web_notes_policy.cache_clear()
     try:
         with pytest.raises(SetupError, match="invalid web notes policy"):

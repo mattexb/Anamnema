@@ -4,12 +4,12 @@ import hashlib
 import os
 import urllib.request
 from http.client import HTTPMessage
-from importlib.resources import files
 from pathlib import Path
 from typing import IO, Annotated, Self
 
 from pydantic import Field, HttpUrl, ValidationError, model_validator
 
+from anamnema import settings_files
 from anamnema.archive_models import digest
 from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.resource_transfer import DownloadInterrupted, DownloadRejected, resume_transfer
@@ -54,11 +54,7 @@ class ModelCatalog(StrictModel):
 def model_catalog(path: Path | None = None) -> ModelCatalog:
     """Only the tested encoder/reranker; the operator supplies the notes model separately."""
     try:
-        raw = (
-            path.read_bytes()
-            if path
-            else files("anamnema").joinpath("config/model_assets.json").read_bytes()
-        )
+        raw = path.read_bytes() if path else settings_files.text("model_assets.json").encode()
         return ModelCatalog.model_validate_json(raw)
     except (OSError, ValidationError) as exc:
         raise SetupError("model asset catalog cannot be read or validated") from exc

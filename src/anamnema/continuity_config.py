@@ -1,12 +1,12 @@
 """Explicit deployment paths and complete nonsecret lifecycle policy."""
 
 import re
-from importlib.resources import files
 from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, ValidationError, model_validator
 
+from anamnema import settings_files
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig
 
@@ -100,11 +100,7 @@ class ContinuityPolicy(StrictModel):
 def continuity_policy(path: Path | None = None) -> ContinuityPolicy:
     """Load packaged policy without reading any native/private installation settings."""
     try:
-        raw = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/continuity.json").read_text(encoding="utf-8")
-        )
+        raw = path.read_text(encoding="utf-8") if path else settings_files.text("continuity.json")
         return ContinuityPolicy.model_validate_json(raw)
     except (OSError, ValidationError, re.error) as exc:
         raise SetupError(f"invalid continuity policy ({type(exc).__name__})") from exc

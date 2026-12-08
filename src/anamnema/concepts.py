@@ -18,10 +18,10 @@ import re
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
+from anamnema import settings_files
 from anamnema.setup_config import SetupError
 
 WRITE_TOOLS = frozenset({"Edit", "Write", "NotebookEdit"})
@@ -235,11 +235,7 @@ def _strings(value: object) -> tuple[str, ...]:
 def load_vocabulary(path: Path | None = None) -> Vocabulary:
     """The vocabulary file: an explicit path, or the packaged generic list."""
     try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/concepts.json").read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8") if path else settings_files.text("concepts.json")
         raw = cast(dict[str, Any], json.loads(text))
         items = cast(dict[str, dict[str, Any]], raw["concepts"])
         concepts = {

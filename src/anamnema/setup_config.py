@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import json
-from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from anamnema import settings_files
 from anamnema.setup_choices import SetupChoices
+from anamnema.setup_error import SetupError
 
 Nonempty = Annotated[str, Field(min_length=1)]
 Port = Annotated[int, Field(ge=1, le=65535)]
-
-
-class SetupError(ValueError):
-    """Setup cannot safely interpret an input or perform the requested operation."""
 
 
 class StrictModel(BaseModel):
@@ -28,18 +25,16 @@ class StrictModel(BaseModel):
 def load_policy[M: BaseModel](
     model: type[M], name: str, path: Path | None, error: str, section: str | None = None
 ) -> M:
-    """The policy at ``path``, else the packaged ``config/<name>``, validated as ``model``.
+    """The policy at ``path``, else the setting ``<name>`` in effect, validated as ``model``.
+
+    The setting in effect is the user's edit over the packaged default (``settings_files``).
 
     With ``section``, only that key of the file is the policy. Any read, decode, missing
     section or validation failure is a ``SetupError`` with ``error``, where ``{kind}`` names
     the exception type; the original stays chained.
     """
     try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath(f"config/{name}").read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8") if path else settings_files.text(name)
         if section is not None:
             text = json.dumps(json.loads(text)[section])
         return model.model_validate_json(text)
@@ -156,7 +151,7 @@ def load_config(path: Path | None = None) -> SetupConfig:
         text = (
             path.read_text(encoding="utf-8")
             if path is not None
-            else files("anamnema").joinpath("config/setup.json").read_text(encoding="utf-8")
+            else settings_files.text("setup.json")
         )
         return parse_config(text)
     except (OSError, UnicodeError) as exc:

@@ -25,12 +25,12 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field, JsonValue
 
+from anamnema import settings_files
 from anamnema.archive_models import Record, digest
 from anamnema.archive_mongo import MongoArchive
 from anamnema.facets import facet_policy, facets_of
@@ -70,11 +70,7 @@ def web_store_policy(path: Path | None = None) -> WebStorePolicy:
         SetupError: When it cannot be read or does not validate.
     """
     try:
-        text = (
-            path.read_text(encoding="utf-8")
-            if path
-            else files("anamnema").joinpath("config/web.json").read_text(encoding="utf-8")
-        )
+        text = path.read_text(encoding="utf-8") if path else settings_files.text("web.json")
         policy = WebStorePolicy.model_validate_json(json.dumps(json.loads(text)["store"]))
         re.compile(policy.page_date_pattern)
     except (OSError, ValueError, KeyError, re.error) as exc:
