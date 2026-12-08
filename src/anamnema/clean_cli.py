@@ -68,7 +68,7 @@ def _judge(args: argparse.Namespace, policy: MergePolicy) -> MergeJudge:
         raise SetupError("clean --apply needs --merge-model-file, the store-time merge's model")
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     config = extraction_config(args.extraction_config)
-    return MergeJudge(local_model(setup, archive, config, args.merge_model_file), policy)
+    return MergeJudge(local_model(setup, archive, config, args.merge_model_file, "merge"), policy)
 
 
 def run_clean(

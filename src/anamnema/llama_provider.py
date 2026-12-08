@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 from anamnema.archive_models import canonical, digest
 from anamnema.extraction_config import ExtractionConfig
 from anamnema.model_attestation import RemoteModelAttestation, read_attestation
+from anamnema.model_provider import Provider
 from anamnema.readiness import ServiceNotReady
 from anamnema.setup_config import Endpoint, SetupError
 
@@ -218,7 +219,7 @@ def _stamp(stat: os.stat_result) -> tuple[int, int, int, int]:
 
 
 def structured[A: BaseModel](
-    provider: LlamaProvider,
+    provider: Provider,
     content: str,
     answer: type[A],
     request: tuple[Mapping[str, JsonValue], int],

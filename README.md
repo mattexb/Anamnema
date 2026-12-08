@@ -136,7 +136,7 @@ The road runs A to H, then back into the next conversation.
 
 <details>
 <summary>Write short, cited notes</summary>
-<p>The extraction model produces notes with their kind and exact source rows. Each completed chunk is saved immediately. Failures remain visible and resumable. With an API model, you name the model explicitly.</p>
+<p>The extraction model produces notes with their kind and exact source rows. Each completed chunk is saved immediately. Failures remain visible and resumable.</p>
 </details>
 
 #### C. Put Notes Into the Graph
@@ -302,13 +302,17 @@ What you can do with it then:
 - [Search, open the source and correct](docs/MEMORY.md) a note; read [cards and briefings](docs/BRIEFINGS.md).
 - Keep [continuity](docs/CONTINUITY.md) when Claude Code shortens or restarts a conversation.
 - Run and check it day to day: [operations](docs/OPERATIONS.md).
+- See and change your settings, check that every part is healthy and choose the model for each job: `anamnema settings` and `anamnema doctor` ([setup, step 7](docs/SETUP.md)).
 - Try it on a [synthetic session](examples/synthetic-homelab/README.md) first.
 
 ## What will you need?
 
 - **Debian 13 (trixie)**, one machine, native services (no containers).
 - A non-root desktop user with `sudo` that works without a password prompt, a running user service manager (systemd's per-user services) and an unlocked login keyring (the desktop store that holds passwords; see the [keyring guide](docs/KEYRING.md)).
-- Claude Code, logged in as that user.
+- Claude Code, logged in as that user, with a Claude plan or an API account: Anamnema's own
+  jobs (briefings, facts from web pages, compaction snapshots) run on the same Claude your
+  conversations already use.
+- Conversations in English: the prompts and word lists are English-only for now.
 - MongoDB and Neo4j **not** already installed: the installer installs and configures its own.
 - GPU drivers, if you use a GPU, are yours to install.
 
@@ -317,17 +321,18 @@ Neo4j keeps the connections between notes, sources and subjects. Two small
 models can run on the CPU: e5-small-v2 turns text into numbers that capture its
 meaning for search (the **encoder**); MiniLM compares a question with the found
 notes to put the most relevant first (the **reranker**). A separate model writes
-the notes, either on your GPU or through a model provider's API.
+the notes, on your machine by default. Any job can run on a model of your own
+instead, behind an OpenAI-style chat API (a provider's or one you host): choose it
+for each job on the settings page (`anamnema settings`, Models), where a connection
+test shows whether the model answers in the form the job needs.
 
-With the notes model on an API, the whole stack runs in **16 GB of system RAM**
-and needs no GPU. With a local notes model, Anamnema uses **Gemma 4 12B at 4-bit
+The notes model is **Gemma 4 12B at 4-bit
 precision** (a compact form of the model): Google's
 [QAT Q4_0 model file](https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/blob/main/gemma-4-12b-it-qat-q4_0.gguf)
 is 6.98 GB, plus working memory for the conversation it reads.
 
 | Setup | Notes model | What it gives |
 | --- | --- | --- |
-| API for notes; 16 GB system RAM | At the provider | Databases, encoder and reranker on the CPU |
 | One GPU with 8 GB (RX 580); 16 GB+ system RAM | Gemma 4 12B, all on the GPU | 13-17 tokens/s while writing notes |
 | One GPU with 12-16 GB; 16 GB+ system RAM | Gemma 4 12B with room to spare | More working memory for long conversations |
 | Two GPUs with 8 GB each; 16 GB+ system RAM | One Gemma worker per card | Two conversations processed at once |
@@ -338,7 +343,9 @@ On Apple Silicon the [CPU and GPU share memory](https://developer.apple.com/docu
 so the model, the databases and everything else draw from one pool. The
 installer itself targets Debian 13.
 
-The GPU figures come from llama.cpp with Vulkan (a GPU compute interface), one
+The speeds are measured on our own test machine, two RX 580 cards; the other rows
+are estimated from memory sizes, not measured. The minimum we have tested is one
+machine with 16 GB of system RAM and one 8 GB GPU. The GPU figures come from llama.cpp with Vulkan (a GPU compute interface), one
 worker per card, all model layers on the GPU, batch 2,048 with processing
 batches of 512, flash attention on, a 16-bit conversation cache, thinking mode
 off, 8,192 tokens of conversation capacity and about 12,000 characters per
@@ -350,10 +357,13 @@ Running a different card or a Mac? Share the model file, memory, conversation
 capacity, software version and measured time in
 [Discussions](https://github.com/mattexb/Anamnema/discussions).
 
-Everything runs on your machine by default. If you choose an external model
-API, the text the notes model reads goes to that provider. Anamnema keeps memory
-outside the model: it never changes the model's weights (the numbers it learned
-in training).
+What runs where: the databases, the encoder, the reranker and the notes model run
+on your machine. The jobs that need a larger model (briefings, facts from web pages,
+compaction snapshots) run on Claude, the same provider your conversations already go
+to, so the text of those jobs goes there too; a job moved to an API model sends its
+text to that service instead. A setup with every model on your own machine works in
+theory but is not covered yet. Anamnema keeps memory outside the
+model: it never changes the model's weights (the numbers it learned in training).
 
 ## What do you see that we have missed?
 

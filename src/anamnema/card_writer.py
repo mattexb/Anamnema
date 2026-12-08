@@ -7,7 +7,8 @@ from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.card_policy import CardPolicy
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
+from anamnema.model_provider import Provider
 from anamnema.setup_config import Nonempty, StrictModel
 
 
@@ -37,7 +38,7 @@ class WrittenCard:
 class CardWriter:
     """The same source algorithm with public strict output and transport identity."""
 
-    def __init__(self, provider: LlamaProvider, policy: CardPolicy) -> None:
+    def __init__(self, provider: Provider, policy: CardPolicy) -> None:
         self.provider, self.policy = provider, policy
         self.identity = digest(
             {"model": provider.identity, "policy": policy.model_dump(mode="json")}

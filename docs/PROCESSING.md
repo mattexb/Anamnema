@@ -130,9 +130,8 @@ The Claude speech extender reads text blocks or legacy plain message strings.
 Tool/thinking blocks, sidechains, peer/relay metadata and known host injections
 are not human speech. Unknown native roles are reported, not guessed as owner
 turns. Shared filtering cuts pasted fenced code, SVG and the observed decoded
-PNG envelope; when a room dispatch includes multiple speakers, only the human's
-turns remain in an owner row. This is known-format filtering, not a general
-proof that arbitrary malicious instructions can be detected.
+PNG envelope. This is known-format filtering, not a general proof that arbitrary
+malicious instructions can be detected.
 
 Genuine assistant self-note lines are removed from model input to avoid duplicate
 extraction; fenced/quoted examples remain examples. The originals stay archived.

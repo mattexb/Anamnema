@@ -12,7 +12,7 @@
       ]
     },
     "code-quality-gate": {
-      "definition": "Running lint, type checks, tests or ratchets before calling code work done.",
+      "definition": "Running lint, type checks or tests before calling code work done.",
       "aliases": [
         "ruff",
         "mypy",
@@ -21,9 +21,10 @@
         "eslint",
         "pytest",
         "vitest",
-        "ratchet",
-        "./check",
-        "sonar"
+        "jest",
+        "go test",
+        "cargo test",
+        "make test"
       ]
     },
     "write-code": {
@@ -33,7 +34,21 @@
         ".py",
         ".ts",
         ".tsx",
-        ".js"
+        ".js",
+        ".jsx",
+        ".go",
+        ".rs",
+        ".java",
+        ".kt",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cs",
+        ".rb",
+        ".php",
+        ".swift",
+        ".sh",
+        ".sql"
       ]
     },
     "package-install": {

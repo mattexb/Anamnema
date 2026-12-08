@@ -28,8 +28,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
-from anamnema import config_cli, doctor, settings_files
+from anamnema import config_cli, doctor, model_choice, settings_files
+from anamnema.local_model import keyring_lookup
 from anamnema.setup_config import SetupError
 
 COOKIE = "anamnema-settings"
@@ -48,11 +50,12 @@ class Field:
 
 @dataclass(frozen=True)
 class Prompt:
-    """One prompt: the file holding it, the job it does and the model that runs it."""
+    """One prompt: the file holding it, what it does, and the job whose model runs it (none: the
+    snapshot worker, which is the installed Claude command line)."""
 
     file: str
-    job: str
-    model: str
+    does: str
+    job: str | None
 
 
 SECTIONS: dict[str, tuple[Field, ...]] = {
@@ -88,11 +91,24 @@ SECTIONS: dict[str, tuple[Field, ...]] = {
     ),
 }
 PROMPTS = (
-    Prompt("notes_prompt.txt", "Write notes from a conversation", "the local notes model"),
-    Prompt("snapshot_prompt.txt", "Write the compaction snapshot", "the assistant's model"),
-    Prompt("web_extract_prompt.txt", "Take facts from a web page", "the assistant's model"),
-    Prompt("web_review_prompt.txt", "Review the facts taken from a page", "the assistant's model"),
+    Prompt("notes_prompt.txt", "Write notes from a conversation", "notes"),
+    Prompt("snapshot_prompt.txt", "Write the compaction snapshot", None),
+    Prompt("web_extract_prompt.txt", "Take facts from a web page", "web-facts"),
+    Prompt("web_review_prompt.txt", "Review the facts taken from a page", "web-facts"),
 )
+JOBS = {
+    "notes": "Write notes from a conversation",
+    "merge": "Find notes that repeat each other",
+    "cards": "Write the cards about people and things",
+    "lessons": "Turn corrections into lessons",
+    "lesson-merge": "Join lessons that are one",
+    "concept-links": "Link lessons to activities",
+    "entity-links": "Link notes to the people and things they name",
+    "naming": "Name the subjects notes gather under",
+    "briefing": "Write briefings",
+    "web-facts": "Take facts from web pages",
+    "card-growth": "Grow cards from what the owner says",
+}
 TITLES = {"general": "General", "claude-code": "Claude Code"}
 
 
@@ -101,6 +117,13 @@ def _value(field: Field) -> Any:
     for part in field.key.split("."):
         value = value[part]
     return value
+
+
+def _runs(prompt: Prompt) -> str:
+    """The model that runs ``prompt``, as the user named it."""
+    if prompt.job is None:
+        return "the installed Claude command line (the snapshot worker)"
+    return model_choice.model_choice().jobs[prompt.job]
 
 
 def _shown(value: Any) -> str:
@@ -120,6 +143,48 @@ async def _form(request: Request) -> dict[str, str]:
     """A posted form's fields; the page's forms are plain and URL-encoded, one value each."""
     body = (await request.body()).decode("utf-8", errors="replace")
     return {name: values[-1] for name, values in parse_qs(body, keep_blank_values=True).items()}
+
+
+def _change_models(form: dict[str, str]) -> dict[str, Any]:
+    """One change to the model choice, kept only when the whole choice still validates; a
+    connection check changes nothing."""
+    action = form.get("action", "")
+    edit = settings_files.changes("models.json")
+    edit = dict(edit) if isinstance(edit, dict) else {}
+    models = dict(edit.get("models") or {})
+    jobs = dict(edit.get("jobs") or {})
+    if action == "check":
+        model = model_choice.model_choice().models.get(form.get("name", ""))
+        if not isinstance(model, model_choice.ApiModel):
+            raise SetupError("only an API model can be checked here")
+        token = keyring_lookup(argparse.Namespace())(model.keyring_entry, model.keyring_field)
+        provider = model_choice.ApiProvider(model, token)
+        return {"checked": form["name"], "result": model_choice.check(provider)}
+    if action == "job":
+        jobs[form.get("job", "")] = form.get("model", "")
+    elif action == "add":
+        models[form.get("name", "")] = {
+            "kind": "api",
+            "url": form.get("url", ""),
+            "model": form.get("model", ""),
+            "keyring_entry": form.get("keyring_entry", ""),
+            "keyring_field": form.get("keyring_field", ""),
+        }
+    elif action == "remove":
+        models.pop(form.get("name", ""), None)
+    else:
+        raise SetupError("unknown change")
+    candidate = {**edit, "models": models, "jobs": jobs}
+    shipped = json.loads(settings_files.packaged_text("models.json"))
+    try:
+        model_choice.ModelChoice.model_validate_json(
+            json.dumps(settings_files.merged(shipped, candidate))
+        )
+    except ValidationError as exc:
+        reason = exc.errors()[0].get("msg", "invalid")
+        raise SetupError(f"not saved: {reason}") from exc
+    settings_files.save("models.json", candidate)
+    return {"saved": True}
 
 
 def create_settings_app(key: str) -> FastAPI:
@@ -205,7 +270,8 @@ def create_settings_app(key: str) -> FastAPI:
     @app.get("/prompts", response_class=HTMLResponse)
     def prompts(request: Request) -> HTMLResponse:
         rows = [
-            {"prompt": p, "changed": settings_files.source(p.file) is not None} for p in PROMPTS
+            {"prompt": p, "changed": settings_files.source(p.file) is not None, "runs": _runs(p)}
+            for p in PROMPTS
         ]
         return page(request, "prompts.html", current="prompts", rows=rows)
 
@@ -233,6 +299,7 @@ def create_settings_app(key: str) -> FastAPI:
             "prompt.html",
             current="prompts",
             prompt=chosen,
+            runs=_runs(chosen),
             text=text,
             diff=diff,
             changed=settings_files.source(file) is not None,
@@ -246,9 +313,38 @@ def create_settings_app(key: str) -> FastAPI:
         settings_files.save(file, text if text.endswith("\n") else text + "\n")
         return RedirectResponse(f"/prompts/{file}", status_code=303)
 
+    def models_page(request: Request, **said: Any) -> HTMLResponse:
+        choice = model_choice.model_choice()
+        rows = [
+            {
+                "job": job,
+                "does": does,
+                "model": choice.jobs[job],
+                "fits": [
+                    name
+                    for name, model in choice.models.items()
+                    if model.kind == "api"
+                    or (model.kind == "local") == (job in model_choice.LOCAL_JOBS)
+                ],
+            }
+            for job, does in JOBS.items()
+        ]
+        return page(
+            request, "models.html", current="models", rows=rows, models=choice.models, **said
+        )
+
     @app.get("/models", response_class=HTMLResponse)
     def models(request: Request) -> HTMLResponse:
-        return page(request, "models.html", current="models", prompts=PROMPTS)
+        return models_page(request)
+
+    @app.post("/models", response_class=HTMLResponse)
+    async def change_models(request: Request) -> HTMLResponse:
+        form = await _form(request)
+        try:
+            said = _change_models(form)
+        except (SetupError, ValueError) as exc:
+            return models_page(request, error=str(exc))
+        return models_page(request, **said)
 
     return app
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<h1 class="title">{{ prompt.job }}</h1>
-<p class="muted">Runs on {{ prompt.model }}. File: <code>{{ prompt.file }}</code>{% if changed %} · <span class="badge">changed</span>{% endif %}</p>
+<h1 class="title">{{ prompt.does }}</h1>
+<p class="muted">Runs on {{ runs }}; change it under Models. File: <code>{{ prompt.file }}</code>{% if changed %} · <span class="badge">changed</span>{% endif %}</p>
 <form class="stack" method="post" action="/prompts/{{ prompt.file }}">
   <label class="muted text-sm" for="text">Prompt text</label>
   <textarea class="editor" id="text" name="text" rows="30">{{ text }}</textarea>

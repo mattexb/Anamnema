@@ -8,6 +8,7 @@ from anamnema.archive_models import digest
 from anamnema.binding import bindings
 from anamnema.chunks import Chunk, chunks, estimated_tokens
 from anamnema.ingest_config import archive_settings
+from anamnema.model_choice import model_choice
 from anamnema.notes_policy import notes_policy
 from anamnema.process_apply import apply
 from anamnema.processing import Window, prepare
@@ -19,7 +20,8 @@ from anamnema.substrates.claude_speech import ClaudeSpeechReader
 
 def run_process(args: argparse.Namespace) -> dict[str, JsonValue]:
     """Prepare common closed stretches; only explicit apply accesses infrastructure."""
-    if args.apply and args.model_file is None:
+    local = model_choice().model_for("notes").kind == "local"
+    if args.apply and local and args.model_file is None:
         raise SetupError("process --apply requires --model-file; dry-run never calls a model")
     policy = speech_policy(args.speech_config)
     notes = notes_policy(args.notes_config)

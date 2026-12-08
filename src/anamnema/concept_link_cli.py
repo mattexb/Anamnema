@@ -60,7 +60,9 @@ def concept_linker_for(
     chosen = model or getattr(args, "model_file", None)
     if chosen is None:
         return None
-    provider = local_model(setup, archive, extraction_config(args.extraction_config), chosen)
+    provider = local_model(
+        setup, archive, extraction_config(args.extraction_config), chosen, "concept-links"
+    )
     policy = concept_link_policy(getattr(args, "concept_links_config", None))
     return ConceptLinker(provider, policy, speech_policy(args.speech_config))
 

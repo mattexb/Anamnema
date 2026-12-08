@@ -11,7 +11,7 @@ from pydantic import JsonValue
 
 from anamnema.chunks import Chunk
 from anamnema.extraction_store import AttemptState, ExtractionStore
-from anamnema.llama_provider import LlamaProvider
+from anamnema.model_provider import Provider
 from anamnema.notes_request import render, request_body, run_identity
 from anamnema.notes_response import Response, validate_response
 from anamnema.processing import Window
@@ -29,7 +29,7 @@ class SlowChunk(SetupError):
 class Extractor:
     """Reuse only checked results; no in-memory success without persisted read-back."""
 
-    def __init__(self, provider: LlamaProvider, store: ExtractionStore) -> None:
+    def __init__(self, provider: Provider, store: ExtractionStore) -> None:
         self.provider = provider
         self.store = store
         self.run_key = run_identity(provider.identity, store.notes, store.speech)

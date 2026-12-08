@@ -35,7 +35,7 @@ from anamnema.card_rating import CardRanker
 from anamnema.entity_link_graph import EntityLinkGraph
 from anamnema.graph_store import GraphStore
 from anamnema.marked_capture import CaptureMark
-from anamnema.native_judge import NativeJudge
+from anamnema.native_judge import Judge
 from anamnema.setup_config import SetupError, StrictModel, load_policy
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
@@ -198,7 +198,7 @@ class CardGrowth:
     def __init__(
         self,
         store: GraphStore,
-        judge: NativeJudge,
+        judge: Judge,
         policies: tuple[CardPolicy, GrowthPolicy, SpeechPolicy],
         instance: str,
     ) -> None:

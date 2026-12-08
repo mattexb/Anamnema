@@ -16,7 +16,7 @@ from pydantic import JsonValue, TypeAdapter
 from anamnema.archive_models import canonical
 from anamnema.briefing_models import BriefClaim, BriefDisposition, BriefLedger, ClaimKind
 from anamnema.briefing_policy import BriefingPolicy
-from anamnema.native_judge import NativeJudge
+from anamnema.native_judge import Judge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 JSON_VALUE = TypeAdapter(JsonValue)
@@ -50,7 +50,7 @@ def room(policy: BriefingPolicy, header: str) -> int:
 
 
 def condense(
-    subject: str, ledger: BriefLedger, policy: BriefingPolicy, judge: NativeJudge, header: str
+    subject: str, ledger: BriefLedger, policy: BriefingPolicy, judge: Judge, header: str
 ) -> Condensed | None:
     """Ask once; validate citations against the draft; bind carries to accepted claims only."""
     drafts = list(ledger.claims)

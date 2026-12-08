@@ -1,15 +1,57 @@
 {% extends "base.html" %}
 {% block body %}
 <h1 class="title">Models</h1>
-<p class="muted">Which model runs each prompt, as installed. Choosing another model for a prompt comes in a later version.</p>
+<p class="muted">Which model runs each job. A notes job runs on the local model or an API model; a reading job on Claude or an API model. Keys stay in the keyring: name the entry and field that hold one.</p>
+{% if error %}<p class="message fail" role="alert">{{ error }}</p>{% endif %}
+{% if saved %}<p class="message ok" role="status">Saved.</p>{% endif %}
+{% if checked %}<p class="message" role="status">{{ checked }}: {{ result }}</p>{% endif %}
+<h2 class="subtitle">Jobs</h2>
+<div class="stack">
+  {% for row in rows %}
+  <form class="setting" method="post" action="/models">
+    <input type="hidden" name="action" value="job">
+    <input type="hidden" name="job" value="{{ row.job }}">
+    <label class="stack-tight" for="job-{{ row.job }}"><strong>{{ row.does }}</strong></label>
+    <div class="row">
+      <select class="input" id="job-{{ row.job }}" name="model">
+        {% for name in row.fits %}<option value="{{ name }}"{% if name == row.model %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <button class="button" type="submit">Save</button>
+    </div>
+  </form>
+  {% endfor %}
+</div>
+<h2 class="subtitle">Models</h2>
 <ul class="stack lines">
-  {% for prompt in prompts %}
+  {% for name, model in models.items() %}
   <li class="status-line">
     <span class="stack-tight">
-      <strong>{{ prompt.job }}</strong>
-      <span class="muted text-sm">{{ prompt.model }}</span>
+      <strong>{{ name }}</strong>
+      <span class="muted text-sm">{% if model.kind == "local" %}the notes model installed on this machine{% elif model.kind == "claude" %}the installed Claude command line{% else %}{{ model.model }} at {{ model.url }}, key in the keyring entry {{ model.keyring_entry }} ({{ model.keyring_field }}){% endif %}</span>
+      {% if model.kind == "api" %}
+      <span class="row">
+        <form method="post" action="/models"><input type="hidden" name="action" value="check"><input type="hidden" name="name" value="{{ name }}"><button class="button quiet" type="submit">Test the connection</button></form>
+        <form method="post" action="/models"><input type="hidden" name="action" value="remove"><input type="hidden" name="name" value="{{ name }}"><button class="button quiet" type="submit">Remove</button></form>
+      </span>
+      {% endif %}
     </span>
   </li>
   {% endfor %}
 </ul>
+<h2 class="subtitle">Add an API model</h2>
+<form class="setting" method="post" action="/models">
+  <input type="hidden" name="action" value="add">
+  <label class="stack-tight" for="add-name"><strong>Name</strong><span class="muted text-sm">How the jobs above will refer to it.</span></label>
+  <input class="input" id="add-name" name="name">
+  <label class="stack-tight" for="add-url"><strong>Address</strong><span class="muted text-sm">The https address of an OpenAI-style chat API, such as https://api.example.com/v1.</span></label>
+  <input class="input" id="add-url" name="url">
+  <label class="stack-tight" for="add-model"><strong>Model</strong><span class="muted text-sm">The model name the service expects.</span></label>
+  <input class="input" id="add-model" name="model">
+  <label class="stack-tight" for="add-entry"><strong>Keyring entry and field</strong><span class="muted text-sm">Where the key is kept; the key itself is never written here.</span></label>
+  <div class="row">
+    <input class="input" id="add-entry" name="keyring_entry">
+    <input class="input" name="keyring_field" aria-label="Keyring field">
+  </div>
+  <button class="button" type="submit">Add</button>
+</form>
 {% endblock %}

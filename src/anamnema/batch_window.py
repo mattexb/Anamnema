@@ -11,8 +11,8 @@ from anamnema.binding import bindings
 from anamnema.chunks import Chunk, chunks
 from anamnema.extraction_store import ExtractionStore
 from anamnema.extractor import Extractor
-from anamnema.llama_provider import LlamaProvider
 from anamnema.memory_loader import MemoryLoader
+from anamnema.model_provider import Provider
 from anamnema.notes_request import run_identity
 from anamnema.processing import Window
 from anamnema.setup_config import SetupConfig, SetupError
@@ -26,7 +26,7 @@ class WindowStages:
         self,
         archive: ArchiveWindow,
         extraction: ExtractionStore,
-        provider: LlamaProvider,
+        provider: Provider,
         loader: MemoryLoader,
         deployment: SetupConfig,
     ) -> None:

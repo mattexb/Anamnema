@@ -371,7 +371,33 @@ identity, snapshot and briefing files there, and without the rules Claude Code w
 on every session, or refuse when it runs without a terminal (`claude -p`). A rule you
 already had stays yours.
 
-### 7. Uninstall
+`anamnema doctor` checks every part live (settings, models, memory service,
+databases, background services, hooks, the finishing timer) and prints one line
+each, with the Anamnema command that fixes a failing one; it changes nothing.
+
+### 7. Change settings later
+
+Your changes live in `~/.config/anamnema/settings/` (or `$XDG_CONFIG_HOME/anamnema/settings`,
+or `$ANAMNEMA_SETTINGS`): a file there holds only what you changed, over the shipped
+default of the same name, so an upgrade brings its new defaults and keeps your changes.
+
+- `anamnema settings` opens a page on this machine only (the printed address carries a
+  one-time key): Health (the doctor lines), General (names, context size, oddity
+  report), Claude Code (the foreground test-run warning and your own test runners),
+  Models and Prompts. Every change is checked before it is saved, and "Back to
+  original" restores the shipped value, keeping yours as a dated backup.
+- `anamnema config show [NAME]`, `config set NAME KEY VALUE` (or `--file F` for a
+  prompt) and `config reset NAME [KEY]` do the same from the terminal.
+- **Models:** each job (writing notes, briefings, facts from web pages and the rest)
+  runs on the installed local notes model or Claude by default, or on a model of
+  yours behind an OpenAI-style chat API. Add it on the Models page with its address,
+  model name and the keyring entry and field that hold its key (the key itself is
+  never written to a file), then test the connection.
+- `anamnema setup --wizard` asks your name and your assistant's, the context size of
+  the assistant's model (200k or 1M) and whether to warn on foreground test runs, and
+  saves the answers there.
+
+### 8. Uninstall
 
 ```sh
 anamnema uninstall --profile "$C/installation.json"
@@ -563,7 +589,8 @@ revision, use a different filename.
 
 ## Configuration
 
-Packaged defaults live in `src/anamnema/config/`. `--config` reads a complete
+Packaged defaults live in `src/anamnema/config/`; your changes over them live in
+the settings folder (step 7 above). `--config` reads a complete
 replacement, never a hidden merge. Unknown fields, wrong types, non-loopback
 service hosts, invalid or duplicate ports, relative paths and `..` fail
 validation, and error output omits the supplied values.

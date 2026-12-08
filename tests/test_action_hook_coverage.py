@@ -72,7 +72,7 @@ def test_an_answer_whose_lists_are_not_lists_records_no_concepts(
     def ask(*_args: Any) -> dict[str, Any]:
         return {"lessons": [], "advised": "write-code", "fired": {"write-code": 1}}
 
-    stream = _payload(tmp_path, "Bash", {"command": "./check"}, session_id="s1")
+    stream = _payload(tmp_path, "Bash", {"command": "uv run pytest -q"}, session_id="s1")
     out = run_action(stream, deployment, action_hook_policy(), ask)
     assert out["hookSpecificOutput"]["additionalContext"].startswith("Foreground gate")
     state = load_session(tmp_path / "s" / "s1.recall.json")

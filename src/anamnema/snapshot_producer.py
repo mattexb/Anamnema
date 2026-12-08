@@ -56,7 +56,9 @@ class SnapshotProducer:
     ) -> None:
         self.core, self.policy, self.worker, self.speech = core, policy, worker, speech
 
-    def produce(self, session: str, transcript: Path, trigger: str) -> dict[str, Any]:
+    def produce(
+        self, session: str, transcript: Path, trigger: str, project: Path | None = None
+    ) -> dict[str, Any]:
         """Keep prior state on transport/validation failure, and clean all private inputs."""
         fileset = StateFiles(self.core.config, self.core.policy, session)
         if trigger not in self.policy.allowed_triggers:
@@ -104,9 +106,11 @@ class SnapshotProducer:
                 command, self.worker, self.policy, registry=self.worker.registry, record=record
             )
             _body(body, self.policy)
+        # The session's own project; a manual run that names none leaves the line out.
+        where = f"Project: {project}\n" if project else ""
         envelope = (
             f"{self.core.policy.snapshot_marker}\nInstance-ID: {self.core.config.instance}\n"
-            f"Session-ID: {session}\nTrigger: {trigger}\nProject: {self.worker.cwd}\n\n{body}\n"
+            f"Session-ID: {session}\nTrigger: {trigger}\n{where}\n{body}\n"
         )
         snapshot = self.core.stage(session, envelope)
         return {

@@ -91,7 +91,11 @@ def run_merge_lessons(
     setup, archive = config
     policy = lesson_merge_policy(args.lesson_merge_config)
     provider = local_model(
-        setup, archive, extraction_config(args.extraction_config), args.lesson_model_file
+        setup,
+        archive,
+        extraction_config(args.extraction_config),
+        args.lesson_model_file,
+        "lesson-merge",
     )
     merger = Merger(provider, policy, load_vocabulary())
     services = merge_services((store, encoder, sources), merger, args.instance)

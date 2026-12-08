@@ -7,9 +7,10 @@ from typing import Any
 from pydantic import JsonValue
 
 from anamnema.archive_models import canonical, digest
-from anamnema.llama_provider import LlamaProvider, structured
+from anamnema.llama_provider import structured
 from anamnema.memory_models import MemoryNote
 from anamnema.merge_policy import MergePolicy
+from anamnema.model_provider import Provider
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
 
@@ -48,7 +49,7 @@ class Reply(StrictModel):
 class MergeJudge:
     """Model and request/prompt policy together identify every judgment."""
 
-    def __init__(self, provider: LlamaProvider, policy: MergePolicy) -> None:
+    def __init__(self, provider: Provider, policy: MergePolicy) -> None:
         self.provider, self.policy = provider, policy
         self.identity = digest(
             {"model": provider.identity, "policy": policy.model_dump(mode="json")}

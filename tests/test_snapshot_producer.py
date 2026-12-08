@@ -148,12 +148,13 @@ def test_actual_worker_stages_then_existing_start_stop_flow_applies_and_spools(p
     core = producer.core
     path = transcript(tmp_path)
     original = path.read_bytes()
-    result = producer.produce("session-one", path, "manual")
+    result = producer.produce("session-one", path, "manual", tmp_path / "some-project")
     files, held = state(core)
     assert result["applied"] is False
     assert held.snapshot
     assert not held.snapshot.applied
     assert "Fixture evidence preserved" in files.content(held.snapshot.blob)
+    assert f"Project: {tmp_path / 'some-project'}\n" in files.content(held.snapshot.blob)
     assert core.stop("session-one", "not applied yet") == ""
     context = core.start("session-one", "compact")
     _, applied = state(core)

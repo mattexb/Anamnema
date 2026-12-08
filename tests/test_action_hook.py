@@ -122,7 +122,7 @@ def test_an_outage_is_a_visible_notice_never_a_block(tmp_path: Path, bearer: Non
     def ask(*_args: Any) -> dict[str, Any]:
         raise SetupError("memory service unreachable (URLError)")
 
-    stream = _payload(tmp_path, "Bash", {"command": "./check"})
+    stream = _payload(tmp_path, "Bash", {"command": "uv run pytest -q"})
     out = run_action(stream, _deployment(tmp_path), action_hook_policy(), ask)
     assert out["systemMessage"] == (
         "Lessons before this action skipped: memory service unreachable (URLError)"

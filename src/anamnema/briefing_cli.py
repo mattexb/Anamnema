@@ -13,7 +13,9 @@ from anamnema.briefing_select import BriefSelector, brief_selector
 from anamnema.continuity_state import source_text
 from anamnema.graph_store import GraphStore
 from anamnema.judge_config import judge_deployment, judge_policy
+from anamnema.local_model import keyring_lookup
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import judge_for
 from anamnema.native_judge import NativeJudge
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
@@ -91,7 +93,7 @@ def run_brief(args: argparse.Namespace, graph: GraphStore, sources: SourceLookup
     builder = BriefBuilder(
         graph,
         sources,
-        NativeJudge(deployment, policy),
+        judge_for("briefing", lambda: NativeJudge(deployment, policy), keyring_lookup(args)),
         briefing_policy(args.briefing_config),
         speech_policy(args.speech_config),
         BriefFiles(args.briefing_root, brief_file_policy(args.briefing_files_config)),

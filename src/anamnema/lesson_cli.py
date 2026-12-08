@@ -23,9 +23,9 @@ from anamnema.lesson_read import LessonReader
 from anamnema.lesson_reword import retire_lesson, reword_routes, settle_lesson
 from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
-from anamnema.llama_provider import LlamaProvider
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_provider import Provider
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupConfig, SetupError
 
@@ -86,7 +86,7 @@ def add_lesson_arguments(name: str, parser: argparse.ArgumentParser) -> None:
 
 def _birth_merge(
     args: argparse.Namespace,
-    provider: LlamaProvider,
+    provider: Provider,
     reach: tuple[GraphStore, CPUEncoder, SourceLookup],
 ) -> Callable[[str, dict[str, int]], dict[str, Any]]:
     """The merge of the lessons a build just made with their twins.
@@ -115,7 +115,9 @@ def selected_lessons(
     model = getattr(args, "lesson_model_file", None)
     if model is None:
         return None
-    provider = local_model(setup, archive, extraction_config(args.extraction_config), model)
+    provider = local_model(
+        setup, archive, extraction_config(args.extraction_config), model, "lessons"
+    )
     speech = sources.display.reader.policy if sources.display else None
     policy = lesson_policy(args.lessons_config)
     writer = LessonWriter(provider, policy, speech)

@@ -14,6 +14,7 @@ from anamnema.card_policy import card_policy
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import archive_settings
 from anamnema.judge_config import judge_deployment, judge_policy
+from anamnema.local_model import keyring_lookup
 from anamnema.marked_capture import (
     CaptureMark,
     CapturePolicy,
@@ -23,6 +24,7 @@ from anamnema.marked_capture import (
 )
 from anamnema.memory_config import load_memory
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import judge_for
 from anamnema.native_judge import NativeJudge
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -155,7 +157,7 @@ def grow_capture(
     )
     growth = CardGrowth(
         graph,
-        NativeJudge(deployment, policy),
+        judge_for("card-growth", lambda: NativeJudge(deployment, policy), keyring_lookup(args)),
         (card_policy(args.cards_config), growth_policy(args.growth_config), prepared.speech),
         prepared.marks[0].instance,
     )

@@ -93,7 +93,7 @@ def test_the_command_reports_a_failed_capture_without_its_text(deployment):
 def test_an_unreadable_judge_configuration_is_refused(tmp_path):
     extract, _ = web_extract_policy()
     with pytest.raises(SetupError, match="native judge configuration"):
-        web_judge(tmp_path / "missing.json", extract)
+        web_judge(tmp_path / "missing.json", extract, lambda entry, field: "unused")
 
 
 def test_a_claim_that_is_still_fresh_is_left_with_its_worker(tmp_path):

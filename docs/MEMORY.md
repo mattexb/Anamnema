@@ -191,6 +191,10 @@ their validated configuration are part of Anamnema.
 
 ## Commands
 
+On an installed machine a command takes its instance, its configuration files and the
+recall deployment from the installation, so `--instance` and those files can be left out;
+give them only to use others.
+
 `anamnema store --file SOURCE --instance ASSISTANT --session SESSION --closed
 --run RUN` previews input without infrastructure. Add `--apply` to load already
 saved extraction chunks from that exact run. It verifies the original archive
