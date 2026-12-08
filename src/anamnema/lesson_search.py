@@ -32,26 +32,7 @@ class LessonSearch:
 
     def candidates(self, instance: str, vector: tuple[float, ...], count: int) -> list[str]:
         """Widen past every foreign or invalid candidate, rather than fixed oversampling."""
-        self._limit(instance, count)
-        vector_check(vector, self.store.settings)
-        label = self.store.settings.lesson_label
-        rows = owned_nearest(
-            lambda budget: self.store.read(
-                owned_rows(
-                    f"CYPHER 25 MATCH (l:{label}) "
-                    f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
-                    "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true "
-                    "AND NOT coalesce(l.status,'') IN ['retired','merged'] AS mine"
-                ),
-                vector=list(vector),
-                budget=budget,
-                keep=count,
-                instance=instance,
-            ),
-            count,
-        )
-        return [str(row["id"]) for row in rows]
+        return [lesson for lesson, _ in self.scored(instance, vector, count)]
 
     def scored(
         self, instance: str, vector: tuple[float, ...], count: int
@@ -59,23 +40,7 @@ class LessonSearch:
         """Owned valid lessons nearest an action, with their similarity, nearest first."""
         self._limit(instance, count)
         vector_check(vector, self.store.settings)
-        label = self.store.settings.lesson_label
-        rows = owned_nearest(
-            lambda budget: self.store.read(
-                owned_rows(
-                    f"CYPHER 25 MATCH (l:{label}) "
-                    f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
-                    "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true "
-                    "AND NOT coalesce(l.status,'') IN ['retired','merged'] AS mine"
-                ),
-                vector=list(vector),
-                budget=budget,
-                keep=count,
-                instance=instance,
-            ),
-            count,
-        )
+        rows = self._nearest(instance, list(vector), count)
         return [(str(row["id"]), float(row["score"])) for row in rows]
 
     def pairs(
@@ -104,14 +69,17 @@ class LessonSearch:
             raise SetupError("lesson pairing exceeds configured graph batch bound")
         found: dict[tuple[str, str], float] = {}
         for row in rows:
-            near = self._neighbours(instance, row, count)
+            near = self._nearest(instance, row["vector"], count, str(row["id"]))
             for hit in near:
                 if hit["score"] >= floor:
                     a, b = sorted((str(row["id"]), str(hit["id"])))
                     found[(a, b)] = max(found.get((a, b), 0.0), float(hit["score"]))
         return [(a, b, score) for (a, b), score in sorted(found.items())]
 
-    def _neighbours(self, instance: str, row: dict[str, Any], count: int) -> list[dict[str, Any]]:
+    def _nearest(
+        self, instance: str, vector: Any, count: int, without: str | None = None
+    ) -> list[dict[str, Any]]:
+        """The owner's live valid lessons nearest ``vector``, ``without`` one lesson if named."""
         label = self.store.settings.lesson_label
         return owned_nearest(
             lambda budget: self.store.read(
@@ -119,14 +87,15 @@ class LessonSearch:
                     f"CYPHER 25 MATCH (l:{label}) "
                     f"SEARCH l IN (VECTOR INDEX {label.lower()}_passage FOR $vector LIMIT $budget) "
                     "SCORE AS score RETURN l.lesson_id AS id, score, "
-                    "l.instance=$instance AND l.valid=true AND l.lesson_id<>$id "
+                    "l.instance=$instance AND l.valid=true "
+                    "AND ($id IS NULL OR l.lesson_id<>$id) "
                     "AND NOT coalesce(l.status,'') IN ['retired','merged'] AS mine"
                 ),
-                vector=row["vector"],
+                vector=vector,
                 budget=budget,
                 keep=count,
                 instance=instance,
-                id=row["id"],
+                id=without,
             ),
             count,
         )

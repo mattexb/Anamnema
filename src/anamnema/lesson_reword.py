@@ -23,6 +23,7 @@ from anamnema.lesson_models import (
     LessonJudgement,
     LessonRoute,
     LessonWrite,
+    lesson_text,
 )
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -137,13 +138,7 @@ def _by_hand(
         LessonRoute.model_validate_json(json.dumps(r)) for r in current["routes"]
     )
     statement = change.statement or current["statement"]
-    text = " ".join(
-        [
-            statement,
-            current["mechanism"],
-            *(f"{route.condition} {route.correction}" for route in routes),
-        ]
-    )
+    text = lesson_text(statement, current["mechanism"], routes)
     model = f"{HAND}: {reason.strip()}"
     document = LessonDocument(
         id=identity,

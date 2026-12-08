@@ -8,7 +8,7 @@ from anamnema.concept_store import ConceptStore
 from anamnema.concepts import concept_of
 from anamnema.graph_store import MemoryDenied
 from anamnema.lesson_graph import LessonGraph
-from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite
+from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite, lesson_text
 from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_search import LessonSearch, nearest_lessons
 from anamnema.lesson_writer import JudgedLesson, Judgement, LessonWriter
@@ -133,26 +133,14 @@ class LessonBuilder:
     def _judged(
         self, instance: str, notes: list[dict[str, Any]], existing: list[dict[str, Any]]
     ) -> Judgement:
-        """The writer's answer with the live proposals offered; the new ones it kept are stored
-        unconfirmed before any lesson names them (the source project ``write_proposed`` before binding).
-        """
+        """The writer's answer with the live proposals offered; it proposes none itself (only the
+        concept linker does)."""
         live = [concept_of(row) for row in self.concepts.proposed(instance)]
-        judged = self.writer.judged(instance, notes, existing, live, self.concepts.closed(instance))
-        model = str(self.writer.provider.identity.get("alias") or self.writer.identity)
-        for proposal in judged.proposals:
-            self.concepts.write_proposed(
-                instance,
-                proposal.concept,
-                (proposal.fires_on, proposal.not_on),
-                "proposed while writing lessons",
-                model,
-            )
-        return judged
+        return self.writer.judged(instance, notes, existing, live, self.concepts.closed(instance))
 
     @staticmethod
     def _proposal_report(judged: Judgement) -> dict[str, Any]:
         return {
-            "proposed_concepts": [p.concept.id for p in judged.proposals],
             "rejected_concepts": judged.rejected,
         }
 
@@ -254,13 +242,7 @@ class LessonBuilder:
         pending_only: bool = False,
     ) -> list[dict[str, Any]]:
         texts = [
-            " ".join(
-                [
-                    item.content.statement,
-                    item.content.mechanism,
-                    *(f"{route.condition} {route.correction}" for route in item.content.routes),
-                ]
-            )
+            lesson_text(item.content.statement, item.content.mechanism, item.content.routes)
             for item in proposed
         ]
         vectors: tuple[tuple[float, ...], ...] = (

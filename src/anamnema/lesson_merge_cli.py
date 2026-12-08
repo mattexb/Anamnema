@@ -65,6 +65,18 @@ def source_rows(
     return rows
 
 
+def merge_services(
+    reach: tuple[GraphStore, CPUEncoder, SourceLookup],
+    merger: Merger,
+    instance: str,
+) -> MergeServices:
+    """What a lesson merge works with: the store, the encoder, the judge and the source rows."""
+    store, encoder, sources = reach
+    policy = merger.policy
+    rows = source_rows(sources, store, instance, policy.source_rows, policy.row_characters)
+    return MergeServices(store, encoder, merger, rows)
+
+
 def run_merge_lessons(
     args: argparse.Namespace,
     config: tuple[SetupConfig, ArchiveSettings],
@@ -82,12 +94,8 @@ def run_merge_lessons(
     provider = local_model(
         setup, archive, extraction_config(args.extraction_config), args.lesson_model_file
     )
-    services = MergeServices(
-        store,
-        encoder,
-        Merger(provider, policy, load_vocabulary()),
-        source_rows(sources, store, args.instance, policy.source_rows, policy.row_characters),
-    )
+    merger = Merger(provider, policy, load_vocabulary())
+    services = merge_services((store, encoder, sources), merger, args.instance)
     groups = [list(group) for group in args.group] or None
     result = merge_lessons(services, args.instance, args.limit, groups, write=not args.dry_run)
     return {"instance": args.instance, **result}

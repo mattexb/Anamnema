@@ -9,12 +9,10 @@ from test_lesson_workflow import answer
 from test_lesson_workflow import lesson_workflow as lesson_workflow
 from test_memory_workflow import memory_workflow as memory_workflow
 
-from anamnema.concept_store import ConceptStore
-from anamnema.concepts import MEMORY_ORIGIN, UNCONFIRMED, Concept
 from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_search import LessonSearch
-from anamnema.lesson_writer import Judgement, LessonWriter, Proposal
+from anamnema.lesson_writer import LessonWriter
 from anamnema.memory_models import Correction, Outcome
 from anamnema.memory_sources import SourceLookup
 from anamnema.setup_config import SetupError
@@ -30,26 +28,6 @@ class FixedSources(SourceLookup):
 
     def open_note(self, store: GraphStore, instance: str, identity: str) -> dict[str, Any]:
         return self.opened
-
-
-class Proposing(LessonWriter):
-    """A writer that also proposes one activity concept, as a later writer might."""
-
-    def judged(self, instance, notes, existing, live, closed=None):
-        found = super().judged(instance, notes, existing, live, closed)
-        concept = Concept(
-            id="schema-migration",
-            definition="Changing a database schema with a migration tool.",
-            aliases=("alembic upgrade",),
-            status=UNCONFIRMED,
-            origin=MEMORY_ORIGIN,
-        )
-        proposal = Proposal(
-            concept,
-            {"tool": "Bash", "command": "alembic upgrade head"},
-            {"tool": "Bash", "command": "alembic history"},
-        )
-        return Judgement(found.lessons, found.unresolved, [proposal], found.rejected)
 
 
 def test_a_policy_larger_than_the_graph_batch_bound_is_refused(lesson_workflow):
@@ -151,16 +129,6 @@ def test_a_rebuild_must_address_its_own_lesson_and_only_that_one(lesson_workflow
     with pytest.raises(SetupError, match="proposed additional lessons"):
         builder.rebuild(owner, identity)
     assert builder.graph.get(owner, identity, current=False)["version"] == 1
-
-
-def test_a_concept_the_writer_proposes_is_stored_unconfirmed(lesson_workflow):
-    owner, _, engine, root, model, builder = lesson_workflow
-    builder.writer = Proposing(builder.writer.provider, builder.writer.policy)
-    answer(model)
-    result = builder.build(owner, (root,))
-    assert result["proposed_concepts"] == ["schema-migration"]
-    stored = ConceptStore(engine.store).proposed(owner)
-    assert [row["name"] for row in stored] == ["schema-migration"]
 
 
 def test_the_input_notes_must_be_distinct_and_owned(lesson_workflow):

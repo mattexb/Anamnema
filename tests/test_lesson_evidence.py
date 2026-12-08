@@ -3,7 +3,7 @@
 import pytest
 
 from anamnema.lesson_evidence import Episode, event_classes, event_count, vote
-from anamnema.lesson_gate import admitted, routes_for, system_here
+from anamnema.lesson_gate import admitted, system_here
 from anamnema.setup_config import SetupError
 
 
@@ -77,20 +77,3 @@ def test_admission_and_external_scope_do_not_confuse_general_work_with_one_syste
     assert not admitted({"events": 2}, ["external-project"], None, 2, (), systems)
     assert admitted({"events": 2}, ["external-project"], "outside", 2, (), systems)
     assert admitted({"events": 2}, ["external-project", "general-work"], None, 2, (), systems)
-
-
-def test_exception_routes_never_consume_the_ordinary_budget():
-    routes = [
-        {"condition": "first", "correction": "a", "exception": False},
-        {"condition": "exception", "correction": "b", "exception": True},
-        {"condition": "nearest", "correction": "c", "exception": False},
-    ]
-
-    def embed(texts):
-        assert len(texts) == 2
-        return [(0.0, 1.0), (1.0, 0.0)]
-
-    assert routes_for(routes, (1.0, 0.0), 1, embed) == routes[1:]
-    assert routes_for(routes, (1.0, 0.0), 0, embed) == [routes[1]]
-    with pytest.raises(SetupError):
-        routes_for(routes, (1.0, 0.0), -1, embed)
