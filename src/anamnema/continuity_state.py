@@ -8,13 +8,13 @@ import re
 import stat
 import tempfile
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from anamnema.continuity_config import ContinuityConfig, ContinuityPolicy
-from anamnema.private_files import PrivateFiles
+from anamnema.private_files import PrivateFiles, PrivateStateBusy
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.worker_registry import RegistryConfig, register, release
 
@@ -87,18 +87,12 @@ class StateFiles:
         owner = hashlib.sha256(config.instance.encode("utf-8")).hexdigest()
         self.folder = config.state_root / owner / session
 
-    def _directory(self, path: Path) -> None:
-        self.private.directory(path)
-
-    def _existing_directory(self, path: Path) -> None:
-        self.private.existing_directory(path)
-
     @contextmanager
     def temporary_inputs(self, root: Path) -> Generator[Path]:
         """Private worker inputs live outside session cleanup and never hold its lock."""
         if root.resolve().is_relative_to(self.config.state_root.resolve()):
             raise SetupError("snapshot worker inputs must be outside managed state")
-        self._directory(root)
+        self.private.directory(root)
         with tempfile.TemporaryDirectory(prefix=self.policy.temporary_prefix, dir=root) as folder:
             path = Path(folder)
             path.chmod(self.policy.directory_mode)
@@ -125,9 +119,6 @@ class StateFiles:
                 and not folder.is_symlink()
             ):
                 release(registry, record)
-
-    def _check_file(self, descriptor: int) -> None:
-        self.private.check_file(descriptor)
 
     def read(self, name: str, limit: int) -> bytes:
         """Bound managed reads and refuse symlinks/hardlinks before reading content."""
@@ -184,7 +175,7 @@ class StateFiles:
     def spool_snapshot(self, snapshot: Snapshot) -> None:
         """Publish acknowledged content before clearing its active journal reference."""
         folder = self.folder / self.policy.spool_directory
-        self._directory(folder)
+        self.private.directory(folder)
         data = self.content(snapshot.blob).encode("utf-8")
         if (
             hashlib.sha256(data.decode("utf-8").rstrip().encode("utf-8")).hexdigest()
@@ -207,7 +198,7 @@ class StateFiles:
     def reserve_spool(self) -> None:
         """Bound new staging before creating an obligation; never expire archived content."""
         folder = self.folder / self.policy.spool_directory
-        self._directory(folder)
+        self.private.directory(folder)
         self._clean_spool_temporary(folder)
         with os.scandir(folder) as entries:
             for count, _ in enumerate(entries, start=1):
@@ -220,7 +211,7 @@ class StateFiles:
                 continue
             descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             try:
-                self._check_file(descriptor)
+                self.private.check_file(descriptor)
             finally:
                 os.close(descriptor)
             path.unlink()
@@ -242,7 +233,7 @@ class StateFiles:
             return ContinuityState(instance=self.config.instance, session=self.session)
         try:
             for path in (self.config.state_root, self.folder.parent, self.folder):
-                self._existing_directory(path)
+                self.private.existing_directory(path)
             journal = self.folder / self.policy.state_file
             state = (
                 ContinuityState.model_validate_json(
@@ -264,7 +255,7 @@ class StateFiles:
             raise SetupError("continuity directories cannot contain symlinks")
         if not folder.exists():
             return [], False, 0
-        self._existing_directory(folder)
+        self.private.existing_directory(folder)
         names: list[str] = []
         temporary = 0
         with os.scandir(folder) as entries:
@@ -285,7 +276,7 @@ class StateFiles:
     def read_spooled(self, name: str) -> tuple[bytes, int]:
         """Capture immutable owned bytes and the original write time under the caller's lock."""
         folder = self.folder / self.policy.spool_directory
-        self._existing_directory(folder)
+        self.private.existing_directory(folder)
         data = self._read_in(folder, name, self.policy.max_content_bytes)
         if name != hashlib.sha256(data).hexdigest() + self.policy.blob_suffix:
             raise SetupError("snapshot spool content changed; file retained")
@@ -320,7 +311,7 @@ class StateFiles:
             ):
                 descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 try:
-                    self._check_file(descriptor)
+                    self.private.check_file(descriptor)
                 finally:
                     os.close(descriptor)
                 path.unlink()
@@ -329,43 +320,32 @@ class StateFiles:
     def locked(self) -> Generator[ContinuityState]:
         """Refuse busy, corrupt or foreign state rather than silently resetting required reads."""
         # Stack delivery takes its lock first; code under this lock must never acquire stack locks.
-        try:
-            import fcntl
-        except ImportError as exc:
-            raise SetupError("continuity locking requires a POSIX host") from exc
         for path in (self.config.state_root, self.folder.parent, self.folder):
-            self._directory(path)
-        descriptor = os.open(
-            self.folder / self.policy.lock_file,
-            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
-            self.policy.file_mode,
-        )
-        try:
-            self._check_file(descriptor)
+            self.private.directory(path)
+        with ExitStack() as held:
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
+                held.enter_context(self.private.locked(self.folder / self.policy.lock_file))
+            except PrivateStateBusy as exc:
                 raise SetupError("continuity session is busy; retry the event") from exc
-            path = self.folder / self.policy.state_file
-            state = (
-                ContinuityState.model_validate_json(
-                    self.read(path.name, self.policy.max_state_bytes)
+            try:
+                path = self.folder / self.policy.state_file
+                state = (
+                    ContinuityState.model_validate_json(
+                        self.read(path.name, self.policy.max_state_bytes)
+                    )
+                    if path.exists() or path.is_symlink()
+                    else ContinuityState(instance=self.config.instance, session=self.session)
                 )
-                if path.exists() or path.is_symlink()
-                else ContinuityState(instance=self.config.instance, session=self.session)
-            )
-            if (state.instance, state.session) != (self.config.instance, self.session):
-                raise SetupError("foreign continuity journal")
-            for blob in [r.blob for r in state.reads] + (
-                [state.snapshot.blob] if state.snapshot else []
-            ):
-                self.content(blob)
-            state = self._migrate_spool(state)
-            self.cleanup(state)
-            yield state
-        except SetupError:
-            raise
-        except (OSError, ValueError, ValidationError) as exc:
-            raise SetupError(f"continuity state unavailable ({type(exc).__name__})") from exc
-        finally:
-            os.close(descriptor)
+                if (state.instance, state.session) != (self.config.instance, self.session):
+                    raise SetupError("foreign continuity journal")
+                for blob in [r.blob for r in state.reads] + (
+                    [state.snapshot.blob] if state.snapshot else []
+                ):
+                    self.content(blob)
+                state = self._migrate_spool(state)
+                self.cleanup(state)
+                yield state
+            except SetupError:
+                raise
+            except (OSError, ValueError, ValidationError) as exc:
+                raise SetupError(f"continuity state unavailable ({type(exc).__name__})") from exc

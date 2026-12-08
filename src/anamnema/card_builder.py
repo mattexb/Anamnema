@@ -7,7 +7,7 @@ from typing import Any
 from anamnema.card_graph import CardGraph
 from anamnema.card_rating import CardRanker
 from anamnema.card_writer import CardWriter
-from anamnema.memory_rating import NoteRating, effective_trust
+from anamnema.memory_rating import effective_trust, rating_of
 from anamnema.setup_config import SetupError
 from anamnema.web_notes import ACTIVE
 
@@ -51,15 +51,7 @@ class CardBuilder:
         }
 
     def _eligible(self, note: dict[str, Any]) -> bool:
-        rating = NoteRating(
-            float(note["trust_positive"]),
-            float(note["trust_negative"]),
-            bool(note["wrong_open"]),
-            str(note["status"]),
-            int(note["useful"]),
-            int(note["not_useful"]),
-            None,
-        )
+        rating = rating_of(note, timed=False)
         settings = self.graph.store.settings.rating
         # A card rests on current notes only: a note no longer active (outdated, replaced) is
         # held back, so no card line pushes it.

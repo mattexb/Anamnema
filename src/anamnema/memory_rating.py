@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from anamnema.memory_config import RatingSettings
 
@@ -22,6 +23,22 @@ class NoteRating:
     useful: int
     not_useful: int
     event_time: datetime | None
+
+
+def rating_of(note: dict[str, Any], *, timed: bool = True) -> NoteRating:
+    """A stored note's rating inputs; a counter it lacks counts as none, an unset status as
+    active. Without ``timed`` the event time is left out (card ratings age a note themselves).
+    """
+    event = note.get("event_time") if timed else None
+    return NoteRating(
+        positive=float(note["trust_positive"]),
+        negative=float(note["trust_negative"]),
+        wrong_open=bool(note.get("wrong_open", False)),
+        status=str(note.get("status", "active")),
+        useful=int(note.get("useful", 0)),
+        not_useful=int(note.get("not_useful", 0)),
+        event_time=datetime.fromisoformat(event) if event else None,
+    )
 
 
 def evidence(outcome: str, settings: RatingSettings) -> tuple[float, float]:
