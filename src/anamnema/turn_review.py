@@ -38,7 +38,7 @@ from anamnema import check_queue, concept_review, oddities, recall_hook, review_
 from anamnema.archive_models import digest
 from anamnema.briefing_files import brief_file_policy
 from anamnema.briefing_refresh import RefreshDeployment
-from anamnema.briefing_stack import StackState, stack_policy
+from anamnema.briefing_stack import session_state
 from anamnema.delivery_log import turn_notes
 from anamnema.entity_review import entity_review
 from anamnema.hook_merge import HookBinding
@@ -254,12 +254,8 @@ class ServiceNotes:
 
 def held_reviews(refresh: RefreshDeployment, session: str) -> list[Path]:
     """The review files of the briefings this session holds."""
-    policy, folder = stack_policy(), refresh.stack_root
-    state_file = folder / digest([refresh.instance, session]) / policy.state_file
-    try:
-        raw = FILES.read(state_file, policy.max_state_bytes)
-        state = StackState.model_validate_json(raw)
-    except OSError, ValidationError, SetupError:
+    state = session_state(refresh.stack_root, refresh.instance, session)
+    if state is None:
         return []
     review = brief_file_policy().review_file
     root = refresh.briefing_root / digest(refresh.instance)

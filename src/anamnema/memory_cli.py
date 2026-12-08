@@ -41,7 +41,6 @@ from anamnema.concept_link_cli import (
     run_link_concepts,
 )
 from anamnema.condition_judge import ConditionCheck, condition_check, condition_policy
-from anamnema.continuity_state import source_text
 from anamnema.decide_cli import add_decide_arguments, decision_args
 from anamnema.extraction_config import extraction_config
 from anamnema.extraction_store import ExtractionStore
@@ -52,7 +51,7 @@ from anamnema.identity_store import add_identity_arguments, run_identity
 from anamnema.image_cli import add_image_arguments, run_image
 from anamnema.image_policy import image_policy
 from anamnema.ingest_config import ArchiveSettings, archive_settings
-from anamnema.judge_config import JudgeConfig
+from anamnema.judge_config import judge_deployment
 from anamnema.lesson_cli import (
     LESSON_COMMANDS,
     add_lesson_arguments,
@@ -833,10 +832,9 @@ def _condition_check(args: argparse.Namespace) -> ConditionCheck | None:
     if path is None:
         return None
     policy = condition_policy()
-    try:
-        deployment = JudgeConfig.model_validate_json(source_text(path, policy.max_prompt_bytes))
-    except ValidationError as exc:
-        raise SetupError("condition judge deployment is invalid") from exc
+    deployment = judge_deployment(
+        path, policy.max_prompt_bytes, "condition judge deployment is invalid"
+    )
     return condition_check(deployment, policy)
 
 

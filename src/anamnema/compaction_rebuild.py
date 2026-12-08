@@ -17,12 +17,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import ValidationError
-
 from anamnema import process_start
 from anamnema.archive_models import digest
 from anamnema.briefing_change import rebuild_policy
-from anamnema.briefing_stack import StackState, stack_policy
+from anamnema.briefing_stack import session_state
 from anamnema.private_files import PrivateFiles
 
 if TYPE_CHECKING:
@@ -49,10 +47,8 @@ def generation_of(transcript: Path) -> str:
 
 def session_bundles(stack_root: Path, instance: str, session: str) -> list[str]:
     """The bundles the session holds and has not dropped, read without the stack's lock."""
-    path = stack_root / digest([instance, session]) / stack_policy().state_file
-    try:
-        state = StackState.model_validate_json(path.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValidationError:
+    state = session_state(stack_root, instance, session)
+    if state is None:
         return []
     return sorted({item.briefing for item in state.held.values() if not item.dropped})
 

@@ -104,7 +104,9 @@ def stack(tmp_path: Path):
         state = StackState(instance="owner", session=session, held=entries)
         folder = tmp_path / "stack" / digest(["owner", session])
         folder.mkdir(parents=True)
-        (folder / policy.state_file).write_text(state.model_dump_json(), encoding="utf-8")
+        written = folder / policy.state_file
+        written.write_text(state.model_dump_json(), encoding="utf-8")
+        written.chmod(0o600)  # as the stack writes it
 
     def read(session: str) -> list[Held]:
         return held_in(tmp_path / "stack", policy, files, "owner", session)
@@ -117,7 +119,9 @@ def test_a_session_without_a_readable_stack_holds_nothing(stack, tmp_path: Path)
     assert read("never-held") == []
     folder = tmp_path / "stack" / digest(["owner", "garbled"])
     folder.mkdir(parents=True)
-    (folder / stack_policy().state_file).write_text("{not a stack", encoding="utf-8")
+    written = folder / stack_policy().state_file
+    written.write_text("{not a stack", encoding="utf-8")
+    written.chmod(0o600)  # as the stack writes it
     assert read("garbled") == []
     assert hold
 

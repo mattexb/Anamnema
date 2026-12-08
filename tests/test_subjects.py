@@ -239,7 +239,9 @@ def test_the_subject_question_comes_at_the_first_message_and_every_fifth(
         session="s1",
         held={"k": HeldBrief(briefing=built["briefing"], page=1, content_bytes=10)},
     )
-    (folder / "stack.json").write_text(state.model_dump_json(), encoding="utf-8")
+    written = folder / "stack.json"
+    written.write_text(state.model_dump_json(), encoding="utf-8")
+    written.chmod(0o600)  # as the stack writes it
     path = tmp_path / "s" / "s1.recall.json"
     path.parent.mkdir()
     roots = (builder.files.root, stack)

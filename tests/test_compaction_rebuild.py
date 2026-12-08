@@ -29,7 +29,9 @@ def _held(tmp_path: Path, owner: str, session: str, names: list[str]) -> Path:
     folder.mkdir(parents=True)
     held = {n: HeldBrief(briefing=n, page=1, content_bytes=10) for n in names}
     state = StackState(instance=owner, session=session, held=held)
-    (folder / "stack.json").write_text(state.model_dump_json(), encoding="utf-8")
+    written = folder / "stack.json"
+    written.write_text(state.model_dump_json(), encoding="utf-8")
+    written.chmod(0o600)  # as the stack writes it
     return stack
 
 

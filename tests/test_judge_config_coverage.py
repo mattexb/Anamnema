@@ -15,7 +15,7 @@ from test_resource_download import downloads as downloads
 from test_resource_download import resource as resource
 
 from anamnema import resource_download
-from anamnema.judge_config import JudgeConfig, JudgePolicy, judge_policy
+from anamnema.judge_config import JudgeConfig, JudgePolicy, judge_deployment, judge_policy
 from anamnema.resource_download import (
     DownloadPolicy,
     HTTPSOnlyRedirect,
@@ -258,3 +258,14 @@ def test_a_transfer_past_its_time_budget_keeps_only_private_progress(
         assert partials[0].read_bytes() == b"synt"
         assert partials[0].stat().st_mode & 0o777 == 0o600
     assert hashlib.sha256(b"synthetic weights").hexdigest() == resource.sha256
+
+
+def test_a_judge_deployment_that_is_not_json_says_what_it_is(tmp_path: Path) -> None:
+    broken = tmp_path / "judge.json"
+    broken.write_text("{not json", encoding="utf-8")
+    with pytest.raises(SetupError, match="the condition judge is unreadable"):
+        judge_deployment(broken, 1000, "the condition judge is unreadable")
+    pipe = tmp_path / "judge.fifo"
+    os.mkfifo(pipe)
+    with pytest.raises(SetupError, match="regular file"):
+        judge_deployment(pipe, 1000, "never this text")

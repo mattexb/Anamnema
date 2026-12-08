@@ -18,10 +18,7 @@ from anamnema import compaction_rebuild
 from anamnema.archive_models import canonical, digest
 from anamnema.briefing_change import rebuild_policy
 from anamnema.briefing_files import BriefFiles, brief_file_policy
-from anamnema.briefing_policy import briefing_policy
-from anamnema.briefing_stack import BriefStack, StackState, stack_policy
-from anamnema.continuity import Continuity
-from anamnema.continuity_config import continuity_config, continuity_policy
+from anamnema.briefing_stack import StackFiles, open_stack, read_stack, stack_policy
 from anamnema.private_files import PrivateFiles
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 
@@ -138,11 +135,8 @@ def held_briefings(stack_root: Path, instance: str) -> list[str]:
         return []
     held: set[str] = set()
     for state_file in sorted(stack_root.glob(f"*/{policy.state_file}")):
-        try:
-            state = StackState.model_validate_json(FILES.read(state_file, policy.max_state_bytes))
-        except OSError, ValidationError, SetupError:
-            continue
-        if state.instance == instance:
+        state = read_stack(state_file, policy)
+        if state is not None and state.instance == instance:
             held |= {item.briefing for item in state.held.values() if not item.dropped}
     return sorted(held)
 
@@ -179,16 +173,13 @@ def refresh_session(deployment: RefreshDeployment, session: str) -> list[dict[st
     own = digest([deployment.instance, session])
     if not replacements.replaced and not replacements.sessions.get(own):
         return []
-    config = continuity_config(deployment.continuity_config)
-    if config.instance != deployment.instance:
-        raise SetupError("briefing refresh assistant differs from the continuity deployment")
     bundles = BriefFiles(deployment.briefing_root, brief_file_policy())
-    stack = BriefStack(
+    stack = open_stack(
         deployment.stack_root,
         bundles,
-        Continuity(config, continuity_policy()),
-        briefing_policy(),
-        stack_policy(),
+        deployment.instance,
+        StackFiles(deployment.continuity_config),
+        "briefing refresh",
     )
     held = cast(dict[str, dict[str, Any]], stack.status(session)["held"])
     delivered: list[dict[str, Any]] = []
