@@ -29,6 +29,7 @@ from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import runs_locally
 from anamnema.setup_config import SetupConfig, SetupError
 from anamnema.speech_policy import speech_policy
 
@@ -58,7 +59,7 @@ def concept_linker_for(
     """The linker on the install's own local model: ``--model-file``, or the model given; none
     when no model file is named."""
     chosen = model or getattr(args, "model_file", None)
-    if chosen is None:
+    if chosen is None and runs_locally("concept-links"):
         return None
     provider = local_model(
         setup, archive, extraction_config(args.extraction_config), chosen, "concept-links"

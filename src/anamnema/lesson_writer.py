@@ -1,7 +1,7 @@
 """Structured multi-lesson aggregation with strict label and source provenance."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any
 
 from pydantic import JsonValue, ValidationError, WithJsonSchema, field_validator
@@ -117,11 +117,15 @@ class JudgedLesson:
 
 @dataclass(frozen=True)
 class Judgement:
-    """One call's lessons, unresolved notes, and the concept names it was refused."""
+    """One call's lessons, unresolved notes, and the concept names it was refused; notes whose
+    every placement went to a refused lesson wait to be judged again (``retry``), and each refused
+    part of the answer is named in ``problems``."""
 
     lessons: list[JudgedLesson]
     unresolved: list[str]
     rejected: list[dict[str, Any]]
+    retry: list[str] = field(default_factory=list[str])
+    problems: list[str] = field(default_factory=list[str])
 
 
 class LessonWriter:
@@ -173,6 +177,9 @@ class LessonWriter:
                 {
                     "label": f"n{i}",
                     "text": note["text"],
+                    "kind": note.get("kind") or "unknown",
+                    "author": note.get("author") or "extracted",
+                    "said": str(note.get("said_at") or "undated")[:10],
                     "project": note.get("project") or "no project",
                     "source": note["source"],
                 }
@@ -223,7 +230,7 @@ class LessonWriter:
         refused = {str(r["id"]) for r in rejected} - set(renamed)
         refused |= {n for n, into in decided.items() if not into}
         try:
-            lessons, unresolved = self._checked(
+            lessons, unresolved, retry, problems = self._checked(
                 instance,
                 answer,
                 notes,
@@ -233,25 +240,29 @@ class LessonWriter:
             )
         except ValidationError as exc:
             raise SetupError("lesson writer returned an invalid structured answer") from exc
-        return Judgement(lessons, unresolved, rejected)
+        return Judgement(lessons, unresolved, rejected, retry, problems)
 
-    def _check_labels(
-        self, answer: LessonAnswer, note_ids: dict[str, dict[str, Any]], old: dict[str, Any]
-    ) -> None:
-        """Refuse an answer whose notes, lesson count, labels or novelty claims do not hold."""
-        if set(answer.notes) != set(note_ids):
-            raise SetupError("lesson answer must address exactly the supplied note labels")
+    def _refused_labels(
+        self, answer: LessonAnswer, old: dict[str, Any], problems: list[str]
+    ) -> set[str]:
+        """The lesson labels refused whole: unknown, or new without saying how it differs."""
         if len(answer.lessons) > self.policy.max_lessons:
             raise SetupError("lesson answer exceeds configured lesson count")
-        if any(label not in old and not NEW_LABEL.fullmatch(label) for label in answer.lessons):
-            raise SetupError("lesson answer names an unknown lesson label")
-        if old and any(
-            label not in old and (content.nearest.strip() not in old or not content.differs.strip())
-            for label, content in answer.lessons.items()
-        ):
-            raise SetupError(
-                "a new lesson does not say how it differs from the nearest existing one"
-            )
+        refused: set[str] = set()
+        for label, content in answer.lessons.items():
+            if label not in old and not NEW_LABEL.fullmatch(label):
+                problems.append(f"{label}: unknown lesson label")
+                refused.add(label)
+            elif (
+                old
+                and label not in old
+                and (content.nearest.strip() not in old or not content.differs.strip())
+            ):
+                problems.append(
+                    f"{label}: a new lesson does not say how it differs from the nearest"
+                )
+                refused.add(label)
+        return refused
 
     def _episodes(
         self,
@@ -259,15 +270,24 @@ class LessonWriter:
         note_ids: dict[str, dict[str, Any]],
         ids: dict[str, str],
         call: str,
+        problems: list[str],
     ) -> dict[str, list[LessonEpisode]]:
-        """The episodes each lesson label receives from the answer's placements."""
+        """The episodes each lesson label receives from the answer's placements; a placement on an
+        unknown lesson, with an unknown evidence type, or repeated, is left out and named."""
         episodes: dict[str, list[LessonEpisode]] = {label: [] for label in answer.lessons}
         for label, placements in answer.notes.items():
-            if len({place.lesson for place in placements}) != len(placements):
-                raise SetupError("lesson answer repeats a note's placement")
+            if label not in note_ids:
+                problems.append(f"{label}: not a supplied note")
+                continue
+            seen: set[str] = set()
             for place in placements:
+                if place.lesson in seen:
+                    problems.append(f"{label}: placed twice on {place.lesson}")
+                    continue
+                seen.add(place.lesson)
                 if place.lesson not in episodes or place.evidence not in self.policy.evidence_types:
-                    raise SetupError("lesson placement has unknown lesson or evidence type")
+                    problems.append(f"{label}: placement on an unknown lesson or evidence type")
+                    continue
                 episodes[place.lesson].append(
                     LessonEpisode(
                         note=ids[label],
@@ -289,10 +309,16 @@ class LessonWriter:
         existing: list[dict[str, Any]],
         call: str,
         concepts: tuple[set[str], set[str], dict[str, str]],
-    ) -> tuple[list[JudgedLesson], list[str]]:
+    ) -> tuple[list[JudgedLesson], list[str], list[str], list[str]]:
+        """Lessons that hold, unresolved notes, notes to judge again, and what was refused.
+
+        A refused lesson never takes the rest of the answer with it: its notes, when no kept
+        lesson holds them, wait to be judged again rather than being marked unresolved.
+        """
         note_ids = {f"n{i}": note for i, note in enumerate(notes, 1)}
         old = {f"E{i}": item for i, item in enumerate(existing, 1)}
-        self._check_labels(answer, note_ids, old)
+        problems: list[str] = []
+        refused_labels = self._refused_labels(answer, old, problems)
         keys = {
             label: str(old[label]["lesson_id"])
             if label in old
@@ -303,29 +329,50 @@ class LessonWriter:
             **{label: str(note["note"]) for label, note in note_ids.items()},
             **{label: str(item["lesson_id"]) for label, item in old.items()},
         }
-        episodes = self._episodes(answer, note_ids, ids, call)
+        episodes = self._episodes(answer, note_ids, ids, call, problems)
         allowed, refused, renamed = concepts
-        result = [
-            self._lesson(
-                # A concept whose proposal failed its guard is left off the lesson
-                # keeps only known concepts. Any other unknown name rejects the answer.
-                content.model_copy(
-                    update={
-                        "concepts": tuple(
-                            dict.fromkeys(
-                                renamed.get(c, c) for c in content.concepts if c not in refused
-                            )
-                        )
-                    }
-                ),
-                keys[label],
-                old.get(label),
-                episodes[label],
-                (ids, allowed),
-            )
-            for label, content in answer.lessons.items()
+        result: list[JudgedLesson] = []
+        for label, content in answer.lessons.items():
+            if label in refused_labels:
+                continue
+            try:
+                result.append(
+                    self._lesson(
+                        # A concept whose proposal failed its guard is left off the lesson.
+                        content.model_copy(
+                            update={
+                                "concepts": tuple(
+                                    dict.fromkeys(
+                                        renamed.get(c, c)
+                                        for c in content.concepts
+                                        if c not in refused
+                                    )
+                                )
+                            }
+                        ),
+                        keys[label],
+                        old.get(label),
+                        episodes[label],
+                        (ids, allowed),
+                    )
+                )
+            except SetupError as exc:
+                problems.append(f"{label}: {exc}")
+                refused_labels.add(label)
+        kept = {episode.note for item in result for episode in item.episodes}
+        answered = {label for label in answer.notes if label in note_ids}
+        unresolved = [
+            ids[label] for label in answered if not answer.notes[label] and ids[label] not in kept
         ]
-        return result, [ids[label] for label, placements in answer.notes.items() if not placements]
+        missing = [ids[label] for label in note_ids if label not in answered]
+        if missing:
+            problems.append(f"{len(missing)} supplied notes left out of the answer")
+        retry = [
+            str(note["note"])
+            for note in notes
+            if str(note["note"]) not in kept and str(note["note"]) not in unresolved
+        ]
+        return result, unresolved, retry, problems
 
     def _lesson(
         self,
@@ -338,8 +385,13 @@ class LessonWriter:
         ids, allowed = labels
         if not episodes:
             raise SetupError("a generated lesson has no supplied source-backed episodes")
-        if content.severity not in self.policy.severities or not set(content.concepts) <= allowed:
-            raise SetupError("lesson severity or concepts are outside configured vocabulary")
+        if content.severity not in self.policy.severities:
+            # An unknown severity falls back to the last configured one, never to the gravest.
+            content = content.model_copy(update={"severity": self.policy.severities[-1]})
+        if not set(content.concepts) <= allowed:
+            content = content.model_copy(
+                update={"concepts": tuple(c for c in content.concepts if c in allowed)}
+            )
         if (content.status == "conflict") != bool(content.conflict.strip()):
             raise SetupError("lesson conflict status and explanation disagree")
         supported = {episode.note for episode in episodes}

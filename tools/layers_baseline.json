@@ -29,7 +29,7 @@
   "src/anamnema/capture_queue.py::single-caller": 1,
   "src/anamnema/capture_queue_config.py::pass-through": 1,
   "src/anamnema/capture_selection.py::pass-through": 1,
-  "src/anamnema/capture_writer.py::single-caller": 2,
+  "src/anamnema/capture_writer.py::single-caller": 1,
   "src/anamnema/card_graph.py::pass-through": 1,
   "src/anamnema/card_growth.py::pass-through": 2,
   "src/anamnema/card_growth.py::single-caller": 4,

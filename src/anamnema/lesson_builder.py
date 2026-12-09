@@ -79,7 +79,14 @@ class LessonBuilder:
         if left_out:
             LOGGER.info("lessons on a ruling's broad activities left out: %d", left_out)
         judged = self._judged(instance, notes, list(existing.values()))
-        written = self._write(instance, judged.lessons, notes, pending_only=not rejudge)
+        # A note whose lesson was refused stays pending, to be judged again next time.
+        waiting = set(judged.retry)
+        settled = [note for note in notes if str(note["note"]) not in waiting]
+        written = (
+            self._write(instance, judged.lessons, settled, pending_only=not rejudge)
+            if settled
+            else []
+        )
         new = {item.id for item in judged.lessons if item.revision == 0}
         born = {w["lesson"]: int(w["version"]) for w in written if w["lesson"] in new}
         return {
@@ -87,6 +94,8 @@ class LessonBuilder:
             "status": "success",
             "lessons": written,
             "unresolved": judged.unresolved,
+            "judge_again": judged.retry,
+            "problems": judged.problems,
             **self._proposal_report(judged),
             "held_back": held,
             "model": self.writer.identity,
@@ -148,6 +157,7 @@ class LessonBuilder:
         """The note's token with its bounded, verified source rows around the cited ones."""
         policy = self.writer.policy
         token = self.graph.sources(instance, (identity,))[0]
+        stored = self.graph.store.note(instance, identity)
         opened = self.sources.open_note(self.graph.store, instance, identity)
         context = opened.get("context")
         if not isinstance(context, dict) or context.get("status") == "unavailable":
@@ -176,6 +186,11 @@ class LessonBuilder:
         ]
         return {
             **token,
+            # The judge reads what a note is, who wrote it and when, beside where it was said.
+            "kind": stored.get("kind"),
+            "author": "handwritten" if stored.get("capture_origin") else "extracted",
+            "said_at": stored.get("said_at"),
+            "project": self._project(instance, identity),
             "source": {
                 "rows": bounded,
                 "context": context,
@@ -186,6 +201,18 @@ class LessonBuilder:
                 ),
             },
         }
+
+    def _project(self, instance: str, identity: str) -> str | None:
+        """The project group the note belongs to, if any."""
+        s = self.graph.store.settings
+        rows = self.graph.store.read(
+            f"MATCH (n:{s.note_label} {{instance:$instance, note_id:$note}}) "
+            f"MATCH (n)-[:IN_GROUP]->(g:{s.group_label} {{kind:'project'}}) "
+            "RETURN g.value AS project ORDER BY g.value LIMIT 1",
+            instance=instance,
+            note=identity,
+        )
+        return str(rows[0]["project"]) if rows else None
 
     def _on_activity(self, instance: str, notes: list[dict[str, Any]]) -> tuple[list[str], int]:
         """The lessons sharing an activity with the batch's rulings, beyond the nearest.

@@ -10,6 +10,7 @@ from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import runs_locally
 from anamnema.naming_builder import NamingBuilder
 from anamnema.naming_policy import naming_policy
 from anamnema.naming_writer import NamingWriter
@@ -41,7 +42,7 @@ def run_naming(
     sources: SourceLookup,
 ) -> dict[str, Any]:
     """Only apply reaches here; use the exact same guarded builder as local batch jobs."""
-    if args.model_file is None:
+    if args.model_file is None and runs_locally("naming"):
         raise SetupError("naming apply requires --model-file")
     policy = naming_policy(args.naming_config)
     provider = local_model(

@@ -58,11 +58,14 @@ def bind_answer(answer: str, proposal: Row, policy: NotesPolicy) -> Binding:
 
 def describe(binding: Binding, names: Names) -> str:
     """Label code's interpretation explicitly rather than attributing it to the owner."""
-    parts = [f"this {names.owner} row answers {names.agent}'s numbered list in #{binding.answers}"]
+    owner, agent = names.owner, names.agent
+    parts = [f"this {owner} row answers {agent}'s numbered list in #{binding.answers}"]
     if binding.rejected:
-        parts.append(f"REJECTED items: {', '.join(map(str, binding.rejected))}")
+        parts.append(
+            f"{owner} REJECTS {agent}'s pick on items {', '.join(map(str, binding.rejected))}"
+        )
     if binding.accepted:
-        parts.append(f"accepted items: {', '.join(map(str, binding.accepted))}")
+        parts.append(f"{owner} accepts it on items {', '.join(map(str, binding.accepted))}")
     if binding.unresolved:
-        parts.append(f"items not addressed by name: {', '.join(map(str, binding.unresolved))}")
-    return f"[binding by code, not {names.owner}'s words: " + "; ".join(parts) + "]"
+        parts.append(f"items {', '.join(map(str, binding.unresolved))} are not addressed by name")
+    return f"[binding by code, not {owner}'s words: " + "; ".join(parts) + "]"

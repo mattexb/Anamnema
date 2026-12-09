@@ -41,30 +41,41 @@ def test_more_lessons_than_the_policy_allows_are_refused(writer: Any) -> None:
         ask(writer, body)
 
 
+def judged(writer: Any, body: dict[str, Any]) -> Any:
+    generator, model = writer
+    model.chat_replies.append(completion(json.dumps(body)))
+    return generator.judged("owner", notes(), [], [])
+
+
 def test_a_lesson_label_that_is_neither_new_nor_existing_is_refused(writer: Any) -> None:
     body = output()
     body["lessons"]["lesson-one"] = body["lessons"].pop("L1")
     body["notes"]["n1"][0]["lesson"] = "lesson-one"
-    with pytest.raises(SetupError, match="names an unknown lesson label"):
-        ask(writer, body)
+    result = judged(writer, body)
+    assert result.lessons == []
+    assert result.retry == ["real-note"]
+    assert "lesson-one: unknown lesson label" in result.problems
 
 
 def test_a_lesson_none_of_the_notes_support_is_refused(writer: Any) -> None:
     body = output()
     body["notes"]["n1"] = []
-    with pytest.raises(SetupError, match="has no supplied source-backed episodes"):
-        ask(writer, body)
+    result = judged(writer, body)
+    assert result.lessons == []
+    assert result.unresolved == ["real-note"]
+    assert any("no supplied source-backed episodes" in p for p in result.problems)
 
 
 def test_a_conflict_needs_its_explanation_and_a_reviewed_lesson_has_none(writer: Any) -> None:
     conflicting = output()
     conflicting["lessons"]["L1"]["status"] = "conflict"
-    with pytest.raises(SetupError, match="conflict status and explanation disagree"):
-        ask(writer, conflicting)
     explained = output()
     explained["lessons"]["L1"]["conflict"] = "Two notes disagree about retention."
-    with pytest.raises(SetupError, match="conflict status and explanation disagree"):
-        ask(writer, explained)
+    for body in (conflicting, explained):
+        result = judged(writer, body)
+        assert result.lessons == []
+        assert result.retry == ["real-note"]
+        assert any("conflict status and explanation disagree" in p for p in result.problems)
 
 
 def test_a_note_without_an_id_cannot_become_evidence(writer: Any) -> None:

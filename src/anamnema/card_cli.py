@@ -15,6 +15,7 @@ from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
 from anamnema.local_model import local_model
+from anamnema.model_choice import runs_locally
 from anamnema.setup_config import SetupConfig, SetupError
 
 CARD_COMMANDS = ("entities", "card", "build-cards")
@@ -68,7 +69,7 @@ def selected_builder(
 ) -> CardBuilder | None:
     """Only an explicitly supplied card model file permits a generation call."""
     model = getattr(args, "card_model_file", None)
-    if model is None:
+    if model is None and runs_locally("cards"):
         return None
     policy = policy or card_policy(args.cards_config)
     provider = local_model(

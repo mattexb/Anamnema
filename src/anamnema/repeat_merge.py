@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,10 +48,18 @@ def _mergeable(old: dict[str, Any], note: MemoryNote) -> bool:
 class RepeatMerger:
     """Compare earlier in-run and stored active notes, then resolve repeat chains."""
 
-    def __init__(self, store: GraphStore, policy: MergePolicy, judge: MergeJudge) -> None:
+    def __init__(
+        self,
+        store: GraphStore,
+        policy: MergePolicy,
+        judge: MergeJudge,
+        echo: Callable[[MemoryNote, str], bool] | None = None,
+    ) -> None:
         if not policy.enabled or policy.candidates + 1 > store.settings.max_items:
             raise SetupError("repeat merge is disabled or candidate budget exceeds graph bound")
         self.store, self.policy, self.judge = store, policy, judge
+        # A repeat that only says back a note the hooks delivered joins it without weight.
+        self.echo = echo
         self.graph = MergeGraph(store)
 
     def _earlier_or_stored(
@@ -168,6 +177,8 @@ class RepeatMerger:
                 root = str(targets[root][0].old["id"])
                 seen.add(root)
             if root != identity and identity not in deferred:
+                if verdict == Verdict.CLAIM and self.echo is not None and self.echo(pair.new, root):
+                    verdict = Verdict.EVENT
                 occurrences.append(
                     {
                         "note": pair.new,

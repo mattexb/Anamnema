@@ -172,3 +172,39 @@ def test_the_connection_check_says_what_the_model_did(wire):
     assert check(provider) == "the model answered, but not in the required form"
     wire.answers.append(Response(500, b"{}"))
     assert check(provider) == "API model refused the request (HTTP 500)"
+
+
+def _claude_choice(job: str, deployment: object):
+    model = {"kind": "claude", "deployment": deployment, "model": "fixture-middle"}
+    settings_files.save("models.json", {"models": {"sonnet": model}, "jobs": {job: "sonnet"}})
+    return model_choice.model_choice()
+
+
+@pytest.mark.parametrize("deployment", [None, "relative/judge.json"])
+def test_a_writing_job_on_claude_needs_an_absolute_deployment(deployment):
+    with pytest.raises(SetupError, match="invalid model choice"):
+        _claude_choice("lessons", deployment)
+
+
+def test_a_writing_job_on_claude_takes_the_claude_route(tmp_path):
+    choice = _claude_choice("lessons", str(tmp_path / "judge.json"))
+    built = []
+
+    def claude(model):
+        built.append(model)
+        return "claude-route"
+
+    assert provider_for("lessons", lambda: "local", lambda *_: "", choice, claude) == "claude-route"
+    assert built[0].model == "fixture-middle"
+    assert provider_for("cards", lambda: "local", lambda *_: "", choice, claude) == "local"
+    with pytest.raises(SetupError, match="runs on Claude"):
+        provider_for("lessons", lambda: "local", lambda *_: "", choice)
+
+
+def test_only_a_job_on_the_local_model_needs_a_model_file(tmp_path):
+    choice = _claude_choice("lessons", str(tmp_path / "judge.json"))
+    assert not model_choice.runs_locally("lessons", choice)
+    settings_files.save(
+        "models.json", {"models": {"here": {"kind": "local"}}, "jobs": {"lessons": "here"}}
+    )
+    assert model_choice.runs_locally("lessons")

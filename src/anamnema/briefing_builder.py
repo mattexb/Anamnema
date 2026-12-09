@@ -1,5 +1,6 @@
 """Owned evidence to structured recall and an immutable, independently verified bundle."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,7 +10,7 @@ from anamnema.archive_models import canonical, digest
 from anamnema.briefing_change import changed_since, rebuild_policy
 from anamnema.briefing_condense import CUT_FOR_SIZE, condense
 from anamnema.briefing_files import BriefFiles
-from anamnema.briefing_inputs import BriefInputs, prepare_briefing
+from anamnema.briefing_inputs import BriefBatch, BriefInputs, prepare_briefing
 from anamnema.briefing_models import (
     LOST_IN_COMBINING,
     UNACCOUNTED,
@@ -22,7 +23,7 @@ from anamnema.briefing_render import render_briefing
 from anamnema.briefing_select import BriefSelector, brief_selector, select_briefing
 from anamnema.graph_store import GraphStore
 from anamnema.memory_sources import SourceLookup
-from anamnema.native_judge import Judge
+from anamnema.native_judge import Judge, Judgement
 from anamnema.setup_config import SetupError
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy
@@ -107,7 +108,10 @@ class BriefBuilder:
         selected = select_briefing(self.graph, instance, selectors, self.graph.settings.max_items)
         if not selected.notes:
             raise SetupError("briefing selectors resolved no owned notes; nothing generated")
-        ledger = BriefLedger(tuple(str(note["id"]) for note in selected.notes))
+        ledger = BriefLedger(
+            tuple(str(note["id"]) for note in selected.notes),
+            passed_over_share=self.policy.passed_over_share,
+        )
         ledger.problems.extend("unresolved selector: " + key for key in selected.unresolved)
         sources, eligible = self._read_sources(instance, selected.notes, ledger)
         inputs = prepare_briefing(eligible, sources, self.policy, self.speech)
@@ -201,13 +205,24 @@ class BriefBuilder:
         return warnings
 
     def _read_batches(self, subject: str, inputs: BriefInputs, ledger: BriefLedger) -> set[str]:
-        models: set[str] = set()
-        for batch in inputs.batches:
+        """Every batch read by the judge, at most ``parallel_reads`` at once; the answers are
+        applied to the ledger in batch order, so the result never depends on which came first."""
+
+        def read(batch: BriefBatch) -> Judgement[BriefAnswer] | SetupError:
             prompt = self.policy.instructions + "\n\nSubject: " + subject + "\n\n" + batch.text
             try:
-                result = self.judge.judge(prompt, BriefAnswer)
+                return self.judge.judge(prompt, BriefAnswer)
             except SetupError as exc:
-                ledger.problems.append("read batch failed: " + str(exc))
+                return exc
+
+        batches = list(inputs.batches)
+        workers = max(1, min(self.policy.parallel_reads, len(batches)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(read, batches))
+        models: set[str] = set()
+        for batch, result in zip(batches, results, strict=True):
+            if isinstance(result, SetupError):
+                ledger.problems.append("read batch failed: " + str(result))
                 continue
             ledger.read(result.answer, batch.labels)
             models.update(result.models)

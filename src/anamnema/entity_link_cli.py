@@ -13,6 +13,7 @@ from anamnema.graph_store import connect_graph
 from anamnema.ingest_config import archive_settings
 from anamnema.local_model import local_model
 from anamnema.memory_config import load_memory
+from anamnema.model_choice import runs_locally
 from anamnema.setup_config import SetupError, load_config
 from anamnema.speech_policy import speech_policy
 
@@ -48,7 +49,7 @@ def run_link_entities(args: argparse.Namespace) -> dict[str, Any]:
         if not args.apply:
             due = links.pending(args.instance, args.limit)
             return {"mode": "dry-run", "due": len(due), "version": policy.version}
-        if args.model_file is None:
+        if args.model_file is None and runs_locally("entity-links"):
             raise SetupError("link-entities --apply requires --model-file")
         provider = local_model(
             setup,

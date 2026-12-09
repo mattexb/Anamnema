@@ -328,5 +328,5 @@ def test_the_model_reads_each_notes_project_and_the_rules_on_decisions_and_place
     assert "A lesson guards against a mistake" in sent
     assert "A rule holds where it was said" in sent
     content = model.calls[-1]["messages"][-1]["content"]
-    notes = json.loads(content[content.index("{") :])["notes"]
-    assert all("project" in note for note in notes)
+    notes = json.loads(content.rsplit("\n", 1)[1])["notes"]
+    assert all({"project", "kind", "author", "said"} <= set(note) for note in notes)

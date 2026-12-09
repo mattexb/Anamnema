@@ -16,6 +16,7 @@ from anamnema.ingest_config import ArchiveSettings
 from anamnema.lesson_merge import Merger, MergeServices, lesson_merge_policy, merge_lessons
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import runs_locally
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupConfig, SetupError
 
@@ -84,7 +85,7 @@ def run_merge_lessons(
     sources: SourceLookup,
 ) -> dict[str, Any]:
     """Merge the lessons that are one lesson, judged with their notes and source rows."""
-    if args.lesson_model_file is None:
+    if args.lesson_model_file is None and runs_locally("lesson-merge"):
         raise SetupError("merge-lessons needs --lesson-model-file, the lesson model")
     if args.limit is not None and args.limit < 1:
         raise SetupError("merge-lessons --limit must be at least 1")

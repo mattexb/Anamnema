@@ -96,3 +96,14 @@ def test_a_job_on_an_api_model_skips_the_local_route(monkeypatch):
     assert asked == [("example", "key")]
     lookup_for = keyring_lookup(argparse.Namespace())
     assert lookup_for("example", "key") == "secret-token"
+
+
+def test_a_model_file_is_needed_only_on_the_local_route(monkeypatch, tmp_path):
+    setup = load_config()
+    with pytest.raises(SetupError, match="job cards runs on the local model"):
+        local_model(setup, archive_settings(), extraction_config(), None, "cards")
+    judge = {"kind": "claude", "deployment": str(tmp_path / "judge.json"), "model": "middle"}
+    settings_files.save("models.json", {"models": {"c": judge}, "jobs": {"cards": "c"}})
+    monkeypatch.setattr(local_model_module, "claude_route", lambda model: ("claude", model.model))
+    built = local_model(setup, archive_settings(), extraction_config(), None, "cards")
+    assert built == ("claude", "middle")

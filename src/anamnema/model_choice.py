@@ -44,6 +44,8 @@ LOCAL_JOBS = frozenset(
     }
 )
 JUDGE_JOBS = frozenset({"briefing", "web-facts", "card-growth"})
+# Extraction needs the local route's token counting and chat template; it never runs on Claude.
+LOCAL_ONLY_JOBS = frozenset({"notes"})
 
 
 class LocalModel(StrictModel):
@@ -53,9 +55,16 @@ class LocalModel(StrictModel):
 
 
 class ClaudeModel(StrictModel):
-    """The installed Claude command-line judge."""
+    """The installed Claude command-line judge.
+
+    A writing job (one of the local jobs but ``notes``) may run on it too: ``deployment`` is then
+    the judge deployment file it runs with, and ``model`` the model it chooses, in place of the
+    deployment's own.
+    """
 
     kind: Literal["claude"]
+    deployment: Path | None = None
+    model: Nonempty | None = None
 
 
 class ApiModel(StrictModel):
@@ -87,9 +96,15 @@ class ModelChoice(StrictModel):
                 raise ValueError(f"unknown job {job}")
             if name not in self.models:
                 raise ValueError(f"job {job} names undefined model {name}")
-            kind = self.models[name].kind
-            if (job in LOCAL_JOBS and kind == "claude") or (job in JUDGE_JOBS and kind == "local"):
+            model = self.models[name]
+            kind = model.kind
+            if job in JUDGE_JOBS and kind == "local":
                 raise ValueError(f"job {job} cannot run on a {kind} model")
+            if job in LOCAL_JOBS and isinstance(model, ClaudeModel):
+                if job in LOCAL_ONLY_JOBS:
+                    raise ValueError(f"job {job} cannot run on a {kind} model")
+                if model.deployment is None or not model.deployment.is_absolute():
+                    raise ValueError(f"job {job} on Claude needs an absolute judge deployment")
         return self
 
     def model_for(self, job: str) -> LocalModel | ClaudeModel | ApiModel:
@@ -220,20 +235,35 @@ def check(provider: Provider) -> str:
     return "the model answers in the required form" if answer.ok else "the model answered no"
 
 
-def provider_for[L](
+def runs_locally(job: str, choice: ModelChoice | None = None) -> bool:
+    """Whether ``job`` runs on the installed local model, which needs its model file."""
+    model = (choice or model_choice()).model_for(job)
+    return isinstance(model, LocalModel)
+
+
+def provider_for[L, C](
     job: str,
     local: Callable[[], L],
     secret: Callable[[str, str], str],
     choice: ModelChoice | None = None,
-) -> L | ApiProvider:
-    """The model a notes job runs on: the installed local one, or an API model of the user's.
+    claude: Callable[[ClaudeModel], C] | None = None,
+) -> L | C | ApiProvider:
+    """The model a writing job runs on: the installed local one, an API model of the user's, or
+    the Claude judge.
 
     ``local`` builds the installed local model only when the job runs on it; ``secret`` looks a
-    key up in the keyring.
+    key up in the keyring; ``claude`` builds the Claude route from the chosen model.
+
+    Raises:
+        SetupError: When the job runs on Claude and no Claude route is given.
     """
     model = (choice or model_choice()).model_for(job)
     if isinstance(model, ApiModel):
         return ApiProvider(model, secret(model.keyring_entry, model.keyring_field))
+    if isinstance(model, ClaudeModel):
+        if claude is None:
+            raise SetupError(f"job {job} runs on Claude, which this command cannot reach")
+        return claude(model)
     return local()
 
 
