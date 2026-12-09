@@ -172,7 +172,8 @@ def test_real_multi_batch_transport_retains_failed_combine_or_reports_lost_citat
         )
         for item in notes
     )
-    builder.policy = builder.policy.model_copy(update={"batch_bytes": size})
+    # The fake worker answers by call order, so the batches are read one at a time here.
+    builder.policy = builder.policy.model_copy(update={"batch_bytes": size, "parallel_reads": 1})
     second_answer = {
         "claims": [{"type": "fact", "text": "Another synthetic fact.", "notes": ["n2"]}],
         "suspect": [],
@@ -332,3 +333,44 @@ def test_an_over_size_first_page_is_condensed_and_uncarried_drafts_overflow(brie
     further = "".join(page.read_text(encoding="utf-8") for page in pages[1:])
     assert all(f"detail number {i}" in further for i in (1, 2, 3))
     assert replies == []
+
+
+def test_batches_are_read_at_once_and_applied_in_batch_order(briefing):
+    import threading
+    import time
+
+    from anamnema.briefing_inputs import BriefBatch, BriefInputs
+    from anamnema.briefing_models import BriefLedger
+    from anamnema.native_judge import Judgement
+
+    class Judge:
+        def __init__(self):
+            self.running, self.most, self.lock = 0, 0, threading.Lock()
+
+        def judge(self, prompt, schema):
+            with self.lock:
+                self.running += 1
+                self.most = max(self.most, self.running)
+            time.sleep(0.05 if "first" in prompt else 0.0)
+            with self.lock:
+                self.running -= 1
+            if "broken" in prompt:
+                raise SetupError("fixture failure")
+            label = "n1" if "first" in prompt else "n2"
+            claims = ({"type": "fact", "text": "A fixture fact.", "notes": (label,)},)
+            answer = schema.model_validate({"claims": claims, "suspect": (), "left_out": ()})
+            return Judgement(answer, ("fixture-model",), "fixture")
+
+    _, _, builder, _ = briefing
+    builder.judge = Judge()
+    batches = (
+        BriefBatch({"n1": "first"}, "first"),
+        BriefBatch({"n2": "second"}, "second"),
+        BriefBatch({"n3": "third"}, "broken"),
+    )
+    ledger = BriefLedger(("first", "second", "third"))
+    models = builder._read_batches("subject", BriefInputs(batches, (), (), False), ledger)
+    assert builder.judge.most > 1
+    assert [claim.notes for claim in ledger.claims] == [("first",), ("second",)]
+    assert models == {"fixture-model"}
+    assert ledger.problems == ["read batch failed: fixture failure"]

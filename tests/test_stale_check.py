@@ -143,3 +143,40 @@ def test_a_particular_note_or_line_still_flags(tmp_path: Path) -> None:
         "Card line f83b5b7d is stale.",
     ]
     assert [s for s in named if not flagged(s, settings)] == []
+
+
+def test_a_card_line_brought_in_the_window_is_found_without_being_pushed(tmp_path: Path) -> None:
+    """The card's lines stand for the notes they rest on, shown as that card's line; the cards
+    are read only when something was called stale."""
+    read: list[str] = []
+
+    def cards() -> list[tuple[str, dict[str, Any]]]:
+        read.append("cards")
+        return [("Elian Naima", line) for line in CARD]
+
+    settings = _settings(tmp_path)
+    payload = {"last_assistant_message": REPLY}
+    pointer = stale_review(FakeStore({}, {}), settings, tmp_path, "s1", payload, [], NOW, cards)
+    assert pointer is not None
+    page = (tmp_path / "s1.stale-review.md").read_text(encoding="utf-8")
+    assert f"- {DBUS} (" in page
+    assert "Elian Naima card: I reach Elian" in page
+    assert REVIEWER not in page
+    quiet = {"last_assistant_message": "The card is fine."}
+    assert stale_review(FakeStore({}, {}), settings, tmp_path, "s2", quiet, [], NOW, cards) is None
+    assert read == ["cards"]
+    assert stale_review(FakeStore({}, {}), settings, tmp_path, "s3", payload, [], NOW) is None
+
+
+def test_a_note_under_two_card_lines_keeps_its_closest(tmp_path: Path) -> None:
+    lines = [
+        ("Elian Naima", CARD[0]),
+        ("Elian Naima", {"text": "Reached through Elian.", "notes": [DBUS]}),
+    ]
+    payload = {"last_assistant_message": REPLY}
+    pointer = stale_review(
+        FakeStore({}, {}), _settings(tmp_path), tmp_path, "s1", payload, [], NOW, lambda: lines
+    )
+    assert pointer is not None
+    page = (tmp_path / "s1.stale-review.md").read_text(encoding="utf-8")
+    assert "terminal D-Bus fallback" in page

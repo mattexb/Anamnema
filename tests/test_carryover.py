@@ -9,7 +9,13 @@ from test_continuity import continuity as continuity
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_policy import briefing_policy
 from anamnema.briefing_render import RenderedBrief
-from anamnema.briefing_stack import BriefStack, stack_policy
+from anamnema.briefing_stack import (
+    BriefStack,
+    held_tokens,
+    over_aim,
+    session_state,
+    stack_policy,
+)
 from anamnema.carryover import Carry, carry_context, carry_policy, named_in, reached, split_held
 from anamnema.hook_session import SessionState, load_session, new_window, save_session
 from anamnema.subject_log import Held
@@ -87,3 +93,51 @@ def test_without_a_subject_every_briefing_comes_back(carry: Any) -> None:
     told = carry_context(path, found, "go on", set())
     assert told.count("came back after the compaction") == 2
     assert carry_context(path, None, "go on", set()) == ""
+
+
+def test_another_sessions_message_leaves_the_compaction_carry_over_to_the_owner(
+    carry: Any,
+) -> None:
+    """A peer's message brings no briefing the compaction owes; the owner's next one does."""
+    found, path = carry
+    save_session(path, SessionState(last_vector=tuple(RETENTION)))
+    new_window(path)
+    assert carry_context(path, found, "go on", set(), owner=False) == ""
+    assert load_session(path).carry_pending
+    assert "(retention) came back after the compaction" in carry_context(
+        path, found, "go on", set()
+    )
+
+
+def test_the_stack_is_above_its_aim_only_past_its_soft_share(carry: Any) -> None:
+    found, _ = carry
+    owner = found.instance
+    assert not over_aim(found.stack_root, owner, "session-one")
+    assert not over_aim(found.stack_root, owner, "no-such-session")
+    state = session_state(found.stack_root, owner, "session-one")
+    assert state is not None
+    policy = briefing_policy()
+    aim = policy.context_tokens * policy.stack_soft_share
+    assert held_tokens(state, policy) <= aim
+    item = next(iter(state.held.values()))
+    big = int(aim * policy.bytes_per_token) + 1
+    grown = state.model_copy(
+        update={"held": {**state.held, "big": item.model_copy(update={"content_bytes": big})}}
+    )
+    assert held_tokens(grown, policy) > aim
+
+
+def test_an_action_reaches_a_held_briefing_only_by_the_words_that_name_it(carry: Any) -> None:
+    """An action has no message vector: the last message's subject must not stand in for it."""
+    found, path = carry
+    save_session(path, SessionState(last_vector=tuple(RETENTION)))
+    new_window(path)
+    carry_context(path, found, "go on", set())
+    held = {e.question: e.name for e in found.held()}
+    near = load_session(path).model_copy(update={"last_vector": tuple(HEARING)})
+    save_session(path, near)
+    assert carry_context(path, found, "ls -la", set(), owner=False, meaning=False) == ""
+    named = carry_context(
+        path, found, "check the microphone array", set(), owner=False, meaning=False
+    )
+    assert f"reaches briefing {held['hearing']} (hearing)" in named

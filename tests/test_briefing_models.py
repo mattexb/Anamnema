@@ -98,3 +98,28 @@ def test_bad_or_repeated_batch_leaves_existing_ledger_unchanged():
     for selected in (("same", "same"), ("",)):
         with pytest.raises(SetupError):
             BriefLedger(selected)
+
+
+def test_a_passed_over_note_within_the_share_keeps_the_briefing_ready():
+    ids = tuple(f"note{i}" for i in range(10))
+    labels = {f"n{i}": identity for i, identity in enumerate(ids)}
+    cited = [claim(label) for label in list(labels)[:9]]
+    tolerant = BriefLedger(ids, passed_over_share=0.2)
+    tolerant.read(answer(*cited), labels)
+    assert tolerant.problems == ["unaccounted note: note9"]
+    assert tolerant.status == "ready"
+    strict = BriefLedger(ids)
+    strict.read(answer(*cited), labels)
+    assert strict.status == "partial"
+
+
+def test_too_many_gaps_or_any_other_problem_keep_it_partial():
+    ids = ("first", "second")
+    labels = {"n1": "first", "n2": "second"}
+    gaps = BriefLedger(ids, passed_over_share=0.2)
+    gaps.read(answer(claim("n1")), labels)
+    assert gaps.status == "partial"
+    firm = BriefLedger(ids, passed_over_share=1.0)
+    firm.read(answer(claim("n1"), claim("n2")), labels)
+    firm.problems.append("read batch failed: fixture")
+    assert firm.status == "partial"

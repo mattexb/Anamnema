@@ -83,8 +83,10 @@ from anamnema.memory_sources import SourceLookup
 from anamnema.merge_graph import MergeGraph
 from anamnema.merge_judge import MergeJudge
 from anamnema.merge_policy import merge_policy
+from anamnema.model_choice import runs_locally
 from anamnema.naming_cli import add_naming_arguments, run_naming
 from anamnema.nightly import lesson_notes
+from anamnema.note_echo import NoteEcho
 from anamnema.notes_policy import notes_policy
 from anamnema.onnx_ranker import ONNXRanker, load_onnx
 from anamnema.processing import prepare
@@ -265,7 +267,7 @@ def _add_model_arguments(name: str, command: argparse.ArgumentParser) -> None:
             help="judge deployment (executable, cwd, model) that checks lesson conditions",
         )
     if name in ("check", "serve", "build-lessons", "remember"):
-        command.add_argument("--lesson-model-file", type=Path, required=name == "build-lessons")
+        command.add_argument("--lesson-model-file", type=Path)
 
 
 def _add_subject_report_arguments(command: argparse.ArgumentParser) -> None:
@@ -318,7 +320,7 @@ def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> No
     if name == "remember":
         _add_remember_arguments(command)
     if name in ("check", "serve", "build-cards", "remember", "decide"):
-        command.add_argument("--card-model-file", type=Path, required=name == "build-cards")
+        command.add_argument("--card-model-file", type=Path)
     if name in (
         "check",
         "serve",
@@ -382,6 +384,11 @@ def _add_web_store_arguments(command: argparse.ArgumentParser) -> None:
 def _add_store_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--merge-config", type=Path)
     command.add_argument("--merge-model-file", type=Path)
+    command.add_argument(
+        "--hook-state-dir",
+        type=Path,
+        help="hooks' state folder: a delivered note said back is no repeat",
+    )
     command.add_argument("--file", type=Path, required=True)
     command.add_argument("--session", required=True)
     command.add_argument("--run", required=True, help="exact successful extraction run fingerprint")
@@ -435,7 +442,7 @@ def _name_notes_preview(args: argparse.Namespace) -> dict[str, Any] | None:
     """The dry-run report of ``name-notes``; none when ``--apply`` goes on."""
     if args.sample is not None and not args.pending:
         raise SetupError("--sample draws from the pending notes: give it with --pending")
-    if args.apply and args.model_file is None:
+    if args.apply and args.model_file is None and runs_locally("naming"):
         raise SetupError("naming apply requires --model-file")
     if args.apply:
         return None
@@ -592,11 +599,7 @@ def _run_remember(
     # file refuses the command with nothing stored, never after the note exists.
     advice = args.kind in ADVICE_KINDS
     builder = selected_lessons(args, setup, archive, graph, encoder, sources) if advice else None
-    linker = (
-        concept_linker_for(args, setup, archive, args.lesson_model_file)
-        if advice and args.lesson_model_file
-        else None
-    )
+    linker = concept_linker_for(args, setup, archive, args.lesson_model_file) if advice else None
     done = remember(
         (graph, original, sources, encoder),
         speech_policy(args.speech_config),
@@ -855,7 +858,9 @@ def _store(
     extraction = ExtractionStore(
         archive.database, extraction_config(args.extraction_config), notes, speech
     )
-    loader = MemoryLoader(graph, sources, extraction, encoder, _merger(args, graph))
+    hook_state = getattr(args, "hook_state_dir", None)
+    echo = NoteEcho(archive, hook_state) if hook_state is not None else None
+    loader = MemoryLoader(graph, sources, extraction, encoder, _merger(args, graph, echo))
     reader = ClaudeSpeechReader(speech)
     results: list[dict[str, int]] = []
     for window in prepared.windows:
@@ -877,13 +882,15 @@ def _web_store(
     return storer.run(args.limit)
 
 
-def _merger(args: argparse.Namespace, graph: GraphStore) -> RepeatMerger | None:
+def _merger(
+    args: argparse.Namespace, graph: GraphStore, echo: NoteEcho | None = None
+) -> RepeatMerger | None:
     policy = merge_policy(args.merge_config)
     if not policy.enabled:
         return None
-    if args.merge_model_file is None:
+    if args.merge_model_file is None and runs_locally("merge"):
         raise SetupError("enabled repeat merge requires --merge-model-file")
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     config = extraction_config(args.extraction_config)
     provider = local_model(setup, archive, config, args.merge_model_file, "merge")
-    return RepeatMerger(graph, policy, MergeJudge(provider, policy))
+    return RepeatMerger(graph, policy, MergeJudge(provider, policy), echo)

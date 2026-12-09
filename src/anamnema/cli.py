@@ -51,7 +51,13 @@ from anamnema.web_capture import (
     run_web_capture,
     run_web_rescue,
 )
-from anamnema.web_chain import add_chain_arguments, add_web_run, chain_starter, run_web_run
+from anamnema.web_chain import (
+    add_chain_arguments,
+    add_web_run,
+    chain_starter,
+    run_web_kick,
+    run_web_run,
+)
 from anamnema.web_extract import add_web_extract, run_web_extract
 from anamnema.window_hook import add_window_hook, run_window_hook
 from anamnema.windows_cli import add_windows, run_windows
@@ -120,6 +126,9 @@ def _parser() -> argparse.ArgumentParser:
         commands.add_parser("web-rescue", help="list failed web saves, or save a session's again")
     )
     add_web_run(commands.add_parser("web-run", help="extract and store waiting web searches"))
+    add_web_run(
+        commands.add_parser("web-kick", help="at session end, start a run if a search waits")
+    )
     add_web_extract(commands.add_parser("web-extract", help="turn saved web searches into facts"))
     add_result_hook(
         commands.add_parser("result-hook", help="notes after a tool failure; JSON on stdin")
@@ -268,6 +277,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "web-capture": lambda a: (run_web_capture(a, sys.stdin, chain_starter(a)), None, 0),
     "web-rescue": lambda a: (run_web_rescue(a), 2, 0),
     "web-run": lambda a: (run_web_run(a), 2, 0),
+    "web-kick": lambda a: (run_web_kick(a), None, 0),
     "web-extract": _web_extract,
     "link-entities": lambda a: (run_link_entities(a), 2, 0),
     "rebuild-session": lambda a: (run_rebuild_session(a), 2, 0),

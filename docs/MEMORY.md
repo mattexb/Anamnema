@@ -85,7 +85,8 @@ Cards hold it back like wrong evidence, and briefings do not read it.
 ### Repeat And Retelling Contract
 
 Repeat comparison is an explicit optional store stage, disabled until configured
-with a judge model file. Cosine only selects candidates; a structured model
+with a judge model: the local model's file, or a model `models.json` gives the `merge` job (a
+model file is asked for only when the job runs on the local model). Cosine only selects candidates; a structured model
 judgment decides `same_claim`, `same_event`, `changed` or `different`. Missing,
 invalid or failed judgments leave a new note marked `merge_deferred`, with a
 visible count and audit, never a guessed merge. Unknown time or scope is different.
@@ -97,7 +98,11 @@ rewrites the root's text, trust, checks or dates. A same verdict may carry `adds
 caveat, a unit, a missing word), never another version, number, value or rule. It is kept on the
 occurrence only when not empty, and the note read back lists it under `also`, which recall shows
 after the note text. Only same_claim contributes to
-the displayed repetition count; same_event is a weightless retelling. Decisions
+the displayed repetition count; same_event is a weightless retelling. A same_claim that only
+says back what the hooks delivered is kept as a retelling too: with the hooks' state folder
+(`hook_state_dir` in the batch file, `--hook-state-dir` on `store`), a repeat resting only on the
+assistant's own records, of a note delivered in its window before it was said, adds no weight;
+otherwise a delivered note would keep raising itself. Decisions
 are retained in the graph. Occurrences commit before topic placement, so retry
 after a placement interruption does not judge or count them again. A different
 extraction run for an already merged window is refused. Failed writes remain

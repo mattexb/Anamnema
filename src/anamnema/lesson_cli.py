@@ -25,6 +25,7 @@ from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
+from anamnema.model_choice import runs_locally
 from anamnema.model_provider import Provider
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupConfig, SetupError
@@ -113,7 +114,7 @@ def selected_lessons(
 ) -> LessonBuilder | None:
     """A model file is explicit; no automatic private runner or service selection."""
     model = getattr(args, "lesson_model_file", None)
-    if model is None:
+    if model is None and runs_locally("lessons"):
         return None
     provider = local_model(
         setup, archive, extraction_config(args.extraction_config), model, "lessons"

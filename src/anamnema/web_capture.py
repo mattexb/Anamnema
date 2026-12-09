@@ -71,6 +71,24 @@ def web_capture_binding(
     )
 
 
+def web_kick_binding(
+    executable: Path, state_root: Path, policy: WebCapturePolicy, chain: tuple[str, ...]
+) -> HookBinding:
+    """The SessionEnd group that starts a run for searches a stopped run left waiting.
+
+    Raises:
+        SetupError: When a path is not absolute.
+    """
+    if not executable.is_absolute() or not state_root.is_absolute():
+        raise SetupError("web capture hook paths must be absolute")
+    folder = state_root / policy.pending_folder
+    return HookBinding(
+        event="SessionEnd",
+        command=(str(executable), "web-kick", "--web-dir", str(folder), *chain),
+        timeout_seconds=policy.hook_timeout_seconds,
+    )
+
+
 def web_capture_policy(path: Path | None = None) -> WebCapturePolicy:
     """The packaged capture policy, or the one at ``path``.
 

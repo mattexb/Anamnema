@@ -28,6 +28,7 @@ from anamnema.merge_graph import MergeGraph
 from anamnema.service_config import ServiceSettings
 from anamnema.service_http import JsonService
 from anamnema.setup_config import Nonempty, StrictModel
+from anamnema.start_items import StartRequest, start_items
 from anamnema.usefulness import record_use, usefulness_policy
 
 
@@ -41,6 +42,9 @@ class SearchRequest(StrictModel):
     with_vector: bool = False
     # A hook's own floor: raises the configured similarity floor, never lowers it.
     min_similarity: Annotated[float, Field(gt=0, le=1)] | None = None
+    # What a prompt quotes and the dialogue before it, weighed into the question's meaning.
+    context: Annotated[str, Field(max_length=24000)] | None = None
+    context_weight: Annotated[float, Field(ge=0, lt=1)] = 0.0
 
 
 class EmbedRequest(StrictModel):
@@ -103,6 +107,23 @@ class AdviceRequest(StrictModel):
     # concept lessons, and a concept whose budget is spent is passed over.
     new_target: bool = True
     spent: tuple[Nonempty, ...] = Field(default=(), max_length=256)
+    # The action is a tool's failure: its lessons come by the activities its words name, past
+    # the ones in ``spent``, which the session has already met.
+    failure: bool = False
+
+
+def _advice(lessons: ActionLessons, instance: str, body: AdviceRequest) -> dict[str, Any]:
+    """Lessons for an action about to run, or for a tool's failure by what it names."""
+    if body.failure:
+        return lessons.named(instance, body.action, body.cwd, frozenset(body.spent))
+    return lessons.fitting(
+        instance,
+        body.action,
+        body.cwd,
+        body.tool,
+        body.tool_input,
+        (body.new_target, frozenset(body.spent)),
+    )
 
 
 class MentionsRequest(StrictModel):
@@ -117,13 +138,15 @@ class MentionsRequest(StrictModel):
 
 def mentions(engine: MemoryEngine, instance: str, request: MentionsRequest) -> dict[str, Any]:
     """The cards the text's first mentions bring, and the window's lists after them."""
-    links = EntityLinkGraph(engine.store, entity_link_policy())
+    policy = entity_link_policy()
+    links = EntityLinkGraph(engine.store, policy)
     window = CardWindow(list(request.brought), list(request.asked), request.room)
     context = mention_cards(
         request.text,
         lambda: [entity.model_dump() for entity in links.roster(instance)],
         lambda name: engine.card_graph.mention_card(instance, name),
         window,
+        frozenset(policy.uncarded_types),
     )
     return {"context": context, "brought": window.brought, "asked": window.asked}
 
@@ -169,6 +192,8 @@ def create_memory_app(
             request.page,
             with_vector=request.with_vector,
             floor=request.min_similarity,
+            context=request.context,
+            context_weight=request.context_weight,
         )
 
     service.post(settings.search_path, SearchRequest, search, "Search this assistant's notes.")
@@ -238,15 +263,10 @@ def create_memory_app(
     service.post(
         settings.advice_path,
         AdviceRequest,
-        lambda instance, body: ActionLessons(
-            engine.store, engine.encoder, engine.lesson_settings, check=check
-        ).fitting(
+        lambda instance, body: _advice(
+            ActionLessons(engine.store, engine.encoder, engine.lesson_settings, check=check),
             instance,
-            body.action,
-            body.cwd,
-            body.tool,
-            body.tool_input,
-            (body.new_target, frozenset(body.spent)),
+            body,
         ),
         "Every admitted owned lesson whose route condition holds for an action, nearest first.",
     )
@@ -301,5 +321,11 @@ def create_memory_app(
             "conflicts": LessonRoads(engine.store).conflicts(instance, body.limit)
         },
         "Lessons in conflict, held back until the review stop settles them.",
+    )
+    service.post(
+        settings.start_path,
+        StartRequest,
+        lambda instance, body: start_items(engine.store, instance, body),
+        "A session start's open items in its project, and the advice notes no lesson holds.",
     )
     return service.app

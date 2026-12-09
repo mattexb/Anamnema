@@ -361,7 +361,9 @@ What runs where: the databases, the encoder, the reranker and the notes model ru
 on your machine. The jobs that need a larger model (briefings, facts from web pages,
 compaction snapshots) run on Claude, the same provider your conversations already go
 to, so the text of those jobs goes there too; a job moved to an API model sends its
-text to that service instead. A setup with every model on your own machine works in
+text to that service instead. The writing jobs (lessons, cards, repeat checks, naming
+and links to people and concepts) can be moved to Claude too, each with its own model:
+in `models.json`, a `claude` model with a judge `deployment` file and a `model` name. A setup with every model on your own machine works in
 theory but is not covered yet. Anamnema keeps memory outside the
 model: it never changes the model's weights (the numbers it learned in training).
 

@@ -38,8 +38,18 @@ concepts. Each concept is one or two sentences, at most {note_characters} charac
 that matter (paths, versions, numbers). Merge related rows into one concept rather than listing steps.
 For each concept list the row numbers it rests on.
 
-Each concept also has a kind: decision ({owner} decided, ruled or chose), rule (how {agent} must work,
-said by {owner}), outcome, cause, design, open, person, fact. For a decision or a rule, ruled_by is
+Each concept also has a kind, chosen by what the concept records and who made it:
+- decision: a choice a {owner} row makes on the work or the product (what to build, which option, how
+  the product behaves). {agent}'s proposal or pick is a decision only when a {owner} row accepts it.
+- rule: a standing instruction on how {agent} must work from now on, said in a {owner} row. A one-off
+  order for this task, or how the product must behave, is a decision, not a rule.
+- outcome: the result or verified state of work, whoever did it ({agent}'s fix, build or measure).
+- cause: a root cause, gotcha or trap found.
+- design: a design, plan or approach worked out or proposed but not ruled by {owner} in the slice.
+- open: an item or request still open when the slice ends.
+- person: a fact about a person (who they are, their situation, what they need).
+- fact: any other fact worth keeping.
+For a decision or a rule, ruled_by is
 the number of the {owner} row that made it; otherwise ruled_by is 0. A {owner} row may be followed
 by a "[binding by code, not {owner}'s words: ...]" line: it states which of {agent}'s numbered items
 {owner} explicitly rejected or accepted, and it is authoritative for those items only. A rejected

@@ -18,6 +18,7 @@ from anamnema.ingest_config import archive_settings
 from anamnema.local_model import local_model
 from anamnema.merge_judge import MergeJudge
 from anamnema.merge_policy import MergePolicy, merge_policy
+from anamnema.model_choice import runs_locally
 from anamnema.note_clean import Plan, grown, plan, run
 from anamnema.note_clean_graph import CleanGraph, clean_policy
 from anamnema.setup_config import SetupError, load_config
@@ -64,7 +65,7 @@ def _rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _judge(args: argparse.Namespace, policy: MergePolicy) -> MergeJudge:
-    if args.merge_model_file is None:
+    if args.merge_model_file is None and runs_locally("merge"):
         raise SetupError("clean --apply needs --merge-model-file, the store-time merge's model")
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     config = extraction_config(args.extraction_config)

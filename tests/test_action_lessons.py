@@ -146,3 +146,25 @@ def test_http_advice_route_uses_the_bearer_owner(lessons):
         ).status_code
         == 422
     )
+
+
+def test_http_advice_route_takes_a_failure_by_the_activities_it_names(lessons):
+    owner, graph = lessons
+    proposed = document(id="lesson-gate", statement="lesson-gate statement", embedding=NEAR)
+    proposed = proposed.model_copy(
+        update={
+            "concepts": ("code-quality-gate",),
+            "episodes": (proposed.episodes[0].model_copy(update={"evidence": "ruling"}),),
+        }
+    )
+    graph.write(owner, proposed, 0, tokens(owner, graph))
+    engine = Engine(graph.store, Encoder(), lesson_policy())
+    settings = load_service()
+    client = TestClient(create_memory_app(engine, settings, {owner: "own-token"}))
+    body = {"action": "pytest: 2 failed", "cwd": "/work", "failure": True, "spent": []}
+    answer = client.post(
+        settings.advice_path, json=body, headers={"Authorization": "Bearer own-token"}
+    )
+    assert answer.status_code == 200, answer.text
+    assert [item["id"] for item in answer.json()["lessons"]] == ["lesson-gate"]
+    assert answer.json()["named"] == ["code-quality-gate"]

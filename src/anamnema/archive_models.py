@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
@@ -37,7 +38,12 @@ class Record:
     source_line: int
     source: dict[str, JsonValue]
 
-    @property
+    @cached_property
+    def payload_digest(self) -> str:
+        """The source's digest, computed once: the record is frozen and hashing it is costly."""
+        return digest(self.source)
+
+    @cached_property
     def identity(self) -> str:
         """Native UUID reuse is valid; source content and time identify the variant."""
         return digest(
@@ -47,7 +53,7 @@ class Record:
                 self.session,
                 self.kind,
                 self.timestamp,
-                digest(self.source),
+                self.payload_digest,
             ]
         )
 
@@ -60,7 +66,7 @@ class Record:
             "session": self.session,
             "kind": self.kind,
             "timestamp": self.timestamp,
-            "payload_digest": digest(self.source),
+            "payload_digest": self.payload_digest,
         }
 
 

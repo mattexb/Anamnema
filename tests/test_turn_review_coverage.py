@@ -35,7 +35,12 @@ from anamnema.turn_review import (
 )
 
 ROUTES = ServiceRoutes(
-    "http://x/notes", "http://x/c", "http://x/questions", "http://x/conflicts", "http://x/use"
+    "http://x/notes",
+    "http://x/c",
+    "http://x/questions",
+    "http://x/conflicts",
+    "http://x/use",
+    "http://x/card",
 )
 
 
@@ -264,3 +269,22 @@ def test_a_flag_needs_a_reason_and_a_state_folder(tmp_path: Path) -> None:
     )
     with pytest.raises(SetupError, match="needs the deployment's state_dir and a reason"):
         run_flag(args)
+
+
+def test_the_stale_check_reads_the_latest_cards_and_passes_over_an_unreadable_one() -> None:
+    policy = turn_review_policy().model_copy(update={"stale_card_reads": 2})
+    asked: list[str] = []
+
+    def ask(url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        assert url == ROUTES.card
+        asked.append(str(body["name"]))
+        if body["name"] == "pending":
+            raise SetupError("card rebuild is pending")
+        return {"statements": [{"text": f"{body['name']} line", "notes": ["n1"]}]}
+
+    store = ServiceNotes(ROUTES, "b", ask, policy)
+    lines = store.card_lines(["oldest", "pending", "newest"])
+    assert asked == ["pending", "newest"]
+    assert lines == [("newest", {"text": "newest line", "notes": ["n1"]})]
+    off = turn_review_policy().model_copy(update={"stale_card_reads": 0})
+    assert ServiceNotes(ROUTES, "b", ask, off).card_lines(["newest"]) == []

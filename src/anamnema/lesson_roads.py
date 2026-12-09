@@ -22,10 +22,19 @@ class LessonRoads:
         self.store = store
 
     def by_concepts(
-        self, instance: str, names: set[str], vector: tuple[float, ...], limit: int
+        self,
+        instance: str,
+        names: set[str],
+        vector: tuple[float, ...],
+        limit: int,
+        in_turns: bool = False,
     ) -> list[tuple[str, float]]:
         """The owned valid lessons linked to any of these concepts, nearest the action first,
-        at most ``limit``, each with its similarity."""
+        at most ``limit``, each with its similarity.
+
+        ``in_turns``: the concepts take turns before the limit, so one concept's many close
+        lessons cannot starve another's; each lesson counts for the first of its concepts
+        reached, in name order (``home``)."""
         if not names:
             return []
         label = self.store.settings.lesson_label
@@ -35,13 +44,21 @@ class LessonRoads:
             "AND any(c IN coalesce(l.concepts, []) WHERE c IN $names) "
             "AND l.passage_vector IS NOT NULL "
             "WITH l, vector.similarity.cosine(l.passage_vector, $vector) AS score "
-            "RETURN l.lesson_id AS id, score ORDER BY score DESC, id LIMIT $limit",
+            "RETURN l.lesson_id AS id, score, "
+            "[c IN coalesce(l.concepts, []) WHERE c IN $names] AS reached "
+            "ORDER BY score DESC, id" + ("" if in_turns else " LIMIT $limit"),
             instance=instance,
             names=sorted(names),
             vector=list(vector),
             limit=limit,
         )
-        return [(str(row["id"]), float(row["score"])) for row in rows]
+        found = [(str(row["id"]), float(row["score"])) for row in rows]
+        if not in_turns:
+            return found
+        home = {str(row["id"]): min(row["reached"]) for row in rows}
+        turns = in_turns_of([identity for identity, _ in found], home)[:limit]
+        score = dict(found)
+        return [(identity, score[identity]) for identity in turns]
 
     def on_activity(
         self, instance: str, notes: list[str], all_up_to: int, limit: int
@@ -153,3 +170,17 @@ class LessonRoads:
             return len(rules)
 
         return self.store.write(write)
+
+
+def in_turns_of(ordered: list[str], home: dict[str, str]) -> list[str]:
+    """The ids reordered so their concepts take turns: each concept keeps its own order, and the
+    concepts take their first turn in the order of their best id."""
+    queues: dict[str, list[str]] = {}
+    for item in ordered:
+        queues.setdefault(home.get(item, ""), []).append(item)
+    turns: list[str] = []
+    while any(queues.values()):
+        for queue in queues.values():
+            if queue:
+                turns.append(queue.pop(0))
+    return turns

@@ -267,6 +267,15 @@ def run_action(
         cards = (
             first_mentions(said, rest, mentions, policy) if rest and not still and said else None
         )
+        # A held briefing the action names by its words is announced, as a message's would be.
+        embed = (f"{base}{service.embed_path}", bearer, ask, policy)
+        session_id = str(data.get(policy.native_fields["session"]))
+        reached = (
+            recall_hook.carry_part(rest, deployment, session_id, embed, (said, set()), False, False)
+            if rest and not still and said
+            else ""
+        )
+        cards = "\n\n".join(part for part in (reached, cards) if part) or None
         if only_reads(command, policy.read_commands, policy.write_words):
             return _context(cards or "", policy)
         warning = _gate_warning(tool, tool_input, data, policy)

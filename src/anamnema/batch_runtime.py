@@ -19,6 +19,8 @@ from anamnema.memory_loader import MemoryLoader
 from anamnema.memory_sources import SourceLookup
 from anamnema.merge_judge import MergeJudge
 from anamnema.merge_policy import merge_policy
+from anamnema.model_choice import runs_locally
+from anamnema.note_echo import NoteEcho
 from anamnema.notes_policy import notes_policy
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.search_services import CPUEncoder, LocalJSON, load_search_services
@@ -41,7 +43,7 @@ def window_runtime(config: WindowBatchConfig, identity: str) -> Generator[Window
     execution = extraction_config(config.extraction_config)
     speech, notes = speech_policy(config.speech_config), notes_policy(config.notes_config)
     merge = merge_policy(config.merge_config)
-    if merge.enabled and config.merge_model_file is None:
+    if merge.enabled and config.merge_model_file is None and runs_locally("merge"):
         raise SetupError("enabled batch repeat merge requires an explicit merge model file")
     inputs = PreparedInputs(config.inputs_root, preparation_policy(config.preparation_policy))
     inputs.manifest(config.instance, identity)
@@ -66,11 +68,12 @@ def window_runtime(config: WindowBatchConfig, identity: str) -> Generator[Window
         saved = ExtractionStore(original.database, execution, notes, speech)
         provider = local_model(setup, archive, execution, config.model_file, "notes")
         merger = None
-        if merge.enabled and config.merge_model_file is not None:
+        if merge.enabled:
             judge = MergeJudge(
                 local_model(setup, archive, execution, config.merge_model_file, "merge"), merge
             )
-            merger = RepeatMerger(graph, merge, judge)
+            echo = NoteEcho(original, config.hook_state_dir) if config.hook_state_dir else None
+            merger = RepeatMerger(graph, merge, judge, echo)
         loader = MemoryLoader(graph, sources, saved, encoder, merger)
         graph.ensure_schema()
         yield WindowStages(

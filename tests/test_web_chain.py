@@ -12,13 +12,19 @@ from types import SimpleNamespace
 import pytest
 
 from anamnema.setup_config import SetupError
-from anamnema.web_capture import run_web_capture, web_capture_binding, web_capture_policy
+from anamnema.web_capture import (
+    run_web_capture,
+    web_capture_binding,
+    web_capture_policy,
+    web_kick_binding,
+)
 from anamnema.web_chain import (
     RUN_COMMAND,
     chain_command,
     chain_ready,
     chain_starter,
     run_chain,
+    run_web_kick,
     run_web_run,
     store_round,
     web_chain_policy,
@@ -217,3 +223,32 @@ def test_a_capture_saved_after_the_last_round_is_still_taken(tmp_path):
     result = run_chain(tmp_path, CAPTURE, CHAIN, (extract, lambda _b: {"files": 0, "notes": 0}))
     assert result["stopped"] == "nothing waiting"
     assert not late.exists()
+
+
+def test_a_session_end_starts_a_run_only_while_a_search_waits(tmp_path, monkeypatch):
+    """A run stopped by a failed round leaves searches for the next save; the end starts one."""
+    started = []
+    monkeypatch.setattr(
+        subprocess, "Popen", lambda command, **options: started.append((command, options))
+    )
+    args = chain_args(tmp_path)
+    assert run_web_kick(args) == {}
+    assert started == []
+    waiting = args.web_dir / "s1" / "waiting.json"
+    waiting.parent.mkdir(parents=True)
+    waiting.write_text("{}", encoding="utf-8")
+    assert run_web_kick(chain_args(tmp_path, judge_config=None)) == {}
+    assert started == []
+    assert run_web_kick(args) == {}
+    ((command, options),) = started
+    assert command[1] == RUN_COMMAND
+    assert options["start_new_session"] is True
+
+
+def test_the_session_end_binding_carries_the_chain(tmp_path):
+    binding = web_kick_binding(Path("/usr/bin/anamnema"), tmp_path, CAPTURE, ("--instance", "main"))
+    assert binding.event == "SessionEnd"
+    assert binding.command[1:3] == ("web-kick", "--web-dir")
+    assert binding.command[-2:] == ("--instance", "main")
+    with pytest.raises(SetupError):
+        web_kick_binding(Path("anamnema"), tmp_path, CAPTURE, ())

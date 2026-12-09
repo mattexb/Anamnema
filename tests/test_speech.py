@@ -283,3 +283,11 @@ def test_a_long_name_of_short_parts_is_kept_and_a_token_is_masked() -> None:
     masked, count = scrub("key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUv12 here", policy)
     assert count == 1
     assert "AbCdEf" not in masked
+
+
+def test_a_receipt_line_after_the_reply_is_dropped_and_the_reply_kept():
+    source = record("unused")
+    reply = "Done: the plan is written.\n\nANAMNEMA_READ_V1 abc123"
+    kept, _ = model_row(Row(0, "agent", reply, source), speech_policy())
+    assert kept is not None
+    assert kept.text == "Done: the plan is written."

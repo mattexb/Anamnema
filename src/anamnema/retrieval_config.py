@@ -42,6 +42,10 @@ class RetrievalSettings(StrictModel):
     # How much of a replaced note's text its one line keeps; optional, so an operator file
     # written before it still loads.
     replaced_characters: Count = 160
+    # Up to this many notes found by the words of their named subject join a search asked for by
+    # hand, after its first page is ordered and cut, never mixed into it; 0 turns it off. The hooks
+    # (a raised floor) never get them. Optional, so an operator file written before it still loads.
+    subject_extras: int = Field(default=0, ge=0)
 
     @property
     def searches_folder(self) -> Path:

@@ -222,8 +222,20 @@ def chain_starter(args: argparse.Namespace) -> Callable[[], str | None]:
     return start
 
 
+def run_web_kick(args: argparse.Namespace) -> dict[str, Any]:
+    """Start a detached run when a saved search still waits, as a session ends.
+
+    A run stopped by a failed round leaves its captures for the next save; a session that saves
+    no more searches would leave them waiting. Nothing to answer: the session is over.
+    """
+    if chain_ready(args) and any(args.web_dir.glob("*/*.json")):
+        start_chain(args)
+    return {}
+
+
 def add_web_run(parser: argparse.ArgumentParser) -> None:
-    """``anamnema web-run --web-dir DIR`` and the chain arguments; the capture hook starts it."""
+    """``anamnema web-run --web-dir DIR`` and the chain arguments; the capture hook starts it.
+    ``web-kick``, the session-end hook, takes the same."""
     parser.add_argument("--web-dir", type=Path, required=True)
     add_chain_arguments(parser)
 

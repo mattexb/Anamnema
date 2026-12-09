@@ -11,22 +11,26 @@ the deployment's ``state_dir`` the hook adds nothing."""
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
-from anamnema import recall_hook
+from anamnema import action_hook, recall_hook
 from anamnema.delivery_log import RESULT_CHANNEL, record_delivery
 from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import (
+    SessionState,
     cosine,
     load_session,
+    record_action,
     record_session,
     rest_after_failure,
     resting,
     state_path,
 )
+from anamnema.mention_hook import answer_names
 from anamnema.recall_hook import Fetch, RecallDeployment, note_lines, recall_deployment
 from anamnema.service_config import load_service
 from anamnema.setup_config import Nonempty, SetupError, load_policy
@@ -56,6 +60,15 @@ class ResultHookPolicy(recall_hook.HookPolicy):
     header: Nonempty
     failure_title: Nonempty
     warning_title: Nonempty
+    # Before the notes, the lessons of the activities the failure names that this context window
+    # has not met (the advice service's failure road); they take the notes' places first. The
+    # same failure again still brings them, only its notes are passed over. Optional, so an
+    # operator file written before it still loads.
+    failure_advice: bool = False
+
+
+# Asks the advice service for a failure's lessons, given the activities already met.
+Advise = Callable[[str, tuple[str, ...]], dict[str, Any]]
 
 
 def result_hook_policy(path: Path | None = None) -> ResultHookPolicy:
@@ -132,40 +145,74 @@ def failure_of(
 
 
 def result_context(
-    failure: str, path: Path, failed: bool, search: recall_hook.Search, policy: ResultHookPolicy
+    failure: str,
+    path: Path,
+    failed: bool,
+    search: recall_hook.Search,
+    policy: ResultHookPolicy,
+    advise: Advise | None = None,
 ) -> str:
-    """The notes for a new failure, never one already brought, within the session's budget."""
+    """The lessons of the activities a new failure names, then notes for it, never one already
+    brought in the session, within the session's budget."""
     state = load_session(path)
     if resting(state):
         return ""
     try:
-        found = search.notes(failure, policy)
-        vector = recall_hook.vector_of(found)
+        lessons, shown = _failure_lessons(failure, path, state, advise)
+        room = policy.max_notes - len(shown)
+        found: dict[str, Any] = search.notes(failure, policy) if room > 0 else {}
+        vector = recall_hook.vector_of(found) if found else ()
     except SetupError:
         rest_after_failure(path, policy.retry_seconds)
         raise
-    if state.result_vector and cosine(vector, state.result_vector) >= policy.same_topic_similarity:
-        return ""
+    repeated = bool(state.result_vector) and bool(vector)
+    if repeated and cosine(vector, state.result_vector) < policy.same_topic_similarity:
+        repeated = False
     notes = [
         n
         for n in cast(list[dict[str, Any]], found.get("notes") or [])
-        if n.get("id") not in state.pushed
-    ]
+        if n.get("id") not in state.pushed and not repeated
+    ][: max(room, 0)]
     lines, ids = note_lines(
         notes,
         policy,
-        policy.session_characters - state.injected,
+        policy.session_characters - state.injected - len(lessons.encode("utf-8")),
         recall_hook.suspected_notes(path),
     )
-    spent = sum(len(line.encode("utf-8")) + 1 for line in lines)
-    record_session(path, ids, spent, result_vector=vector)
-    held = [str(n.get("id")) for n in notes[: policy.max_notes] if str(n.get("id")) not in ids]
+    spent = sum(len(line.encode("utf-8")) + 1 for line in lines) + len(lessons.encode("utf-8"))
+    fields: dict[str, object] = {"result_vector": vector} if vector and not repeated else {}
+    record_session(path, [*shown, *ids], spent, **fields)
+    held = [str(n.get("id")) for n in notes if str(n.get("id")) not in ids]
     turn = (state.messages, state.windows)
-    record_delivery(path, RESULT_CHANNEL, turn, ids, omitted_for_budget=held)
-    if not lines:
+    record_delivery(path, RESULT_CHANNEL, turn, ids, omitted_for_budget=held, lessons=shown)
+    parts = [lessons] if lessons else []
+    if lines:
+        parts.append("\n".join([policy.header, *lines]))
+    if not parts:
         return ""
     title = policy.failure_title if failed else policy.warning_title
-    return "\n".join([title, policy.header, *lines])
+    return "\n".join([title, *parts])
+
+
+def _failure_lessons(
+    failure: str, path: Path, state: SessionState, advise: Advise | None
+) -> tuple[str, list[str]]:
+    """The rendered lessons of the activities the failure names, and their ids; the activities
+    are counted as met whether or not lessons came."""
+    if advise is None:
+        return "", []
+    met = tuple(sorted({*state.advised, *state.named}))
+    result = advise(failure, met)
+    lessons = [
+        item
+        for item in cast(list[dict[str, Any]], result.get("lessons") or [])
+        if item.get("id") not in state.pushed
+    ]
+    text, shown = action_hook.rendered({"lessons": lessons}, action_hook.action_hook_policy())
+    record_action(
+        path, None, answer_names(result.get("advised")), [], answer_names(result.get("named"))
+    )
+    return text, shown
 
 
 def run_result(
@@ -185,7 +232,14 @@ def run_result(
         url = service.bind.url(service.search_path)
         bearer = recall_hook.service_bearer(deployment, service)
         search = recall_hook.Search(url, bearer, ask, 0.0)
-        context = result_context(failure, path, failed, search, policy)
+        advise = (
+            _advisor(
+                f"{service.bind.url()}{service.advice_path}", bearer, ask, (deployment, policy)
+            )
+            if policy.failure_advice
+            else None
+        )
+        context = result_context(failure, path, failed, search, policy, advise)
         event = str(cast(dict[str, Any], payload)[policy.native_fields["event"]])
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"result ERROR: {exc}", file=sys.stderr)
@@ -194,6 +248,24 @@ def run_result(
     if not context:
         return {}
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
+
+
+def _advisor(
+    url: str, bearer: str, ask: Fetch, bound: tuple[RecallDeployment, ResultHookPolicy]
+) -> Advise:
+    """The advice service's failure road, for this deployment."""
+    deployment, policy = bound
+
+    def advise(failure: str, met: tuple[str, ...]) -> dict[str, Any]:
+        body: dict[str, JsonValue] = {
+            "action": failure,
+            "cwd": str(deployment.cwd),
+            "failure": True,
+            "spent": list(met),
+        }
+        return ask(url, body, bearer, policy)
+
+    return advise
 
 
 def add_result_hook(parser: argparse.ArgumentParser) -> None:

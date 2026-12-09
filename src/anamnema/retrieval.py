@@ -81,8 +81,21 @@ class Retriever:
             }.values()
         )
         named: set[str] = set(self.search.identifiers(instance, facets)) if facets else set()
-        unscored = list(dict.fromkeys([*words, *named]))
-        unscored = [identity for identity in unscored if identity not in similarity]
+        # A named note only lifts a note the meaning or word search found (the fusion below), so
+        # only word matches need their exact similarity; a common name can name thousands.
+        extras = s.subject_extras if floor is None else 0
+        by_subject = (
+            self.search.words(
+                instance, words_of(question, s.max_words), s.text_candidates, "subject"
+            )
+            if extras
+            else []
+        )
+        unscored = [
+            identity
+            for identity in dict.fromkeys([*words, *by_subject])
+            if identity not in similarity
+        ]
         similarity.update(self.search.similarities(instance, vector, unscored))
         fused = fuse([meaning, words, [i for i in meaning + words if i in named]], s.rank_fusion_k)
         fused = {
@@ -107,6 +120,10 @@ class Retriever:
             [str(header["id"]) for header in pages[0]] if pages else [],
         )
         rerank = self._rerank(question, pages, trace)
+        if pages and extras:
+            floor_value = max(s.min_similarity, floor or 0.0)
+            relevant = [i for i in by_subject if similarity.get(i, -1.0) >= floor_value]
+            pages = self._add_by_subject(instance, pages, relevant, similarity, extras, at)
         result: dict[str, Any] = {
             "page": page,
             "more": page < len(pages),
@@ -191,6 +208,41 @@ class Retriever:
             )
         ordered = sorted(kept.values(), key=lambda item: (item[1], -item[0], item[2]["id"]))
         return ordered, replaced
+
+    def _add_by_subject(
+        self,
+        instance: str,
+        pages: list[list[dict[str, Any]]],
+        found: list[str],
+        similarity: dict[str, float],
+        extras: int,
+        at: datetime | None,
+    ) -> list[list[dict[str, Any]]]:
+        """The first page kept as it is, plus up to ``extras`` notes found by subject words that it
+        does not hold, in their order, past the same floors; a note moved up leaves its later page.
+
+        Subject matches fused into the ranking cost right notes, so they only ever add.
+        """
+        first = pages[0]
+        wanted = [identity for identity in found if identity not in {str(h["id"]) for h in first}]
+        if not wanted:
+            return pages
+        place = {identity: rank for rank, identity in enumerate(wanted)}
+        ordered, _ = self._ordered_candidates(instance, wanted, place, at)
+        same_text = {" ".join(str(header["text"]).split()).lower() for header in first}
+        types = entity_types(self.store, instance, [str(item[2]["id"]) for item in ordered])
+        added: list[dict[str, Any]] = []
+        for score, _, note in sorted(ordered, key=lambda item: item[1]):
+            text = " ".join(str(note["text"]).split()).lower()
+            if text in same_text:
+                continue
+            same_text.add(text)
+            added.append(self._header(note, score, similarity[note["id"]], types))
+            if len(added) == extras:
+                break
+        moved = {header["id"] for header in added}
+        later = [[h for h in page if h["id"] not in moved] for page in pages[1:]]
+        return [first + added, *[page for page in later if page]]
 
     def _header(
         self, note: dict[str, Any], score: float, similarity: float, types: dict[str, set[str]]

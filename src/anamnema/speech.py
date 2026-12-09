@@ -129,6 +129,6 @@ def model_row(row: Row, policy: SpeechPolicy) -> tuple[Row | None, int]:
     else:
         text = without_marked(row.text, policy)
         for pattern in policy.agent_envelopes:
-            text = re.sub(pattern, "", text)
+            text = re.sub(pattern, "", text, flags=re.MULTILINE)
     text, masked = scrub(text.strip(), policy)
     return (replace(row, text=text) if text else None), masked

@@ -29,7 +29,7 @@ def test_only_explicit_items_are_bound_not_silence():
     assert found[1].unresolved == (1, 3)
     text = describe(found[1], policy.names)
     assert "binding by code, not Owner's words" in text
-    assert "not addressed by name: 1, 3" in text
+    assert "items 1, 3 are not addressed by name" in text
 
 
 def test_rejection_wins_when_same_item_named_both_ways():
@@ -59,7 +59,7 @@ def test_chunks_keep_binding_labels_and_exact_sources():
     assert "[#0 Assistant]" in parts[0].text
     assert "[#1 Owner]" in parts[0].text
     assert "binding by code" in parts[0].text
-    assert "accepted items: 1" in parts[0].text
+    assert "accepts it on items 1" in parts[0].text
 
 
 @pytest.mark.parametrize("limit", ["chunk_characters", "chunk_tokens"])

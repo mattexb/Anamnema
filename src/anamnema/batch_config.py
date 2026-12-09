@@ -25,6 +25,8 @@ class WindowBatchConfig(StrictModel):
     source_config: Path | None = None
     merge_config: Path | None = None
     merge_model_file: Path | None = None
+    # The hooks' state folder: a repeat that says back a delivered note then adds no weight.
+    hook_state_dir: Path | None = None
     preparation_policy: Path | None = None
     journal_policy: Path | None = None
 

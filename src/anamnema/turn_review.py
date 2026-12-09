@@ -23,6 +23,7 @@ is decided here: the assistant reads each source and records a check, or defers 
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,7 +49,7 @@ from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.retrieval_config import load_retrieval
 from anamnema.service_config import ServiceSettings, load_service
 from anamnema.setup_config import Nonempty, SetupError, load_policy
-from anamnema.stale_check import stale_review
+from anamnema.stale_check import CardLine, stale_review
 from anamnema.stop_gate import read_gate
 from anamnema.turn_line import owner_line
 
@@ -97,6 +98,9 @@ class TurnReviewPolicy(recall_hook.HookPolicy):
     stale_word_length: int = Field(gt=0)
     stale_min_overlap: int = Field(gt=0)
     stale_review_limit: int = Field(gt=0)
+    # The cards brought in this context window whose lines the stale check reads, the latest
+    # ones, one service call each; 0 reads none.
+    stale_card_reads: int = Field(default=4, ge=0)
     stale_rejudge_hours: float = Field(ge=0)
     stale_id_characters: int = Field(gt=0)
     stale_named_rejudge_minutes: float = Field(ge=0)
@@ -150,6 +154,7 @@ class ServiceRoutes:
     questions: str
     conflicts: str
     usefulness: str
+    card: str
 
     @classmethod
     def of(cls, service: ServiceSettings) -> ServiceRoutes:
@@ -161,6 +166,7 @@ class ServiceRoutes:
             f"{base}{service.entity_questions_path}",
             f"{base}{service.lesson_conflicts_path}",
             f"{base}{service.usefulness_path}",
+            f"{base}{service.card_path}",
         )
 
 
@@ -203,6 +209,20 @@ class ServiceNotes:
             "first": first,
         }
         return self.ask(self.routes.usefulness, body, self.bearer, self.policy)
+
+    def card_lines(self, names: Sequence[str]) -> list[CardLine]:
+        """Page one of the last ``stale_card_reads`` cards brought, line by line; a card that
+        cannot be read now (pending, dropped, unreachable) is passed over."""
+        limit = self.policy.stale_card_reads
+        lines: list[CardLine] = []
+        for name in list(names)[-limit:] if limit else []:
+            try:
+                card = self.ask(self.routes.card, {"name": name}, self.bearer, self.policy)
+            except SetupError:
+                continue
+            for line in cast(list[dict[str, Any]], card.get("statements") or []):
+                lines.append((name, line))
+        return lines
 
     def unconfirmed(self) -> list[dict[str, Any]]:
         """The memory's unconfirmed proposals, read once per turn end."""
@@ -354,7 +374,16 @@ def turn_end(
     due = review_pace.due(state.review_turns + 1, policy.review_every_turns)
     record_session(path, (), 0, review_turns=0 if due else state.review_turns + 1)
     recent = list(state.pushed[-policy.max_notes_read :])
-    stale = stale_review(store, policy, state_dir, str(session), payload, recent, datetime.now(UTC))
+    stale = stale_review(
+        store,
+        policy,
+        state_dir,
+        str(session),
+        payload,
+        recent,
+        datetime.now(UTC),
+        lambda: store.card_lines(state.entity_cards),
+    )
     turn = {
         "instance": deployment.instance,
         "session": str(session),

@@ -18,9 +18,10 @@ Nothing is decided here: the assistant reads each source and records a check or 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from anamnema.recall_hook import own_words
 
@@ -40,6 +41,15 @@ SETTLE_USAGE = (
     "newer note in superseded_by, a partly or wrong one names in risks what in the source "
     "speaks against it, and a partly wrong one carries its full corrected text in rewrite)."
 )
+
+
+# A card's name and one of its lines, as the card route gives it (``text``, ``notes``).
+CardLine = tuple[str, dict[str, Any]]
+
+
+def _line_notes(line: dict[str, Any]) -> list[str]:
+    raw: object = line.get("notes")
+    return [str(n) for n in cast(list[object], raw)] if isinstance(raw, list) else []
 
 
 class StaleStore(Protocol):
@@ -163,17 +173,29 @@ def _unnamed(message: str, delivered: set[str], settings: TurnReviewPolicy) -> s
 
 
 def candidates(
-    store: StaleStore, message: str, pushed: list[str], settings: TurnReviewPolicy, now: datetime
+    store: StaleStore,
+    message: str,
+    pushed: list[str],
+    settings: TurnReviewPolicy,
+    now: datetime,
+    cards: Sequence[CardLine] = (),
 ) -> list[tuple[int, str, str]]:
     """(shared words, note id, text shown) for the notes delivered in this window that the
-    message most likely speaks of, closest first, at most ``stale_review_limit``.
+    message most likely speaks of, closest first, at most ``stale_review_limit``. A card line
+    brought in this window stands for the notes it rests on, shown as that card's line.
     """
     # The judging words themselves name no note: every note about notes shares them.
     judging = {*settings.stale_words, *settings.stale_memory_words}
     shown: dict[str, tuple[int, str]] = {}
-    delivered = set(map(str, pushed))
+    delivered = {*map(str, pushed), *(str(n) for _, line in cards for n in _line_notes(line))}
     rest = _unnamed(message, delivered, settings)
     said = _words(rest, settings.stale_word_length) - judging
+    for name, line in cards:
+        text = f"{name} card: {line.get('text', '')}"
+        overlap = _closest(said, str(line.get("text", "")), settings.stale_word_length)
+        for note in _line_notes(line):
+            if overlap > shown.get(note, (-1, ""))[0]:
+                shown[note] = (overlap, text)
     for note in store.notes(list(pushed)):
         overlap = _closest(said, str(note.get("text", "")), settings.stale_word_length)
         if overlap > shown.get(str(note["id"]), (-1, ""))[0]:
@@ -210,16 +232,19 @@ def stale_review(
     payload: dict[str, Any],
     pushed: list[str],
     now: datetime,
+    cards: Callable[[], Sequence[CardLine]] | None = None,
 ) -> str | None:
     """The one-line pointer to the notes to settle, or None when the message called nothing
-    stale or wrong, or no note ``pushed`` in this context window is close to what it said.
+    stale or wrong, or no note ``pushed`` in this context window, nor a line of a card brought in
+    it (``cards``, read only when something was called stale), is close to what it said.
     The page goes in ``state_dir``.
     """
     message = str(payload.get("last_assistant_message") or "")
     sentences = flagged(message, settings)
     if not sentences:
         return None
-    found = candidates(store, spoken_of(message, settings), pushed, settings, now)
+    lines = cards() if cards else ()
+    found = candidates(store, spoken_of(message, settings), pushed, settings, now, lines)
     if not found:
         return None
     lines = [

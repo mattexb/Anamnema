@@ -350,6 +350,14 @@ and a search that got no answer (the service unreachable or late) is kept, at mo
 prompt, its notes shown only while that prompt is still on its subject
 (`missed_similarity`), and then leaves the queue; one that fails again stays, up to
 `missed_retries` tries, and the prompt's own notes still come.
+With `dialogue_messages` and `dialogue_characters` above 0 in `recall_hook.json`, the
+search weighs the owner's request (`request_weight`) with the last messages of the
+conversation, so a short reply such as "go on" still finds its subject. While the briefings
+the session holds fill their share of the context, no notes are pushed. A message from
+another session brings no briefing carried over a compaction. A message starting with one of
+the `skip_prefixes` (a skill's body, an image notice, a continued session's summary) brings
+nothing. With `subject_extras` above 0 in `retrieval.json`, a search adds up to that many
+notes found by the question's subject words to its first page, past the same floors.
 `anamnema result-hook` runs on PostToolUse and PostToolUseFailure with the same
 deployment file: after a failed call it reads the lines of its error and output that
 name a failure (`markers`, from the last `result_characters`), after a call that
@@ -357,6 +365,10 @@ succeeded only a command's separate stderr, and brings the notes close to them, 
 most `max_notes`, sharing the session's state and budget (never a note already
 brought; the same failure again brings nothing). The tool's text only chooses the
 search; none of it reaches the context. Without `state_dir` it adds nothing.
+With `failure_advice` on in `result_hook.json` (off by default), a failure first brings the
+lessons of the activities its text names that the session has not met yet, through the
+`/v1/advice` route with `failure`; they take places from the notes, and the same failure
+again brings neither.
 `anamnema briefing-refresh` runs
 on the same event and delivers a rebuilt briefing ([BRIEFINGS.md](BRIEFINGS.md)).
 `anamnema action-hook` runs on PreToolUse with the same deployment file: for any
@@ -364,11 +376,16 @@ tool but a harmless read it brings every admitted lesson that fits the action,
 chosen by fit rather than a fixed count and, when the service runs a condition
 check, only those whose route condition holds ([MEMORY.md](MEMORY.md)), within a
 5-second hook timeout. An outage is a visible notice and never blocks the tool.
+In `action_lessons.json`, `near_road` false leaves out lessons that come by nearness alone,
+`concept_turns` true gives each concept that fits the action its turn before a second lesson
+of any concept, and `query_characters` above 0 searches with at most that much of a command.
 `anamnema review-hook` runs on Stop with the same deployment file and the briefing
 refresh deployment (`--briefings`). When the assistant's last message
 calls a memory line brought in the session stale or wrong (a `stale_words` phrase and a
 `stale_memory_words` word in a sentence of its own, not in quotes or code), the notes
-closest to what it said are put on a page to settle now. The suspect notes of the
+closest to what it said are put on a page to settle now. The page also holds the
+lines of the last `stale_card_reads` cards brought whose notes are close to what it said; the
+cards are read only when the message flags something. The suspect notes of the
 briefings the session holds join a to-check list, and an entry is settled once its
 note was checked after it was queued, or is gone. Every `review_every_turns` turns of
 a session (a review stop), unless a job the session launched is still running or the
@@ -398,6 +415,11 @@ go). A decision is read from the store: the proposal gone, confirmed, or changed
 same deployment file: the compaction took the brought notes out of the context, so
 the session's notes, context spent, last subjects, concept-road counts and the cards
 brought start over, while the concept review owed and the searches still missed are kept.
+With `start_kinds` in `window_hook.json`, every session start (not only a compaction) brings
+the project's best `start_notes` open notes of those kinds, through the service's `/v1/start`
+route, ranked by note priority in the project's group. With `placement_kinds` and
+`placement_hours`, it also names the notes of those kinds older than that which sit in no
+lesson yet.
 The first time an entity's name or spoken name appears in the context window, in the
 owner's prompt or in the assistant's own action (its `mention_fields`), the prompt and
 action hooks bring its card's page one through the service's `/v1/mentions` route, with
@@ -405,6 +427,8 @@ one footer saying how to settle a stale line or move one; each line names the da
 Names match as whole words; a name of four letters or fewer only in its stored case, and a
 bare number never. A name several entities share brings one line asking who is meant; an
 unconfirmed entity, or a card whose rebuild is pending, brings nothing until it is ready.
+An entity of a type in `uncarded_types` (`entity_linking.json`, empty by default), such as the
+assistant itself, never brings a card.
 A name the owner writes always brings its card, even in a prompt too short to search;
 the assistant's own actions bring at most `mention_cards_per_message` cards at once and
 `mention_cards_per_window` in the window. A card that cannot come never fails the hook.

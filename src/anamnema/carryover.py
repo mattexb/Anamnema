@@ -157,8 +157,11 @@ class Carry:
         loaded_line = "Briefing {name} ({question}) came back after the compaction: read it."
         return [*self.deliver(loaded, loaded_line), *lines]
 
-    def reached_now(self, path: Path, text: str, brought: set[str]) -> list[str]:
-        """The unread briefings this message reaches, read now."""
+    def reached_now(
+        self, path: Path, text: str, brought: set[str], meaning: bool = True
+    ) -> list[str]:
+        """The unread briefings this message reaches, read now; without ``meaning`` only by the
+        words that name them (an action has no message vector)."""
         state = load_session(path)
         if not state.unread:
             return []
@@ -166,7 +169,7 @@ class Carry:
         waiting = [name for name in state.unread if name in holding]
         bodies = {name: self.body(name) for name in holding}
         names = named_in(text, bodies, waiting, self.policy.carry_words)
-        if state.last_vector:
+        if meaning and state.last_vector:
             vectors = {n: list(v) for n, v in state.unread_vectors.items() if n in waiting}
             names += reached(vectors, state.last_vector, self.policy.carry_similarity)
         names += [n for n in waiting if brought & notes_of(holding[n])]
@@ -178,14 +181,24 @@ class Carry:
         return self.deliver(found, self.policy.reached_line)
 
 
-def carry_context(path: Path, carry: Carry | None, text: str, brought: set[str]) -> str:
-    """The carry-over part of a prompt's context; nothing without a carry deployment."""
+def carry_context(
+    path: Path,
+    carry: Carry | None,
+    text: str,
+    brought: set[str],
+    owner: bool = True,
+    meaning: bool = True,
+) -> str:
+    """The carry-over part of a prompt's context; nothing without a carry deployment.
+
+    Another session's message is not the owner's: it may reach a held briefing, but the
+    briefings a compaction owes wait for the owner's next message."""
     if carry is None:
         return ""
     carry.path = path
     state = load_session(path)
     parts: list[str] = []
-    if state.carry_pending:
+    if state.carry_pending and owner:
         parts += carry.after_compaction(path)
-    parts += carry.reached_now(path, text, brought)
+    parts += carry.reached_now(path, text, brought, meaning)
     return "\n\n".join(parts)

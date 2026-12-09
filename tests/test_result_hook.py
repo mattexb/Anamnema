@@ -215,3 +215,58 @@ def test_two_hooks_writing_at_once_keep_both_deliveries(tmp_path: Path) -> None:
     assert saved.injected == 90
     assert saved.result_vector == (1.0,)
     assert saved.last_vector == (0.5,)
+
+
+LESSONS = {
+    "lessons": [{"id": "lesson-1", "statement": "Read the gate's own report first.", "routes": []}],
+    "always": [],
+    "named": ["code-quality-gate"],
+    "advised": ["code-quality-gate"],
+}
+
+
+def test_failure_advice_brings_named_lessons_first_and_once_per_activity(
+    tmp_path: Path, bearer: None
+) -> None:
+    """The lessons take the first places; the same failure again brings no notes, and the
+    activity it named is sent back as met."""
+    asked: list[dict[str, Any]] = []
+
+    def ask(_url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        asked.append(body)
+        return LESSONS if body.get("failure") else NOTES
+
+    policy = result_hook_policy().model_copy(update={"failure_advice": True})
+    failure = {"stderr": "pyright: 3 errors"}
+    out = run_result(
+        _event(tmp_path, "PostToolUseFailure", failure), _deployment(tmp_path), policy, ask
+    )
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert context.index("[lesson-1]") < context.index("[n1]")
+    assert "[n2]" not in context  # the lesson took one of the two places
+    assert asked[0]["failure"] is True
+    assert asked[0]["spent"] == []
+    state = load_session(state_path(tmp_path / "s", "s1") or tmp_path)
+    assert state.named == ("code-quality-gate",)
+    assert "lesson-1" in state.pushed
+    asked.clear()
+    again = run_result(
+        _event(tmp_path, "PostToolUseFailure", failure), _deployment(tmp_path), policy, ask
+    )
+    assert asked[0]["spent"] == ["code-quality-gate"]
+    assert again == {}  # the lesson was brought, and the same failure brings no notes
+
+
+def test_a_failure_on_another_subject_brings_its_notes(tmp_path: Path, bearer: None) -> None:
+    """The last failure's vector stops only a failure close to it."""
+    path = state_path(tmp_path / "s", "s1")
+    assert path is not None
+    path.parent.mkdir(parents=True)
+    save_session(path, SessionState(result_vector=(0.0, 1.0)))
+    out = run_result(
+        _event(tmp_path, "PostToolUseFailure", {"stderr": "connection refused"}),
+        _deployment(tmp_path),
+        result_hook_policy(),
+        _asked([]),
+    )
+    assert "[n1]" in out["hookSpecificOutput"]["additionalContext"]

@@ -61,7 +61,8 @@ def test_the_description_names_code_as_the_interpreter() -> None:
     text = describe(Binding(4, (2,), (1,), (3,)), names)
     assert text == (
         "[binding by code, not Owner's words: this Owner row answers Agent's numbered list in #4; "
-        "REJECTED items: 2; accepted items: 1; items not addressed by name: 3]"
+        "Owner REJECTS Agent's pick on items 2; Owner accepts it on items 1; "
+        "items 3 are not addressed by name]"
     )
     bare = describe(Binding(4, (), (), ()), names)
     assert bare == (

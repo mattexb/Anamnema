@@ -65,6 +65,15 @@ class NativeJudge:
 
     def judge[AnswerT: StrictModel](self, prompt: str, schema: type[AnswerT]) -> Judgement[AnswerT]:
         """Validate the entire success envelope and schema before returning any judgement."""
+        raw = self.envelope(prompt, schema.model_json_schema())
+        return self._validated(raw, schema)
+
+    def envelope(self, prompt: str, schema: dict[str, JsonValue]) -> str:
+        """The worker's raw result envelope for one prompt held to ``schema`` (a JSON schema).
+
+        Raises:
+            SetupError: When the prompt is empty or too large, or the worker fails.
+        """
         if not prompt.strip() or len(prompt.encode("utf-8")) > self.policy.max_input_bytes:
             raise SetupError("judge prompt is empty or exceeds configured byte limit")
         command = [
@@ -73,9 +82,9 @@ class NativeJudge:
             self.config.chosen_model,
             *self.policy.worker_arguments,
             self.policy.schema_option,
-            canonical(schema.model_json_schema()).decode("utf-8"),
+            canonical(schema).decode("utf-8"),
         ]
-        raw = run_worker(
+        return run_worker(
             command,
             self.config,
             self.policy,
@@ -84,7 +93,20 @@ class NativeJudge:
             input_limit=self.policy.max_input_bytes,
             registry=self.config.registry,
         )
-        return self._validated(raw, schema)
+
+    def structured_text(self, prompt: str, schema: dict[str, JsonValue]) -> str:
+        """The structured answer of a successful envelope, as canonical JSON text.
+
+        Raises:
+            SetupError: When the worker fails or its envelope is not a structured success.
+        """
+        try:
+            envelope = NativeEnvelope.model_validate_json(self.envelope(prompt, schema))
+        except (ValueError, TypeError, ValidationError) as exc:
+            raise SetupError(
+                "native judge returned an invalid structured success envelope"
+            ) from exc
+        return canonical(envelope.structured_output).decode("utf-8")
 
     def _validated[AnswerT: StrictModel](
         self, raw: str, schema: type[AnswerT]

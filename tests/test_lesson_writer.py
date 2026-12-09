@@ -101,46 +101,83 @@ def test_one_note_can_join_two_mechanisms_with_stable_separate_lesson_ids(writer
     assert all(item.episodes[0].records == ("actual-record",) for item in first)
 
 
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "boolean",
-        "route",
-        "concept",
-        "severity",
-        "status",
-        "missing-note",
-        "unknown-lesson",
-        "evidence",
-        "duplicate",
-    ],
-)
-def test_bad_model_output_fails_visibly_instead_of_guessing(writer, fault):
+@pytest.mark.parametrize("fault", ["boolean", "status"])
+def test_an_answer_outside_the_schema_fails_visibly(writer, fault):
     writer, model = writer
     body = output()
     lesson = body["lessons"]["L1"]
     if fault == "boolean":
         lesson["routes"][0]["exception"] = "false"
-    elif fault == "route":
-        lesson["routes"][0]["notes"] = ["n999"]
-    elif fault == "concept":
-        lesson["concepts"] = ["unknown"]
-    elif fault == "severity":
-        lesson["severity"] = "unknown"
-    elif fault == "status":
+    else:
         lesson["status"] = "settled"
-    elif fault == "missing-note":
-        body["notes"] = {}
+    model.chat_replies.append(completion(json.dumps(body)))
+    output_notes = notes()
+    with pytest.raises(SetupError):
+        writer.judge("owner", output_notes, [])
+
+
+@pytest.mark.parametrize("fault", ["route", "unknown-lesson", "evidence", "missing-note"])
+def test_a_refused_lesson_leaves_its_note_to_be_judged_again(writer, fault):
+    writer, model = writer
+    body = output()
+    if fault == "route":
+        body["lessons"]["L1"]["routes"][0]["notes"] = ["n999"]
     elif fault == "unknown-lesson":
         body["notes"]["n1"][0]["lesson"] = "E999"
     elif fault == "evidence":
         body["notes"]["n1"][0]["evidence"] = "unknown"
     else:
-        body["notes"]["n1"].append(copy.deepcopy(body["notes"]["n1"][0]))
+        body["notes"] = {}
     model.chat_replies.append(completion(json.dumps(body)))
-    output_notes = notes()
-    with pytest.raises(SetupError):
-        writer.judge("owner", output_notes, [])
+    judged = writer.judged("owner", notes(), [], [])
+    assert judged.lessons == []
+    assert judged.unresolved == []
+    assert judged.retry == ["real-note"]
+    assert judged.problems
+
+
+def test_one_bad_lesson_never_takes_the_good_one_with_it(writer):
+    writer, model = writer
+    body = output()
+    body["lessons"]["L2"] = copy.deepcopy(body["lessons"]["L1"])
+    body["lessons"]["L2"]["routes"][0]["notes"] = ["n999"]
+    body["lessons"]["X9"] = copy.deepcopy(body["lessons"]["L1"])
+    body["notes"]["n1"].append({**body["notes"]["n1"][0], "lesson": "L2"})
+    body["notes"]["n1"].append({**body["notes"]["n1"][0], "lesson": "L1"})
+    body["notes"]["n7"] = []
+    model.chat_replies.append(completion(json.dumps(body)))
+    judged = writer.judged("owner", notes(), [], [])
+    assert [item.content.statement for item in judged.lessons] == ["Check sources before action"]
+    assert judged.retry == []
+    assert any("X9" in problem for problem in judged.problems)
+    assert any("L2" in problem for problem in judged.problems)
+    assert any("placed twice" in problem for problem in judged.problems)
+    assert any("n7" in problem for problem in judged.problems)
+
+
+def test_an_unknown_severity_or_concept_is_corrected_not_refused(writer):
+    writer, model = writer
+    body = output()
+    body["lessons"]["L1"].update({"severity": "unknown", "concepts": ["unknown"]})
+    model.chat_replies.append(completion(json.dumps(body)))
+    writer.policy = writer.policy.model_copy(update={"severities": ("high", "normal")})
+    result, _ = writer.judge("owner", notes(), [])
+    assert result[0].content.severity == "normal"
+    assert result[0].content.concepts == ()
+
+
+def test_the_judge_reads_each_notes_kind_author_date_and_project(writer):
+    writer, model = writer
+    model.chat_replies.append(completion(json.dumps(output())))
+    supplied = [
+        {**notes()[0], "kind": "rule", "author": "handwritten", "said_at": "2026-01-02T03:04:05"}
+    ]
+    writer.judge("owner", supplied, [])
+    prompt = model.calls[-1]["messages"][0]["content"]
+    assert '"kind":"rule"' in prompt
+    assert '"author":"handwritten"' in prompt
+    assert '"said":"2026-01-02"' in prompt
+    assert '"project":"no project"' in prompt
 
 
 def test_unresolved_is_explicit_and_context_limit_failure_never_generates(writer):
@@ -186,15 +223,17 @@ def test_existing_lesson_id_revision_and_in_text_labels_are_preserved(writer):
     assert result[0].content.statement == "real-note corrects existing-id"
 
 
-def test_shared_event_without_reasons_is_refused_before_it_can_be_embedded(writer):
+def test_shared_event_without_reasons_is_refused_and_its_notes_wait(writer):
     writer, model = writer
     body = output()
     body["notes"]["n2"] = copy.deepcopy(body["notes"]["n1"])
     model.chat_replies.append(completion(json.dumps(body)))
     second = {**notes()[0], "note": "second-note", "source_ids": ["second-record"]}
     shared_event_notes = notes()
-    with pytest.raises(SetupError, match="shared judged event"):
-        writer.judge("owner", [*shared_event_notes, second], [])
+    judged = writer.judged("owner", [*shared_event_notes, second], [], [])
+    assert judged.lessons == []
+    assert sorted(judged.retry) == ["real-note", "second-note"]
+    assert any("shared judged event" in problem for problem in judged.problems)
 
 
 def test_model_boundary_scrubs_notes_and_existing_content_not_only_source_rows(writer):
@@ -227,15 +266,17 @@ EXISTING = {
     "fields",
     [{}, {"nearest": "E1", "differs": " "}, {"nearest": "E7", "differs": "another scope"}],
 )
-def test_a_new_lesson_beside_existing_ones_must_say_how_it_differs(writer, fields):
+def test_a_new_lesson_that_does_not_say_how_it_differs_is_refused(writer, fields):
     # One rule had splintered into fourteen lessons this way (lesson-delivery fix, 2026-11-27).
     writer, model = writer
     body = output()
     body["lessons"]["L1"].update(fields)
     model.chat_replies.append(completion(json.dumps(body)))
     differing_notes = notes()
-    with pytest.raises(SetupError, match="how it differs"):
-        writer.judge("owner", differing_notes, [EXISTING])
+    judged = writer.judged("owner", differing_notes, [EXISTING], [])
+    assert judged.lessons == []
+    assert judged.retry == ["real-note"]
+    assert any("how it differs" in problem for problem in judged.problems)
 
 
 def test_a_written_difference_is_accepted_and_never_stored(writer):

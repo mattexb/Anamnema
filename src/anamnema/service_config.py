@@ -53,6 +53,7 @@ class ServiceSettings(StrictModel):
     usefulness_path: Route
     # Optional, so a service file written before it still loads.
     lesson_conflicts_path: Route = "/v1/lessons/conflicts"
+    start_path: Route = "/v1/start"
     max_request_bytes: Annotated[int, Field(gt=0)]
     max_response_bytes: Annotated[int, Field(gt=0)]
     body_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -84,6 +85,7 @@ class ServiceSettings(StrictModel):
             self.embed_path,
             self.usefulness_path,
             self.lesson_conflicts_path,
+            self.start_path,
         ]
         if len(set(routes)) != len(routes):
             raise ValueError("service routes must be distinct")

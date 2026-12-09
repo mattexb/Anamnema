@@ -9,6 +9,8 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 # subject.
 UNACCOUNTED = "neither cited nor explicitly left out"
 LOST_IN_COMBINING = "cited in its batch, lost in combining"
+# The only problems a briefing may carry and still be ready, within ``passed_over_share``.
+GAP_PROBLEMS = ("unaccounted note: ", "claim dropped whole: ")
 
 ClaimKind = Literal[
     "fact",
@@ -64,6 +66,9 @@ class BriefLedger:
     # The notes past the read limit: never read by this build, on no page, and no fault of it;
     # the same subject asked again reads them.
     beyond: set[str] = field(default_factory=set[str])
+    # Notes passed over and claims dropped whole leave nothing unsupported: within this share of
+    # the notes read they keep the briefing ready, and the header still says them.
+    passed_over_share: float = 0.0
 
     def __post_init__(self) -> None:
         if len(self.selected) != len(set(self.selected)) or any(not i for i in self.selected):
@@ -133,6 +138,11 @@ class BriefLedger:
         """Ready accounts only for notes actually read, never those merely selected."""
         if not self.selected or not self.processed:
             return "failed"
-        if self.problems or set(self.selected) - self.processed - self.beyond:
+        if set(self.selected) - self.processed - self.beyond:
+            return "partial"
+        gaps = [p for p in self.problems if p.startswith(GAP_PROBLEMS)]
+        if len(gaps) < len(self.problems):
+            return "partial"
+        if len(gaps) > self.passed_over_share * len(self.processed):
             return "partial"
         return "ready"
