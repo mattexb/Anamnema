@@ -62,6 +62,18 @@ def test_a_shared_name_asks_unless_the_text_names_one_of_its_entities() -> None:
     assert shared == {}
 
 
+def test_an_uncarded_type_never_comes_nor_shares_a_name() -> None:
+    """The assistant's own entity, say: its identity already holds it."""
+    roster = [*ROSTER, {"name": "Assistant", "type": "self", "aliases": ["Camden"]}]
+    sure, shared = mentioned("Assistant and Andie", roster)
+    assert sure == ["Andie Camden", "Assistant"]
+    sure, shared = mentioned("Assistant and Andie", roster, frozenset({"self"}))
+    assert sure == ["Andie Camden"]
+    assert shared == {}
+    sure, shared = mentioned("Camden called", roster, frozenset({"self"}))
+    assert shared == {"camden": ["Andie Camden", "Saro Sgarlo"]}
+
+
 COMMAND_WORDS = [
     {"name": "Proxy pair", "type": "machine", "aliases": ["NPM", "Nginx Proxy Manager"]},
     {"name": "io", "type": "machine", "aliases": []},

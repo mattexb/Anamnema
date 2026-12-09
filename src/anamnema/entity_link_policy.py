@@ -21,6 +21,9 @@ class EntityLinkPolicy(StrictModel):
     version: Nonempty
     instructions: Nonempty
     model_options: dict[str, JsonValue]
+    # Entity types whose first mention brings no card: the assistant's own entity, say, which its
+    # identity already holds. Optional, so an operator file written before it still loads.
+    uncarded_types: tuple[Nonempty, ...] = ()
 
     @model_validator(mode="after")
     def controlled(self) -> Self:

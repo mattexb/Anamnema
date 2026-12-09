@@ -7,11 +7,11 @@ brings no card: one line says it can mean either, and the assistant asks who is 
 unconfirmed entity never comes. The lists are per context window and start over at a compaction
 (``window_hook``).
 
-Anamnema has no identity ("self") entity type, so no entity is left
-out for being the assistant itself; a card whose rebuild is pending is not shown and not counted
-as brought, so its first mention after the rebuild brings it (Anamnema never returns a stale
-card); there is no ``card_line_floor``: a card loads once and is the general context on its subject,
-and a line cut from it would be hidden for good.
+An entity whose type the policy lists in ``uncarded_types`` never comes, nor holds a shared name
+(the assistant's own entity, which its identity already holds); a card whose rebuild is pending
+is not shown and not counted as brought, so its first mention after the rebuild brings it
+(Anamnema never returns a stale card); there is no ``card_line_floor``: a card loads once and
+is the general context on its subject, and a line cut from it would be hidden for good.
 """
 
 import logging
@@ -64,15 +64,18 @@ def _spoken(name: str) -> str | None:
     return name if len(name) <= SHORT_NAME else name.lower()
 
 
-def mentioned(text: str, roster: list[dict[str, Any]]) -> tuple[list[str], dict[str, list[str]]]:
+def mentioned(
+    text: str, roster: list[dict[str, Any]], uncarded: frozenset[str] = frozenset()
+) -> tuple[list[str], dict[str, list[str]]]:
     """The entities the text names for sure, and the shared names it uses.
 
     Each shared name comes with every entity it can mean. A shared name is settled when the text
-    also names one of its entities by its own name.
+    also names one of its entities by its own name. An unconfirmed entity, or one whose type is
+    in ``uncarded``, is never named.
     """
     holders: dict[str, list[str]] = {}
     for entity in roster:
-        if entity.get("status") == UNCONFIRMED:
+        if entity.get("status") == UNCONFIRMED or entity.get("type") in uncarded:
             continue
         names = (str(entity["name"]), *(str(a) for a in entity.get("aliases") or ()))
         for spoken in {s for s in (_spoken(name) for name in names) if s}:
@@ -124,7 +127,13 @@ def _bring_cards(sure: list[str], card_of: CardOf, window: CardWindow) -> list[s
     return lines
 
 
-def mention_cards(text: str, roster: Roster, card_of: CardOf, window: CardWindow) -> str | None:
+def mention_cards(
+    text: str,
+    roster: Roster,
+    card_of: CardOf,
+    window: CardWindow,
+    uncarded: frozenset[str] = frozenset(),
+) -> str | None:
     """The cards of entities first named in this window, and the shared names to ask about.
 
     None when there is nothing new, the store cannot answer, or the window's room is spent. A
@@ -133,7 +142,7 @@ def mention_cards(text: str, roster: Roster, card_of: CardOf, window: CardWindow
     if not text or text.startswith(COMMAND_PREFIXES):
         return None
     try:
-        sure, shared = mentioned(text, roster())
+        sure, shared = mentioned(text, roster(), uncarded)
     except Exception:
         LOGGER.warning("entity cards skipped: the roster did not come", exc_info=True)
         return None

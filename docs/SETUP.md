@@ -342,7 +342,9 @@ installed, and apply refuses it); `runtimes.assets` lists the five downloads;
 `anamnema-capture.service`; `hooks.events` lists `PostToolUse`, `PostToolUseFailure`,
 `PreCompact`, `PreToolUse`, `SessionEnd`, `SessionStart`, `Stop` and `UserPromptSubmit`
 (`PostToolUse` holds two groups: notes after a tool's result, and the web capture bound to
-`WebSearch|WebFetch`, which saves under `state_root/web-pending`); `finish.units` holds the
+`WebSearch|WebFetch`, which saves under `state_root/web-pending`; when a web chain is
+configured, `SessionEnd` also holds `web-kick`, which starts a run for pages a finishing run
+left waiting); `finish.units` holds the
 finishing chain's service and timer; `hooks.read_rules` names the two read rules; `parent_death_cleanup_configured` is `true`.
 
 ```sh

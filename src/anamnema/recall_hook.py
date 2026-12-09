@@ -21,8 +21,10 @@ from typing import Any, Literal, Protocol, Self, TextIO, cast
 from pydantic import AliasChoices, Field, JsonValue, ValidationError, model_validator
 
 from anamnema import check_queue
+from anamnema.briefing_stack import over_aim
 from anamnema.carryover import Carry, carry_context
 from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
+from anamnema.dialogue import recent_dialogue, split_quoted
 from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import (
     MissedSearch,
@@ -105,6 +107,34 @@ class RecallPolicy(HookPolicy):
     max_note_characters: int = Field(gt=0)
     max_context_bytes: int = Field(gt=0)
     header: Nonempty
+    # The prompt's meaning: its own words weigh ``request_weight``, and what it quotes plus its
+    # last ``dialogue_messages`` dialogue messages (within ``dialogue_characters``, read from at
+    # most ``dialogue_bytes`` of the transcript's end) weigh the rest; the context sent is its
+    # last ``context_characters``. 1.0 searches the prompt alone, as typed. Optional, so an
+    # operator file written before them still loads.
+    request_weight: float = Field(default=1.0, gt=0, le=1)
+    dialogue_messages: int = Field(default=0, ge=0)
+    dialogue_characters: int = Field(default=0, ge=0)
+    dialogue_bytes: int = Field(default=4_000_000, gt=0)
+    context_characters: int = Field(default=2000, gt=0)
+    transcript_field: Nonempty = "transcript_path"
+
+
+def prompt_meaning(prompt: str, payload: dict[str, Any], policy: RecallPolicy) -> tuple[str, str]:
+    """The words to search and the context weighed with them: the prompt alone at weight 1."""
+    if policy.request_weight >= 1:
+        return prompt, ""
+    request, quoted = split_quoted(prompt)
+    dialogue = recent_dialogue(
+        Path(str(payload.get(policy.transcript_field) or "")),
+        policy.dialogue_messages + 1,
+        policy.dialogue_characters,
+        policy.dialogue_bytes,
+    )
+    if dialogue and dialogue[-1].strip() == prompt.strip():
+        dialogue.pop()  # the prompt itself is already the transcript's last line
+    context = "\n".join([quoted, *dialogue[-policy.dialogue_messages :]]).strip()
+    return request or prompt, context[-policy.context_characters :]
 
 
 class RecallDeployment(StrictModel):
@@ -391,13 +421,18 @@ class Search:
     def __init__(self, url: str, bearer: str, ask: Fetch, started: float) -> None:
         self.url, self.bearer, self.ask, self.started = url, bearer, ask, started
 
-    def notes(self, question: str, policy: HookSearchBounds) -> dict[str, Any]:
-        """One search with the question's vector, at the hook's own similarity floor."""
+    def notes(
+        self, question: str, policy: HookSearchBounds, context: str = "", weight: float = 0.0
+    ) -> dict[str, Any]:
+        """One search with the question's vector, at the hook's own similarity floor; a context
+        joins the question's meaning with ``weight``."""
         body: dict[str, JsonValue] = {
             "question": question,
             "with_vector": True,
             "min_similarity": policy.push_similarity,
         }
+        if context and weight > 0:
+            body.update(context=context, context_weight=weight)
         return self.ask(self.url, body, self.bearer, policy)
 
     def time_left_for_another(self, policy: HookSearchBounds) -> bool:
@@ -452,7 +487,9 @@ def suspected_notes(path: Path) -> dict[str, str]:
     return check_queue.doubts(path.parent / turn_review_policy().check_queue_file)
 
 
-def session_context(question: str, path: Path, search: Search, policy: RecallPolicy) -> str:
+def session_context(
+    question: str, path: Path, search: Search, policy: RecallPolicy, context: str = ""
+) -> str:
     """The notes for a prompt that changes the subject, never one already brought this session,
     within what is left of the session's budget.
 
@@ -461,7 +498,7 @@ def session_context(question: str, path: Path, search: Search, policy: RecallPol
     """
     state = load_session(path)
     try:
-        found = search.notes(question, policy)
+        found = search.notes(question, policy, context, 1 - policy.request_weight)
     except SetupError as exc:
         if str(exc).startswith(UNREACHABLE):
             remember_missed(path, question, policy.missed_retries, policy.missed_kept)
@@ -500,8 +537,10 @@ def carry_part(
     path: Path,
     deployment: RecallDeployment,
     session: str,
-    embed: tuple[str, str, Fetch, RecallPolicy],
+    embed: tuple[str, str, Fetch, FetchBounds],
     turn: tuple[str, set[str]],
+    owner: bool = True,
+    meaning: bool = True,
 ) -> str:
     """The carry-over of this prompt; a failure leaves the prompt as it was and says so."""
     roots = (deployment.briefing_root, deployment.stack_root, deployment.continuity_config)
@@ -526,7 +565,7 @@ def carry_part(
             session,
             vectors,
         )
-        return carry_context(path, carry, *turn)
+        return carry_context(path, carry, *turn, owner, meaning)
     except (SetupError, OSError) as exc:
         print(f"carry-over ERROR: {exc}", file=sys.stderr)
         return f"Briefing carry-over skipped: {exc}"
@@ -565,7 +604,15 @@ def run_recall(
             peer = bool(policy.peer_prefix) and prompt.startswith(policy.peer_prefix)
             reminder = None if peer else subject_reminder(path, session, deployment.instance, roots)
             before = set(load_session(path).pushed)
-            notes = session_context(question, path, search, policy) if question else ""
+            # Held briefings above the stack's aim already fill the context: no notes join them.
+            full = deployment.stack_root is not None and over_aim(
+                deployment.stack_root, deployment.instance, session
+            )
+            if question and not full:
+                asked, context = prompt_meaning(question, cast(dict[str, Any], payload), policy)
+                notes = session_context(asked, path, search, policy, context)
+            else:
+                notes = ""
             embed = (
                 service.bind.url(service.embed_path),
                 bearer,
@@ -573,7 +620,7 @@ def run_recall(
                 policy,
             )
             brought = set(load_session(path).pushed) - before
-            carried = carry_part(path, deployment, session, embed, (prompt, brought))
+            carried = carry_part(path, deployment, session, embed, (prompt, brought), not peer)
             cards = first_mentions(
                 prompt[: policy.max_question_characters],
                 path,

@@ -442,3 +442,44 @@ def test_a_retry_answer_without_a_vector_costs_a_try(tmp_path: Path, bearer: Non
     )
     assert "[n1]" in _context(out)
     assert [m.tries for m in load_session(path).missed] == [1]
+
+
+def test_held_briefings_above_their_aim_take_the_place_of_notes(
+    tmp_path: Path, bearer: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the briefings held fill their share of the context, a prompt searches no notes."""
+    searched: list[str] = []
+
+    def ask(url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        searched.append(url)
+        return {**NOTES, "query_vector": [1.0, 0.0]}
+
+    deployment = RecallDeployment(
+        instance="aura",
+        cwd=tmp_path,
+        config=tmp_path / "setup.json",
+        state_dir=tmp_path / "s",
+        stack_root=tmp_path / "stack",
+    )
+    question = "Who set up the cluster in the server room last week?"
+    monkeypatch.setattr(recall_hook, "over_aim", lambda *_args: True)
+    run_recall(_payload(tmp_path, question, session_id="s1"), deployment, recall_policy(), ask)
+    assert not [url for url in searched if url.endswith("/v1/search")]
+    monkeypatch.setattr(recall_hook, "over_aim", lambda *_args: False)
+    run_recall(_payload(tmp_path, question, session_id="s1"), deployment, recall_policy(), ask)
+    assert [url for url in searched if url.endswith("/v1/search")]
+
+
+@pytest.mark.parametrize(
+    "notice",
+    [
+        "Base directory for this skill: /skills/example",
+        "[Image: source: /tmp/picture.png]",
+        "This session is being continued from a previous conversation that ran out of context.",
+    ],
+)
+def test_harness_notices_are_no_ones_message(tmp_path: Path, bearer: None, notice: str) -> None:
+    def ask(*_args: Any) -> dict[str, Any]:
+        raise AssertionError("no search expected")
+
+    assert run_recall(_payload(tmp_path, notice), _deployment(tmp_path), recall_policy(), ask) == {}

@@ -15,7 +15,10 @@
     "<command-",
     "<task-notification>",
     "<local-command-",
-    "Stop hook feedback:"
+    "Stop hook feedback:",
+    "Base directory for this skill:",
+    "[Image: source:",
+    "This session is being continued from a previous conversation"
   ],
   "peer_prefix": "Another Claude session sent a message:",
   "same_topic_similarity": 0.92,

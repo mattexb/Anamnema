@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +28,13 @@ from anamnema.note_pictures import attach_pictures
 from anamnema.retrieval import Retriever
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
+
+
+def mixed(asked: tuple[float, ...], around: tuple[float, ...], weight: float) -> tuple[float, ...]:
+    """The question's vector weighed with its context's, normalized; ``weight`` is the context's."""
+    joined = [(1 - weight) * a + weight * b for a, b in zip(asked, around, strict=True)]
+    norm = math.sqrt(sum(x * x for x in joined)) or 1.0
+    return tuple(x / norm for x in joined)
 
 
 class MemoryEngine:
@@ -69,15 +77,23 @@ class MemoryEngine:
         *,
         with_vector: bool = False,
         floor: float | None = None,
+        context: str | None = None,
+        context_weight: float = 0.0,
     ) -> dict[str, Any]:
         """Use the actual question, never a model-rewritten search query.
 
         ``with_vector`` adds the question's own vector, so the prompt hook can tell a new subject
-        from the last one without an encoder of its own.
+        from the last one without an encoder of its own. A ``context`` (what a prompt quotes and
+        the dialogue before it) joins the question's meaning with ``context_weight``; the words
+        searched stay the question's own.
         """
         if not question.strip() or len(question) > self.retriever.settings.max_question_characters:
             raise MemoryInputError("question violates configured retrieval limit")
-        vector = self.encoder.encode([question], passage=False)[0]
+        if context and context.strip() and context_weight > 0:
+            asked, around = self.encoder.encode([question, context], passage=False)
+            vector = mixed(asked, around, context_weight)
+        else:
+            vector = self.encoder.encode([question], passage=False)[0]
         found = self.retriever.recall(instance, question, vector, facets, at, page, floor)
         if self.pictures is not None:
             found = attach_pictures(found, self.pictures, instance, question, page)

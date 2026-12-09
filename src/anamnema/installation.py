@@ -46,7 +46,7 @@ from anamnema.setup_config import SetupError
 from anamnema.snapshot_policy import producer_policy, worker_config
 from anamnema.turn_review import review_binding, turn_review_policy
 from anamnema.user_services import UserServiceInstaller
-from anamnema.web_capture import web_capture_binding, web_capture_policy
+from anamnema.web_capture import web_capture_binding, web_capture_policy, web_kick_binding
 from anamnema.web_extract import web_extract_policy
 from anamnema.window_hook import window_binding, window_hook_policy
 from anamnema.worker_unit import WorkerUnit, worker_unit_policy
@@ -341,6 +341,11 @@ class NativeInstaller:
             *result_bindings(r.executable, p.recall_deployment_file, result_hook_policy()),
             web_capture_binding(
                 r.executable, p.state_root, web_capture_policy(), self._web_chain()
+            ),
+            *(
+                (web_kick_binding(r.executable, p.state_root, web_capture_policy(), chain),)
+                if (chain := self._web_chain())
+                else ()
             ),
             window_binding(r.executable, p.recall_deployment_file, window_hook_policy()),
             review_binding(

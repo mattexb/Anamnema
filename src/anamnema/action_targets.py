@@ -127,6 +127,14 @@ class Target:
     user: str = ""
     background: bool = False
 
+    def query(self, command_characters: int) -> str:
+        """The action in words: its own description, or the start of its command, with what it
+        does and to what; never the code it writes, which would decide its meaning."""
+        words = self.description or self.command[:command_characters]
+        parts = [words, self.operation, self.head, self.repository, Path(self.file).name]
+        parts += [self.container, self.host]
+        return " ".join(part for part in parts if part)
+
     def key(self) -> str:
         """Repeats are the same operation on the same thing."""
         thing = self.file or self.container or self.host or self.head

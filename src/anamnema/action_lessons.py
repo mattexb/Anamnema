@@ -12,7 +12,7 @@ limits the vector search; the hook's byte budget bounds what reaches the session
 """
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import Field
 
@@ -31,7 +31,7 @@ from anamnema.lesson_graph import LessonGraph, LessonPending
 from anamnema.lesson_models import REVIEWED
 from anamnema.lesson_policy import LessonPolicy
 from anamnema.lesson_read import LessonReader
-from anamnema.lesson_roads import LessonRoads
+from anamnema.lesson_roads import LessonRoads, in_turns_of
 from anamnema.lesson_rules import fitting
 from anamnema.lesson_search import LessonSearch
 from anamnema.memory_models import MemoryInputError
@@ -49,6 +49,19 @@ class ActionPolicy(StrictModel):
     # when no condition check judges them.
     concept_candidates: Annotated[int, Field(gt=0)]
     unchecked_concept_lessons: Annotated[int, Field(ge=0)]
+    # Whether lessons near the action by meaning alone come too, beside the concept road. Off,
+    # only the lessons of the concepts the action reaches are candidates: near by meaning alone,
+    # unrelated lessons of high severity took the places (measured on replayed actions).
+    # Optional, so an operator file written before it still loads.
+    near_road: bool = True
+    # The concept road ranked as a measured hook does: the concepts take turns for the nearest
+    # candidates, and without a condition check the admitted ones come by severity, then real
+    # events, then nearness, the concepts again in turns. Off, the nearest come first.
+    concept_turns: bool = False
+    # The concept road's nearness from the action in words (its description, or this many first
+    # characters of its command, with operation, head, repository and file name), not from the
+    # whole action text with the code it writes. 0 keeps the whole action text.
+    query_characters: Annotated[int, Field(ge=0)] = 0
 
 
 def action_policy(path: Path | None = None) -> ActionPolicy:
@@ -105,7 +118,7 @@ class ActionLessons:
         # A target already met in this context window brings only its rule lessons.
         near = (
             LessonSearch(self.store).scored(instance, vector, self.policy.candidates)
-            if road[0]
+            if road[0] and self.policy.near_road
             else []
         )
         found = self._admitted_near(instance, near, cwd)
@@ -113,8 +126,13 @@ class ActionLessons:
         fired: list[str] = []
         reached: list[str] = []
         if tool and target is not None and road[0]:
+            near_vector = (
+                self.encoder.encode([target.query(self.policy.query_characters)], passage=False)[0]
+                if self.policy.query_characters
+                else vector
+            )
             concept_lessons, fired, reached = self._by_concepts(
-                instance, (tool, target, cwd), vector, {f["id"] for f in found}, road[1]
+                instance, (tool, target, cwd), near_vector, {f["id"] for f in found}, road[1]
             )
             found += concept_lessons
         found = self._holding(action, cwd, found)
@@ -122,6 +140,21 @@ class ActionLessons:
         # Every concept reached counts once when its advice came.
         advised = reached if any(item.get("via") for item in found) else []
         return {"lessons": found, "always": always, "fired": fired, "advised": advised}
+
+    def _ranked(self, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """By severity in the configured order, then real events, then nearness, then id; the
+        concepts in turns."""
+        severities = list(self.reader.policy.severities)
+
+        def rank(item: dict[str, Any]) -> tuple[int, int, float, str]:
+            severity = str(item.get("severity"))
+            place = severities.index(severity) if severity in severities else len(severities)
+            return (place, -int(item.get("events", 0)), -float(item["similarity"]), str(item["id"]))
+
+        ordered = sorted(found, key=rank)
+        home = {str(item["id"]): (item["via"] or [""])[0] for item in ordered}
+        by_id = {str(item["id"]): item for item in ordered}
+        return [by_id[i] for i in in_turns_of([str(item["id"]) for item in ordered], home)]
 
     def _admitted_near(
         self, instance: str, near: list[tuple[str, float]], cwd: str | None
@@ -182,8 +215,46 @@ class ActionLessons:
             done = f"{tool}: {target.description or target.command or target.file}"
             self.concepts.fired(instance, unconfirmed, done)
         reached -= set(unconfirmed)
+        found = self._concept_lessons(instance, reached, vector, cwd, known)
+        if self.check is None:
+            found = self._unchecked(found)
+        return found, unconfirmed, sorted(reached)
+
+    def named(
+        self, instance: str, text: str, cwd: str | None, met: frozenset[str]
+    ) -> dict[str, Any]:
+        """The lessons of the activities a tool's failure names that the session has not met.
+
+        A failure names its subject in words, not in the action that ran: the concept list's
+        aliases are looked for in the failure's text, nearness is measured from it, and the
+        session's met concepts are passed over. Never checked by the condition check, so capped as
+        ``unchecked_concept_lessons``. ``named`` is every concept the text named, for the session
+        to count as met; ``advised`` the ones whose lessons came.
+        """
+        if not text.strip() or len(text) > self.policy.max_action_characters:
+            raise MemoryInputError("failure text violates configured lesson limit")
+        vocabulary = self.concepts.vocabulary(instance, self.vocabulary)
+        named = vocabulary.named_in(text.lower()) - met
+        confirmed = {c for c in named if vocabulary.concepts[c].status != UNCONFIRMED}
+        vector = self.encoder.encode([text], passage=False)[0]
+        found = self._unchecked(self._concept_lessons(instance, confirmed, vector, cwd, set()))
+        advised = sorted(confirmed) if found else []
+        return {"lessons": found, "always": [], "named": sorted(named), "advised": advised}
+
+    def _concept_lessons(
+        self,
+        instance: str,
+        reached: set[str],
+        vector: tuple[float, ...],
+        cwd: str | None,
+        known: set[str],
+    ) -> list[dict[str, Any]]:
+        """The admitted lessons of these concepts nearest the vector, each with the concepts it
+        came by and its real events."""
         found: list[dict[str, Any]] = []
-        nearest = self.roads.by_concepts(instance, reached, vector, self.policy.concept_candidates)
+        nearest = self.roads.by_concepts(
+            instance, reached, vector, self.policy.concept_candidates, self.policy.concept_turns
+        )
         for identity, score in nearest:
             if identity in known:
                 continue
@@ -193,10 +264,16 @@ class ActionLessons:
                 continue
             if lesson["admitted"]:
                 via = sorted(reached & set(lesson.get("concepts") or []))
-                found.append({**_shown(lesson, score), "via": via})
-        if self.check is None:
-            found = found[: self.policy.unchecked_concept_lessons]
-        return found, unconfirmed, sorted(reached)
+                counts = cast(dict[str, int], lesson.get("events") or {})
+                events = int(counts.get("events", 0))
+                found.append({**_shown(lesson, score), "via": via, "events": events})
+        return found
+
+    def _unchecked(self, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Without a condition check, only the first few, ranked when the policy says so."""
+        if self.policy.concept_turns:
+            found = self._ranked(found)
+        return found[: self.policy.unchecked_concept_lessons]
 
     def _by_rules(
         self, instance: str, tool: str, target: Any, cwd: str | None

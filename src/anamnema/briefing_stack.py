@@ -121,15 +121,6 @@ class BriefStack:
             raise SetupError("briefing stack exceeds configured state bounds")
         self.files.save(path, data)
 
-    def _tokens(self, state: StackState) -> int:
-        return sum(
-            math.ceil(
-                item.content_bytes / self.briefing.bytes_per_token * (1 + self.briefing.size_margin)
-            )
-            for item in state.held.values()
-            if not item.dropped
-        )
-
     def status(self, session: str) -> dict[str, Any]:
         """Inspection never creates directories, locks, read debt or state."""
         folder = self._folder(session)
@@ -140,7 +131,7 @@ class BriefStack:
         return {
             "session": session,
             "held": state.model_dump(mode="json")["held"],
-            "tokens_estimated": self._tokens(state),
+            "tokens_estimated": held_tokens(state, self.briefing),
         }
 
     def deliver(self, session: str, identity: str, page: int = 1) -> dict[str, Any]:
@@ -165,7 +156,7 @@ class BriefStack:
         with self._locked(session) as (state, path):
             previous = state.held.get(key)
             reserved = previous is not None and not previous.dropped
-            tokens = self._tokens(state)
+            tokens = held_tokens(state, self.briefing)
             tokens += 0 if reserved else self.briefing.estimate(content)
             if not reserved and tokens > int(
                 self.briefing.context_tokens * self.briefing.stack_hard_share
@@ -247,6 +238,25 @@ def read_stack(path: Path, policy: StackPolicy) -> StackState | None:
         return StackState.model_validate_json(STATE_FILES.read(path, policy.max_state_bytes))
     except OSError, ValueError, SetupError:
         return None
+
+
+def held_tokens(state: StackState, briefing: BriefingPolicy) -> int:
+    """The estimated tokens of the pages a session holds, dropped ones left out."""
+    return sum(
+        math.ceil(item.content_bytes / briefing.bytes_per_token * (1 + briefing.size_margin))
+        for item in state.held.values()
+        if not item.dropped
+    )
+
+
+def over_aim(stack_root: Path, instance: str, session: str) -> bool:
+    """Whether the briefings a session holds are above the stack's aim (its soft share of the
+    context), read without the lock; a stack that cannot be read is not above it."""
+    state = session_state(stack_root, instance, session)
+    if state is None:
+        return False
+    briefing = briefing_policy()
+    return held_tokens(state, briefing) > briefing.context_tokens * briefing.stack_soft_share
 
 
 def session_state(stack_root: Path, instance: str, session: str) -> StackState | None:

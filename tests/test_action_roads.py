@@ -17,10 +17,11 @@ from test_lesson_graph import lessons as lessons
 
 from anamnema import action_hook, recall_hook
 from anamnema.action_hook import action_hook_policy, run_action
-from anamnema.action_lessons import ActionLessons
+from anamnema.action_lessons import ActionLessons, action_policy
 from anamnema.concepts import Concept, Vocabulary, guard, load_vocabulary
 from anamnema.lesson_policy import lesson_policy
-from anamnema.lesson_roads import LessonRoads
+from anamnema.lesson_roads import LessonRoads, in_turns_of
+from anamnema.memory_models import MemoryInputError
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
 
@@ -319,3 +320,94 @@ def test_pairs_of_the_lessons_just_born_only(lessons: Any) -> None:
     }
     born = search.pairs(owner, 3, 0.0, ["lesson-c"])
     assert {pair[:2] for pair in born} == {("lesson-a", "lesson-c"), ("lesson-b", "lesson-c")}
+
+
+TWO_ACTIVITIES = {"command": "git commit -m change && uv run pytest -q tests"}
+
+
+def _ranked(owner: str, graph: Any, identity: str, concepts: tuple[str, ...], severity: str):
+    proposed = document(id=identity, statement=f"{identity} statement", embedding=NEAR)
+    proposed = proposed.model_copy(
+        update={
+            "concepts": concepts,
+            "severity": severity,
+            "episodes": (proposed.episodes[0].model_copy(update={"evidence": "ruling"}),),
+        }
+    )
+    graph.write(owner, proposed, 0, tokens(owner, graph))
+
+
+def test_without_the_near_road_only_the_concept_road_brings_lessons(lessons: Any) -> None:
+    """A lesson near in meaning but on no activity the action reaches stays away when off."""
+    owner, graph = lessons
+    save(owner, graph, "lesson-near")
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    action = "Bash\ncommand: uv run pytest retention"
+    both = ActionLessons(graph.store, Encoder(), lesson_policy())
+    assert {i["id"] for i in both.fitting(owner, action, None, "Bash", GATE)["lessons"]} == {
+        "lesson-near",
+        "lesson-gate",
+    }
+    policy = action_policy().model_copy(update={"near_road": False})
+    roads = ActionLessons(graph.store, Encoder(), lesson_policy(), policy=policy)
+    assert [i["id"] for i in roads.fitting(owner, action, None, "Bash", GATE)["lessons"]] == [
+        "lesson-gate"
+    ]
+
+
+def test_concept_turns_rank_by_severity_and_let_every_activity_speak(lessons: Any) -> None:
+    """Unjudged, the places go by severity first, and one activity cannot take them all."""
+    owner, graph = lessons
+    for number in range(3):
+        _ranked(owner, graph, f"lesson-a-gate-{number}", ("code-quality-gate",), "normal")
+    _ranked(owner, graph, "lesson-z-commit", ("commit-changes",), "normal")
+    _ranked(owner, graph, "lesson-z-gate-high", ("code-quality-gate",), "high")
+    action = "Bash\ncommand: git commit -m change && uv run pytest -q tests"
+    plain = ActionLessons(graph.store, Encoder(), lesson_policy())
+    nearest = plain.fitting(owner, action, None, "Bash", TWO_ACTIVITIES)["lessons"]
+    assert [i["id"] for i in nearest] == ["lesson-a-gate-0", "lesson-a-gate-1"]
+    policy = action_policy().model_copy(update={"concept_turns": True})
+    turns = ActionLessons(graph.store, Encoder(), lesson_policy(), policy=policy)
+    found = turns.fitting(owner, action, None, "Bash", TWO_ACTIVITIES)["lessons"]
+    assert [i["id"] for i in found] == ["lesson-z-gate-high", "lesson-z-commit"]
+
+
+def test_the_concept_road_can_measure_nearness_from_the_action_in_words(lessons: Any) -> None:
+    """Its description and what it does, never the whole text it writes."""
+    owner, graph = lessons
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    gate = {**GATE, "description": "Run the tests"}
+    encoder = Encoder()
+    policy = action_policy().model_copy(update={"query_characters": 300})
+    finder = ActionLessons(graph.store, encoder, lesson_policy(), policy=policy)
+    found = finder.fitting(owner, "Bash\ncommand: uv run pytest -q tests", None, "Bash", gate)
+    assert [i["id"] for i in found["lessons"]] == ["lesson-gate"]
+    assert (["Run the tests run uv run pytest"], False) in encoder.calls
+
+
+def test_in_turns_keeps_each_concepts_order_and_starts_with_the_best() -> None:
+    home = {"a1": "a", "a2": "a", "a3": "a", "b1": "b", "c1": "c"}
+    assert in_turns_of(["a1", "a2", "b1", "a3", "c1"], home) == ["a1", "b1", "c1", "a2", "a3"]
+
+
+def test_a_failure_brings_the_lessons_of_the_activities_it_names_once(lessons: Any) -> None:
+    """Its words name the activity; an activity the session already met is passed over."""
+    owner, graph = lessons
+    save(owner, graph, "lesson-gate", ("code-quality-gate",))
+    save(owner, graph, "lesson-commit", ("commit-changes",))
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    found = finder.named(owner, "pyright: 3 errors found", None, frozenset())
+    assert [i["id"] for i in found["lessons"]] == ["lesson-gate"]
+    assert found["named"] == ["code-quality-gate"]
+    assert found["advised"] == ["code-quality-gate"]
+    again = finder.named(owner, "pyright: 3 errors found", None, frozenset({"code-quality-gate"}))
+    assert again == {"lessons": [], "always": [], "named": [], "advised": []}
+    assert finder.named(owner, "connection refused", None, frozenset())["named"] == []
+
+
+def test_a_failure_text_is_bounded(lessons: Any) -> None:
+    owner, graph = lessons
+    finder = ActionLessons(graph.store, Encoder(), lesson_policy())
+    for text in ("  ", "x" * (finder.policy.max_action_characters + 1)):
+        with pytest.raises(MemoryInputError):
+            finder.named(owner, text, None, frozenset())

@@ -176,3 +176,93 @@ def test_a_compaction_without_a_usable_session_id_changes_no_state(tmp_path: Pat
         event = _event(tmp_path, session_id=session)
         assert run_window(event, _deployment(tmp_path), window_hook_policy()) == {}
     assert not (tmp_path / "state").exists()
+
+
+def test_a_start_says_the_projects_open_items_and_a_placement_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked once at any start; the items count as brought, so a prompt does not repeat them."""
+    from anamnema import recall_hook
+    from anamnema.hook_session import load_session, state_path
+
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
+    asked: list[tuple[str, dict[str, Any]]] = []
+    answer = {
+        "notes": [{"id": "n1", "text": "Finish the export.", "kind": "open", "said_at": "x"}],
+        "unplaced": ["a", "b"],
+    }
+
+    def ask(url: str, body: dict[str, Any], _token: str, _policy: Any) -> dict[str, Any]:
+        asked.append((url, body))
+        return answer
+
+    policy = window_hook_policy().model_copy(
+        update={
+            "start_kinds": ("open",),
+            "placement_kinds": ("failure",),
+            "placement_hours": 24.0,
+        }
+    )
+    project = tmp_path / "shop"
+    project.mkdir()
+    out = run_window(_event(project, source="startup"), _deployment(tmp_path), policy, None, ask)
+    context = out["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith("Memory placement fault: 2 advice notes")
+    assert "Finish the export. (x) [n1]" in context
+    assert asked[0][0].endswith("/v1/start")
+    assert asked[0][1]["project"] == "shop"
+    path = state_path(tmp_path / "state", "s1")
+    assert path is not None
+    assert load_session(path).pushed == ("n1",)
+    again = run_window(_event(project, source="resume"), _deployment(tmp_path), policy, None, ask)
+    assert "[n1]" not in again["hookSpecificOutput"]["additionalContext"]
+    binding = window_binding(tmp_path / "anamnema", tmp_path / "recall.json", policy)
+    assert binding.matcher is None
+
+
+def test_a_start_the_service_cannot_answer_is_a_visible_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from anamnema import recall_hook
+
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
+
+    def ask(*_args: Any) -> dict[str, Any]:
+        raise SetupError("memory service unreachable")
+
+    policy = window_hook_policy().model_copy(update={"start_kinds": ("open",)})
+    out = run_window(_event(tmp_path, source="startup"), _deployment(tmp_path), policy, None, ask)
+    assert out == {"systemMessage": "Memory open items skipped: memory service unreachable"}
+
+
+def test_a_start_with_nothing_open_and_no_session_says_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from anamnema import recall_hook
+
+    monkeypatch.setattr(recall_hook, "service_bearer", lambda _d, _s: "fixture-bearer")
+    answers = [
+        {"notes": [], "unplaced": []},
+        {"notes": [{"id": "n1", "text": "Open.", "kind": "open", "said_at": "x"}]},
+    ]
+
+    def ask(*_args: Any) -> dict[str, Any]:
+        answer = answers[0]
+        del answers[0]
+        return answer
+
+    policy = window_hook_policy().model_copy(
+        update={"start_kinds": ("open",), "placement_kinds": ("failure",), "placement_hours": 24.0}
+    )
+    assert (
+        run_window(_event(tmp_path, source="startup"), _deployment(tmp_path), policy, None, ask)
+        == {}
+    )
+    odd = run_window(
+        _event(tmp_path, source="startup", session_id="../bad"),
+        _deployment(tmp_path),
+        policy,
+        None,
+        ask,
+    )
+    assert "[n1]" in odd["hookSpecificOutput"]["additionalContext"]

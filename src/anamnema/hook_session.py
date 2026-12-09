@@ -45,6 +45,9 @@ class SessionState(StrictModel):
     # each concept brought lessons.
     components: tuple[str, ...] = ()
     advised: dict[str, int] = {}
+    # The activities a tool's failure named in this context window, whose lessons a later
+    # failure does not bring again.
+    named: tuple[str, ...] = ()
     # Unconfirmed concepts that fired since the last concept review, and the fired ones that
     # review still owes a decision, with the shape each was shown in.
     fired: tuple[str, ...] = ()
@@ -178,11 +181,16 @@ def keep_missed(state: SessionState, question: str, retries: int, kept: int) -> 
 
 
 def record_action(
-    path: Path, component: str | None, advised: Sequence[str], fired: Sequence[str]
+    path: Path,
+    component: str | None,
+    advised: Sequence[str],
+    fired: Sequence[str],
+    named: Sequence[str] = (),
 ) -> SessionState:
     """Add what one action hook met, under the lock: its target, the concepts that brought
-    lessons (one more each) and the unconfirmed concepts it fired. Merged with what is on disk
-    now, as ``record_session``, so parallel tool calls never lose each other's update.
+    lessons (one more each), the unconfirmed concepts it fired and the activities a failure
+    named. Merged with what is on disk now, as ``record_session``, so parallel tool calls never
+    lose each other's update.
     """
     with _locked(path):
         current = load_session(path)
@@ -197,6 +205,7 @@ def record_action(
                 "components": components,
                 "advised": counts,
                 "fired": (*current.fired, *(c for c in fired if c not in current.fired)),
+                "named": (*current.named, *(c for c in named if c not in current.named)),
             }
         )
         save_session(path, state)
@@ -232,6 +241,7 @@ def new_window(path: Path) -> SessionState:
                 "result_vector": (),
                 "components": (),
                 "advised": {},
+                "named": (),
                 "entity_cards": (),
                 "entity_asked": (),
                 "action_cards": 0,
