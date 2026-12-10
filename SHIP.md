@@ -62,13 +62,22 @@ checkpoint. Record exact commands/results and unavailable evidence. Required
 gate failure or unexpected skipping blocks the corresponding commit/release;
 silence does not accept a finding.
 
-Where the full gate runs: a commit on a personal branch gets
-only focused checks: ruff, format and pyright on the touched files, and the tests
-of the touched modules with their coverage. `kin-commit merge` into `development`
-runs the same focused gate on what the branch changed (`tools/gate.py --changed
-origin/development`: a one-line change would otherwise cost a nine-minute full
-run). A change to `pyproject.toml`, `uv.lock`, `tools/` or packaged data under
-`src/` widens it to the full gate. The full gate (`uv run python
+Where the gate runs: the coder runs the focused gate once, on the exact candidate
+(`tools/gate.py --changed origin/development`): ruff, format and pyright on the touched
+files, and the tests of the touched modules with their coverage. A change to
+`pyproject.toml`, `uv.lock`, `tools/` or packaged data under `src/` widens it to the full
+gate. The candidate is the staged tree in a clean checkout, nothing unstaged and nothing
+untracked; only then does a passing run leave a receipt (the tree, its fork point from
+`origin/development` and the mode) in git's common folder, shared by the clone's worktrees.
+The commit runs no gate. `kin-commit merge` into `development` runs the gate with
+`--reuse`: when the merged tree and its fork point match a receipt, the run is not repeated;
+when `development` has moved, the tree differs and the gate runs. A clean candidate with no
+matching receipt is a cache miss and runs the gate. An uncertain one (anything unstaged or
+untracked, or a tree that changed while the gate ran) is refused with its reason, never
+passed. Every run that executes first withdraws its own receipt, so a failed or interrupted
+run leaves no older pass. One focused gate runs at a time across the clone's worktrees: the
+decision, the run and the receipt happen under one lock in git's common folder, and a gate
+that finds it held says so and waits. The full gate (`uv run python
 tools/gate.py`, about nine minutes) runs once on `development` before
 `kin-commit promote --line staging`, which runs no gate of its own, and its result
 goes in the release evidence.
@@ -132,13 +141,21 @@ goes in the release evidence.
 
 ## Commit Procedure
 
-1. Complete applicable gates and record evidence in project-local notes.
-2. Obtain a fresh explicit `kin-commit` grant. Check session, expiry, count,
-   push and repository/branch scope; stop on refusal, expiry or exhaustion.
+1. Work in pairs: a coordinator opens the task (goal, scope, the check that proves it
+   done) and a coder writes it. The coder stages the change, runs the gate once on it and
+   sends the evidence: the base commit, the staged tree (`git write-tree`), each command
+   with its exit status and the end of its output. The coordinator reviews that exact
+   tree against the task without repeating the gate, and answers PASS or FAIL naming the
+   base and the tree. A change after PASS is reviewed again.
+2. After PASS the coordinator makes the commit: obtain a fresh explicit `kin-commit`
+   grant. Check session, expiry, count, push and repository/branch scope; stop on
+   refusal, expiry or exhaustion.
    Earlier grants cannot be reused.
 3. Stage explicit paths in a separate `git add -- <paths>` call. Never use
    `git add .`, `git add -A` or force-add ignored private plans.
 4. Review `git diff --cached` and staged whitespace. Refuse unrelated/private data.
+   `HEAD` must still be the reviewed base and `git write-tree` the reviewed tree; a
+   mismatch goes back to review.
 5. Make one coherent Conventional Commit per granted commit. End its body with:
 
    ```text
