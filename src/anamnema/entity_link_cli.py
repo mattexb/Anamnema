@@ -54,7 +54,7 @@ def run_link_entities(args: argparse.Namespace) -> dict[str, Any]:
         provider = local_model(
             setup,
             archive,
-            extraction_config(args.extraction_config),
+            extraction_config(getattr(args, "extraction_config", None)),
             args.model_file,
             "entity-links",
         )
