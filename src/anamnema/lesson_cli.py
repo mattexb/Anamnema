@@ -117,7 +117,11 @@ def selected_lessons(
     if model is None and runs_locally("lessons"):
         return None
     provider = local_model(
-        setup, archive, extraction_config(args.extraction_config), model, "lessons"
+        setup,
+        archive,
+        extraction_config(getattr(args, "extraction_config", None)),
+        model,
+        "lessons",
     )
     speech = sources.display.reader.policy if sources.display else None
     policy = lesson_policy(args.lessons_config)

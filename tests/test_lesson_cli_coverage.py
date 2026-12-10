@@ -3,7 +3,7 @@
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_action_roads import RULE, save
@@ -57,3 +57,23 @@ def test_rules_are_stored_on_the_owned_lesson_and_can_be_cleared(
     gone_lesson_command = command(owner, rules_file(tmp_path, json.dumps([RULE])), "gone")
     with pytest.raises(SetupError, match="no owned valid lesson"):
         run_rules(gone_lesson_command, graph.store)
+
+
+def test_a_command_without_an_extraction_option_still_reaches_lessons_on_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from anamnema import lesson_cli, settings_files
+    from anamnema.extraction_config import ExtractionConfig
+
+    model = {"kind": "claude", "deployment": str(tmp_path / "judge.json"), "model": "fixture"}
+    settings_files.save("models.json", {"models": {"m": model}, "jobs": {"lessons": "m"}})
+    seen: list[object] = []
+
+    def provider(*parts: object) -> object:
+        seen.append(parts[2])
+        raise SetupError("stop here")
+
+    monkeypatch.setattr(lesson_cli, "local_model", provider)
+    with pytest.raises(SetupError, match="stop here"):
+        lesson_cli.selected_lessons(argparse.Namespace(), *[cast(Any, None)] * 5)
+    assert isinstance(seen[0], ExtractionConfig)

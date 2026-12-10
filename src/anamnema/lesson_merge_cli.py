@@ -94,7 +94,7 @@ def run_merge_lessons(
     provider = local_model(
         setup,
         archive,
-        extraction_config(args.extraction_config),
+        extraction_config(getattr(args, "extraction_config", None)),
         args.lesson_model_file,
         "lesson-merge",
     )

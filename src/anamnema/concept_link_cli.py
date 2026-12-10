@@ -62,7 +62,11 @@ def concept_linker_for(
     if chosen is None and runs_locally("concept-links"):
         return None
     provider = local_model(
-        setup, archive, extraction_config(args.extraction_config), chosen, "concept-links"
+        setup,
+        archive,
+        extraction_config(getattr(args, "extraction_config", None)),
+        chosen,
+        "concept-links",
     )
     policy = concept_link_policy(getattr(args, "concept_links_config", None))
     return ConceptLinker(provider, policy, speech_policy(args.speech_config))

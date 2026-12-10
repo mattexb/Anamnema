@@ -856,7 +856,7 @@ def _store(
     if not prepared.windows:
         raise SetupError("no closed stretches to store; an open tail is not a completed input")
     extraction = ExtractionStore(
-        archive.database, extraction_config(args.extraction_config), notes, speech
+        archive.database, extraction_config(getattr(args, "extraction_config", None)), notes, speech
     )
     hook_state = getattr(args, "hook_state_dir", None)
     echo = NoteEcho(archive, hook_state) if hook_state is not None else None
