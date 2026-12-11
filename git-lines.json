@@ -5,7 +5,7 @@
     "development": {
       "branch": "development",
       "kind": "integration",
-      "integrator": ["AuraMain"]
+      "integrator": ["AuraMain", "ElianMain"]
     },
     "staging": { "branch": "staging", "kind": "promotion", "from": "development" },
     "main": { "branch": "main", "kind": "promotion", "from": "staging" }
