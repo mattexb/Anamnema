@@ -29,7 +29,7 @@ from anamnema.entity_link_policy import entity_link_policy
 from anamnema.facets import facet_policy, facets_of, record_project
 from anamnema.graph_store import GraphStore
 from anamnema.graph_topics import GraphTopics
-from anamnema.memory_models import CaptureOrigin, MemoryNote
+from anamnema.memory_models import CaptureOrigin, MemoryNote, Rewrite
 from anamnema.memory_sources import SourceLookup
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -119,15 +119,24 @@ def manual_record(instance: str, entry: Entry, at: str) -> Record:
     )
 
 
-def remember(
-    services: tuple[GraphStore, MongoArchive, SourceLookup, CPUEncoder],
-    speech: SpeechPolicy,
-    instance: str,
-    entry: Entry,
-    builder: CardBuilder | None = None,
-) -> dict[str, Any]:
-    """Archive the entry, store it as a note, place it, and add it to the named cards."""
-    store, archive, sources, encoder = services
+@dataclass(frozen=True)
+class Checked:
+    """An entry checked before anything is written: its words, author and card names as they
+    will be kept, and the archived records it is about."""
+
+    entry: Entry
+    about: tuple[Record, ...]
+
+
+def checked_entry(
+    store: GraphStore, sources: SourceLookup, speech: SpeechPolicy, instance: str, entry: Entry
+) -> Checked:
+    """Refuse a bad entry before any effect; reads only.
+
+    Raises:
+        SetupError: When the kind, text, rule speaker, event time, a card name or the cited
+            record is wrong, or the text holds a secret.
+    """
     text = entry.text.strip()
     if entry.kind not in ENTRY_KINDS:
         raise SetupError(f"a manual entry is one of {', '.join(ENTRY_KINDS)}")
@@ -140,32 +149,36 @@ def remember(
     when = _aware(entry.event_time)
     names = card_names(store, instance, entry.entities)
     about = sources.records(instance, (entry.record,)) if entry.record else ()
-    at = datetime.now(UTC).isoformat()
-    original = manual_record(
-        instance,
-        Entry(
-            entry.kind,
-            text,
-            entry.author.lower(),
-            entry.session,
-            entry.record,
-            tuple(names),
-            when,
-            entry.project,
-            entry.said_by,
-        ),
-        at,
+    kept = Entry(
+        entry.kind,
+        text,
+        entry.author.lower(),
+        entry.session,
+        entry.record,
+        tuple(names),
+        when,
+        entry.project,
+        entry.said_by,
     )
-    inserted = archive.write([original])
-    archive.verify([original], inserted)
-    identity = "manual-" + digest([instance, original.identity])[:24]
+    return Checked(kept, tuple(about))
+
+
+def note_id(instance: str, original: Record) -> str:
+    """The note's id, which follows from its archived original."""
+    return "manual-" + digest([instance, original.identity])[:24]
+
+
+def manual_note(
+    store: GraphStore, instance: str, checked: Checked, original: Record, vectors: Rewrite
+) -> MemoryNote:
+    """The note an archived manual original becomes; the same inputs give the same note."""
+    entry, about, at = checked.entry, checked.about, original.timestamp
     project = record_project([r.source for r in about], facet_policy()) or entry.project
-    vectors = encoder.embed_note(text)
     event_kinds = store.settings.rating.event_time_kinds
-    note = MemoryNote(
-        id=identity,
+    return MemoryNote(
+        id=note_id(instance, original),
         instance=instance,
-        text=text,
+        text=entry.text,
         kind=entry.kind,
         source_ids=(original.identity, *(r.identity for r in about)),
         session=entry.session or MANUAL_SUBSTRATE,
@@ -175,28 +188,52 @@ def remember(
         said_at=at,
         # The event's own time when known; a failure written down at once
         # happened when it was written.
-        event_time=when or (at if entry.kind in event_kinds and not about else None),
-        facets=facets_of(text, project, facet_policy()),
+        event_time=entry.event_time or (at if entry.kind in event_kinds and not about else None),
+        facets=facets_of(entry.text, project, facet_policy()),
         # Handwritten, as a marked line is: its origin is its own archived original.
         capture_origin=CaptureOrigin(
             source_id=original.identity,
             index=0,
             marker=MANUAL_MARKER,
-            text_digest=digest(text),
-            entity=names[0] if len(names) == 1 else "",
+            text_digest=digest(entry.text),
+            entity=entry.entities[0] if len(entry.entities) == 1 else "",
         ),
         **vectors.model_dump(),
     )
-    store.put(instance, (note,))
-    GraphTopics(store).place(instance, identity)
-    cards = CardGraph(store, builder.graph.policy) if builder else None
-    result: dict[str, Any] = {
-        "note": identity,
+
+
+def stored_result(note: MemoryNote, original: Record) -> dict[str, Any]:
+    """What ``remember`` answers for the stored note, before any card step."""
+    return {
+        "note": note.id,
         "manual_entry": original.identity,
         "facets": [f"{f.kind}:{f.value}" for f in note.facets],
     }
+
+
+def remember(
+    services: tuple[GraphStore, MongoArchive, SourceLookup, CPUEncoder],
+    speech: SpeechPolicy,
+    instance: str,
+    entry: Entry,
+    builder: CardBuilder | None = None,
+) -> dict[str, Any]:
+    """Archive the entry, store it as a note, place it, and add it to the named cards."""
+    store, archive, sources, encoder = services
+    checked = checked_entry(store, sources, speech, instance, entry)
+    original = manual_record(instance, checked.entry, datetime.now(UTC).isoformat())
+    inserted = archive.write([original])
+    archive.verify([original], inserted)
+    note = manual_note(store, instance, checked, original, encoder.embed_note(checked.entry.text))
+    store.put(instance, (note,))
+    GraphTopics(store).place(instance, note.id)
+    cards = CardGraph(store, builder.graph.policy) if builder else None
+    result = stored_result(note, original)
+    names = list(checked.entry.entities)
     if names:
-        result["cards"] = _add_to_cards(store, cards, builder, instance, identity, names, entry)
+        result["cards"] = _add_to_cards(
+            store, cards, builder, instance, note.id, names, checked.entry
+        )
     return result
 
 

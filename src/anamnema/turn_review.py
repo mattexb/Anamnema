@@ -448,6 +448,14 @@ def _owed(path: Path, store: ServiceNotes, page: Path) -> str | None:
     return concept_review.owed_line(owed, page)
 
 
+def deferred(exc: Exception) -> str:
+    """The owner's line when the review cannot run: it is put off, never done or dropped."""
+    return (
+        f"Memory turn review deferred: {exc}. Nothing it asks is marked done; it is asked "
+        "again at a later turn end."
+    )
+
+
 def run_review(
     stream: TextIO,
     deployment: RecallDeployment,
@@ -469,7 +477,7 @@ def run_review(
         told = turn_told(cast(dict[str, Any], payload), deployment, refresh)
     except (SetupError, json.JSONDecodeError, OSError) as exc:
         print(f"review ERROR: {exc}", file=sys.stderr)
-        return {"systemMessage": f"Memory turn review skipped: {exc}"}
+        return {"systemMessage": deferred(exc)}
     print("review SUCCESS", file=sys.stderr)
     answer: dict[str, Any] = {"decision": "block", "reason": reason} if reason else {}
     # The owner's turn line: shown in the owner's chat, never given to the assistant.
@@ -509,7 +517,7 @@ def run_review_hook(args: argparse.Namespace, stream: TextIO) -> dict[str, Any]:
             else None
         )
     except (SetupError, OSError, ValidationError) as exc:
-        return {"systemMessage": f"Memory turn review skipped: {exc}"}
+        return {"systemMessage": deferred(exc)}
     return run_review(stream, deployment, refresh, policy)
 
 

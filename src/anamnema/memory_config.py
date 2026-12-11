@@ -75,6 +75,8 @@ class MemorySettings(StrictModel):
     concept_label: Identifier
     identity_label: Identifier
     clean_pass_label: Identifier
+    # Optional, so a memory file written before typed writes kept receipts still loads.
+    receipt_label: Identifier = "AnamnemaReceipt"
     source_occurrences: Annotated[int, Field(gt=0)]
     dimensions: Annotated[int, Field(gt=0, le=4096)]
     max_items: Annotated[int, Field(gt=0)]
@@ -103,6 +105,7 @@ class MemorySettings(StrictModel):
             self.concept_label,
             self.identity_label,
             self.clean_pass_label,
+            self.receipt_label,
         )
         if len(set(labels)) != len(labels):
             raise ValueError("graph labels must be distinct")

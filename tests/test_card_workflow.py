@@ -186,7 +186,16 @@ def test_actual_cli_entity_card_build_and_correction_refresh(
 ):
     instance, original, engine, encoder, _, _, _, archive = memory_workflow
     root = engine.search(instance, "retention")["notes"][0]["id"]
-    options = _cli_options(instance, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        instance,
+        engine,
+        encoder,
+        archive,
+        tmp_path,
+        model_service.port,
+        typed=True,
+        serve_args=("--card-model-file", str(model_service.model_file)),
+    )
     assert (
         main(
             [
@@ -249,8 +258,6 @@ def test_actual_cli_entity_card_build_and_correction_refresh(
                 "check",
                 "--file",
                 str(path),
-                "--card-model-file",
-                str(model_service.model_file),
                 *options,
             ]
         )

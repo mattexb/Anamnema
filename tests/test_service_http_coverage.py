@@ -42,7 +42,8 @@ def test_the_health_route_answers_only_an_authenticated_caller():
     assert client.get(settings.health_path).status_code == 401
     answered = client.get(settings.health_path, headers=HEADERS)
     assert answered.status_code == 200
-    assert answered.json() == {"status": "ok"}
+    assert answered.json() == {"status": "ok", "api": 1, "capabilities": []}
+    assert answered.headers["X-Anamnema-API"] == "1"
 
 
 def test_the_rate_window_resets_after_its_period():

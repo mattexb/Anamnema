@@ -183,7 +183,7 @@ def test_an_outage_is_a_visible_notice(tmp_path: Path, bearer: None) -> None:
     _session(tmp_path, pushed=("r1",))
     policy = turn_review.turn_review_policy().model_copy(update={"review_every_turns": 1})
     out = turn_review.run_review(_stop(tmp_path), _deployment(tmp_path), None, policy, down)
-    assert out["systemMessage"].startswith("Memory turn review skipped")
+    assert out["systemMessage"].startswith("Memory turn review deferred")
 
 
 def test_the_review_is_bound_to_stop(tmp_path: Path) -> None:

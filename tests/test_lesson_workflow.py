@@ -291,7 +291,9 @@ def test_finishing_chain_build_model_failure_raises_to_cli_and_exits_two(
     root = engine.search(owner, "retention")["notes"][0]["id"]
     policy = lesson_policy()
     model_service.context = policy.answer_tokens + model_service.token_count
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        owner, engine, encoder, archive, tmp_path, model_service.port, typed=True
+    )
     model_service.chat_replies.append(completion("not json"))
     assert (
         main(
@@ -320,7 +322,16 @@ def test_actual_cli_lesson_build_read_and_correction_refresh(
     root = engine.search(owner, "retention")["notes"][0]["id"]
     policy = lesson_policy()
     model_service.context = policy.answer_tokens + model_service.token_count
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        owner,
+        engine,
+        encoder,
+        archive,
+        tmp_path,
+        model_service.port,
+        typed=True,
+        serve_args=("--lesson-model-file", str(model_service.model_file)),
+    )
     answer(model_service)
     assert (
         main(
@@ -365,8 +376,6 @@ def test_actual_cli_lesson_build_read_and_correction_refresh(
                 "check",
                 "--file",
                 str(path),
-                "--lesson-model-file",
-                str(model_service.model_file),
                 *options,
             ]
         )

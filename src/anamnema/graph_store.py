@@ -21,6 +21,10 @@ class MemoryDenied(SetupError):
     """The requested memory is absent or belongs to another assistant."""
 
 
+class StoreUnavailable(SetupError):
+    """The graph could not complete the operation; its cause says why."""
+
+
 class MemoryConflict(SetupError):
     """A stable identity was reused for different immutable content."""
 
@@ -55,7 +59,9 @@ class GraphStore:
                     unit_of_work(timeout=self.settings.timeout_seconds)(operation)
                 )
         except (DriverError, Neo4jError, OSError) as exc:
-            raise SetupError(f"graph write failed ({type(exc).__name__}); safe to resume") from exc
+            raise StoreUnavailable(
+                f"graph write failed ({type(exc).__name__}); safe to resume"
+            ) from exc
 
     def read(self, statement: str, **parameters: Any) -> list[dict[str, Any]]:
         """Never translate an unavailable graph into an empty search result."""
@@ -68,7 +74,7 @@ class GraphStore:
                 operation = unit_of_work(timeout=self.settings.timeout_seconds)(work)
                 return session.execute_read(operation)
         except (DriverError, Neo4jError, OSError) as exc:
-            raise SetupError(f"graph read failed ({type(exc).__name__})") from exc
+            raise StoreUnavailable(f"graph read failed ({type(exc).__name__})") from exc
 
     def _session(self) -> Session:
         # The vendor annotates keyword configuration as Unknown; constrain it at this boundary.
@@ -93,6 +99,7 @@ class GraphStore:
             s.concept_label,
             s.identity_label,
             s.clean_pass_label,
+            s.receipt_label,
         )
         statements = [
             f"CREATE CONSTRAINT {label.lower()}_id IF NOT EXISTS "
@@ -157,17 +164,25 @@ class GraphStore:
         if len({note.id for note in notes}) != len(notes):
             raise SetupError("graph insertion repeats a note id")
         for note in notes:
-            if note.instance != instance:
-                raise MemoryDenied("note insertion belongs to another assistant")
-            if len(note.text) > self.settings.max_note_characters:
-                raise SetupError("note text exceeds configured graph limit")
-            for vector in (
-                note.query_vector,
-                note.passage_vector,
-                *(p.vector for p in note.pieces),
-            ):
-                vector_check(vector, self.settings)
+            self._checked(instance, note)
         return self.write(lambda tx: sum(self._insert(tx, note) for note in notes))
+
+    def insert(self, tx: ManagedTransaction, instance: str, note: MemoryNote) -> bool:
+        """Insert one note inside the caller's transaction, checked as ``put`` checks it."""
+        self._checked(instance, note)
+        return self._insert(tx, note)
+
+    def _checked(self, instance: str, note: MemoryNote) -> None:
+        if note.instance != instance:
+            raise MemoryDenied("note insertion belongs to another assistant")
+        if len(note.text) > self.settings.max_note_characters:
+            raise SetupError("note text exceeds configured graph limit")
+        for vector in (
+            note.query_vector,
+            note.passage_vector,
+            *(p.vector for p in note.pieces),
+        ):
+            vector_check(vector, self.settings)
 
     def _insert(self, tx: ManagedTransaction, note: MemoryNote) -> bool:
         label = self.settings.note_label

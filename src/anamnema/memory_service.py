@@ -21,14 +21,32 @@ from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_operations import LessonRequest, lesson_operation
 from anamnema.lesson_roads import LessonRoads
+from anamnema.manual_once import Manual, RememberCommand, remember_command
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_models import Correction, Facet
 from anamnema.mention_cards import CardWindow, mention_cards
 from anamnema.merge_graph import MergeGraph
 from anamnema.service_config import ServiceSettings
 from anamnema.service_http import JsonService
+from anamnema.service_protocol import (
+    CHECK_SERVER_MODEL,
+    CONCEPT_REVIEW,
+    REMEMBER_ONCE,
+    REWORD_ONCE,
+    UNMERGE_ONCE,
+)
 from anamnema.setup_config import Nonempty, StrictModel
+from anamnema.speech_policy import SpeechPolicy, speech_policy
 from anamnema.start_items import StartRequest, start_items
+from anamnema.typed_commands import (
+    ConceptRequest,
+    RewordCommand,
+    UnmergeCommand,
+    check_command,
+    concept_command,
+    reword_command,
+    unmerge_command,
+)
 from anamnema.usefulness import record_use, usefulness_policy
 
 
@@ -175,11 +193,13 @@ def create_memory_app(
     settings: ServiceSettings,
     tokens: dict[str, str],
     check: ConditionCheck | None = None,
+    speech: SpeechPolicy | None = None,
 ) -> FastAPI:
     """No anonymous route and no trust in proxy-provided identity headers.
 
     ``check`` is the condition check for the advice route; one for the life of the service,
-    so its worker stays warm between actions.
+    so its worker stays warm between actions. ``speech`` holds the rules a handwritten entry
+    is screened with for secrets; the packaged rules when none is given.
     """
     service = JsonService(settings, tokens, "Anamnema memory")
 
@@ -327,5 +347,43 @@ def create_memory_app(
         StartRequest,
         lambda instance, body: start_items(engine.store, instance, body),
         "A session start's open items in its project, and the advice notes no lesson holds.",
+    )
+    service.post(
+        settings.concept_command_path,
+        ConceptRequest,
+        lambda instance, body, delivery: concept_command(engine.store, instance, body, delivery),
+        "The concept command: read proposals, or apply one review decision at most once.",
+        CONCEPT_REVIEW,
+    )
+    service.post(
+        settings.unmerge_command_path,
+        UnmergeCommand,
+        lambda instance, body, delivery: unmerge_command(engine.store, instance, body, delivery),
+        "Restore a merged occurrence as its own note, at most once per request id.",
+        UNMERGE_ONCE,
+    )
+    service.post(
+        settings.check_command_path,
+        Correction,
+        lambda instance, body, delivery: check_command(engine, instance, body, delivery),
+        "Apply one check with this service's own models; a check id applies once.",
+        CHECK_SERVER_MODEL,
+    )
+    service.post(
+        settings.reword_command_path,
+        RewordCommand,
+        lambda instance, body, delivery: reword_command(engine, instance, body, delivery),
+        "New words for one of the assistant's notes, at most once per request id.",
+        REWORD_ONCE,
+    )
+    rules = speech or speech_policy()
+    service.post(
+        settings.remember_command_path,
+        RememberCommand,
+        lambda instance, body, delivery: remember_command(
+            Manual(engine.store, engine.sources, engine.encoder, rules), instance, body, delivery
+        ),
+        "Archive and store one handwritten entry at most once; a finish completes an accepted one.",
+        REMEMBER_ONCE,
     )
     return service.app

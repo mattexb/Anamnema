@@ -5,14 +5,11 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable
 from contextlib import ExitStack
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
 
 import uvicorn
-from pydantic import ValidationError
 
-from anamnema import review_pace
 from anamnema.archive_access import connect, keyring_secret, keyring_uri
 from anamnema.archive_mongo import MongoArchive
 from anamnema.binding import bindings
@@ -33,19 +30,17 @@ from anamnema.card_cli import CARD_COMMANDS, add_card_arguments, run_cards, sele
 from anamnema.card_policy import card_policy
 from anamnema.chunks import chunks
 from anamnema.clean_cli import add_clean_arguments, run_clean
-from anamnema.concept_cli import add_concept_arguments, run_concept
+from anamnema.concept_cli import add_concept_arguments
 from anamnema.concept_link_cli import (
     add_link_concepts_arguments,
     concept_linker_for,
-    link_now,
     run_link_concepts,
 )
 from anamnema.condition_judge import ConditionCheck, condition_check, condition_policy
-from anamnema.decide_cli import add_decide_arguments, decision_args
+from anamnema.decide_cli import add_decide_arguments
 from anamnema.extraction_config import extraction_config
 from anamnema.extraction_store import ExtractionStore
 from anamnema.fit_cli import add_fit_arguments, add_rating_arguments, run_fit, run_rating
-from anamnema.graph_corrections import history
 from anamnema.graph_store import GraphStore, connect_graph
 from anamnema.identity_store import add_identity_arguments, run_identity
 from anamnema.image_cli import add_image_arguments, run_image
@@ -56,7 +51,6 @@ from anamnema.judge_config import judge_deployment
 from anamnema.lesson_cli import (
     LESSON_COMMANDS,
     add_lesson_arguments,
-    place_notes,
     run_against,
     run_lessons,
     run_lessons_stopped,
@@ -72,15 +66,13 @@ from anamnema.lesson_policy import lesson_policy
 from anamnema.lesson_read import LessonReader
 from anamnema.local_model import local_model
 from anamnema.loop_cli import add_loop_arguments, run_loop_check
-from anamnema.manual_memory import ADVICE_KINDS, MANUAL_KINDS, Entry, remember
+from anamnema.manual_memory import MANUAL_KINDS
 from anamnema.memory_audit import add_audit_arguments, run_audit
 from anamnema.memory_config import load_memory
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_loader import MemoryLoader
-from anamnema.memory_models import Correction, Facet, RewordRequest
 from anamnema.memory_service import create_memory_app
 from anamnema.memory_sources import SourceLookup
-from anamnema.merge_graph import MergeGraph
 from anamnema.merge_judge import MergeJudge
 from anamnema.merge_policy import merge_policy
 from anamnema.model_choice import runs_locally
@@ -91,6 +83,7 @@ from anamnema.notes_policy import notes_policy
 from anamnema.onnx_ranker import ONNXRanker, load_onnx
 from anamnema.processing import prepare
 from anamnema.project_cli import add_project_arguments, run_project
+from anamnema.remote_cli import REMOTE_COMMANDS, run_remote
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.reranker_service import create_reranker_app
 from anamnema.retrieval import Retriever
@@ -340,6 +333,17 @@ def _add_note_arguments(name: str, command: argparse.ArgumentParser) -> None:
         command.add_argument("--note", required=True)
     if name in ("unmerge", "reword"):
         command.add_argument("--reason", required=True)
+    if name in ("unmerge", "reword", "remember", "decide"):
+        command.add_argument(
+            "--request-id",
+            help=f"look up the outcome of a {name} whose answer was lost; it is never sent again",
+        )
+    if name in ("remember", "decide"):
+        command.add_argument(
+            "--finish",
+            action="store_true",
+            help="with --request-id: finish a request the service accepted and has not stored",
+        )
     if name == "reword":
         command.add_argument("--text", required=True, help="the new full text, the same facts")
         command.add_argument("--by", help="who rewords (default: the assistant instance)")
@@ -518,8 +522,6 @@ def _source_command(
     sources: SourceLookup,
 ) -> dict[str, Any] | None:
     """The commands that need the sources but no encoder; none for any other command."""
-    if args.command == "source":
-        return sources.open_note(graph, args.instance, args.note, args.raw)
     if args.command == "lesson-against":
         return run_against(args, graph, sources)
     if args.command == "brief":
@@ -529,9 +531,6 @@ def _source_command(
     if args.command == "identity":
         graph.ensure_schema()
         return run_identity(args, graph)
-    if args.command == "concept":
-        graph.ensure_schema()
-        return run_concept(args, graph)
     if args.command == "link-concepts":
         graph.ensure_schema()
         linker = None if args.status else concept_linker_for(args, setup, archive)
@@ -573,49 +572,6 @@ def _run_capture(
     }
 
 
-def _run_remember(
-    args: argparse.Namespace,
-    setup: SetupConfig,
-    archive: ArchiveSettings,
-    graph: GraphStore,
-    original: MongoArchive,
-    sources: SourceLookup,
-    encoder: CPUEncoder,
-) -> dict[str, Any]:
-    """Write one fact, failure, principle or rule by hand; advice is linked and placed at once."""
-    graph.ensure_schema()
-    entry = Entry(
-        args.kind,
-        args.text,
-        args.author or args.instance,
-        args.session,
-        args.record,
-        tuple(args.entity),
-        args.event_time,
-        args.project,
-        getattr(args, "said_by", None),
-    )
-    # The lesson model is loaded before anything is written: a bad model or extraction
-    # file refuses the command with nothing stored, never after the note exists.
-    advice = args.kind in ADVICE_KINDS
-    builder = selected_lessons(args, setup, archive, graph, encoder, sources) if advice else None
-    linker = concept_linker_for(args, setup, archive, args.lesson_model_file) if advice else None
-    done = remember(
-        (graph, original, sources, encoder),
-        speech_policy(args.speech_config),
-        args.instance,
-        entry,
-        selected_builder(args, setup, archive, graph),
-    )
-    if advice and done.get("note"):
-        # A hand-written failure or principle is linked to its activities and joins a
-        # lesson at once, as a captured one is; without the model
-        # it waits for the chain.
-        done["link_step"] = link_now(linker, graph, sources, args.instance, [str(done["note"])])
-        done["lesson_step"] = place_notes(builder, graph, args.instance, (str(done["note"]),))
-    return done
-
-
 def _encoder_command(
     args: argparse.Namespace,
     configs: tuple[SetupConfig, ArchiveSettings],
@@ -639,11 +595,6 @@ def _encoder_command(
         return _run_capture(args, capture, original, graph, sources, encoder)
     if args.command == "name-notes":
         return run_naming(args, setup, archive, graph, encoder, sources)
-    if args.command == "remember":
-        return _run_remember(args, setup, archive, graph, original, sources, encoder)
-    if args.command == "decide":
-        stored = decision_args(args)
-        return _run_remember(stored, setup, archive, graph, original, sources, encoder)
     if args.command == "brief-ask":
         graph.ensure_schema()
         return run_brief_ask(args, graph, encoder, sources)
@@ -679,6 +630,9 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
     capture, preview = _local_preview(args)
     if preview is not None:
         return preview
+    if args.command in REMOTE_COMMANDS:
+        # A typed command reaches the memory only through the service; it opens no store.
+        return run_remote(args)
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     policy = load_search_services(args.search_config)
     service = load_service(args.service_config)
@@ -688,6 +642,9 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
     with ExitStack() as resources:
         graph = connect_graph(setup, archive, memory)
         resources.callback(graph.close)
+        if args.command == "serve":
+            # The receipts' unique constraint must exist before any typed write is accepted.
+            graph.ensure_schema()
         inspected = _graph_command(args, setup, archive, graph)
         if inspected is not None:
             return inspected
@@ -727,20 +684,19 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
             image_policy(args.images_config),
         )
         tokens = _tokens(setup, archive, service) if args.command == "serve" else {}
-        return _dispatch(args, engine, service, tokens)
+        speech = speech_policy(args.speech_config)
+        app = create_memory_app(engine, service, tokens, _condition_check(args), speech)
+        uvicorn.run(app, host=service.bind.host, port=service.bind.port, access_log=False)
+        return {"status": "success", "service": "memory-stopped"}
 
 
 def _graph_command(
     args: argparse.Namespace, setup: SetupConfig, archive: ArchiveSettings, graph: GraphStore
 ) -> dict[str, Any] | None:
-    if args.command == "history":
-        return {"checks": history(graph, args.instance, args.note)}
     if args.command == "lesson":
         return LessonReader(LessonGraph(graph), lesson_policy(args.lessons_config)).read(
             args.instance, args.lesson, historical=args.historical, cwd=args.cwd
         )
-    if args.command == "unmerge":
-        return MergeGraph(graph).unmerge(args.instance, args.note, args.reason)
     if args.command in CARD_COMMANDS:
         return run_cards(args, setup, archive, graph)
     if args.command == "lessons-stopped":
@@ -774,58 +730,6 @@ def _tokens(
         entry.instance: keyring_secret(setup, archive, entry.entry, entry.field)
         for entry in service.access
     }
-
-
-def _dispatch(
-    args: argparse.Namespace, engine: MemoryEngine, service: ServiceSettings, tokens: dict[str, str]
-) -> dict[str, Any]:
-    if args.command == "search":
-        facets: list[Facet] = []
-        for value in args.facet:
-            kind, separator, text = value.partition("=")
-            if not separator or not kind or not text:
-                raise SetupError("facet must be an explicit kind=value pair")
-            facets.append(Facet(kind=kind, value=text))
-        return engine.search(
-            args.instance, args.question, tuple(facets), _past(args.at), page=args.page
-        )
-    if args.command == "reword":
-        request = RewordRequest(
-            note=args.note, text=args.text, reason=args.reason, by=args.by or args.instance
-        )
-        return engine.reword(args.instance, request)
-    if args.command == "check":
-        try:
-            with args.file.open("rb") as stream:
-                raw = stream.read(service.max_request_bytes + 1)
-            if len(raw) > service.max_request_bytes:
-                raise SetupError("correction file exceeds configured request bound")
-            correction = Correction.model_validate_json(raw)
-        except (OSError, ValidationError) as exc:
-            raise SetupError(
-                f"correction file cannot be read/validated ({type(exc).__name__})"
-            ) from exc
-        result = engine.check(args.instance, correction)
-        if args.state_dir is not None and result.get("applied"):
-            review_pace.record_verdict(args.state_dir, str(result["note"]))
-        return result
-    app = create_memory_app(engine, service, tokens, _condition_check(args))
-    uvicorn.run(app, host=service.bind.host, port=service.bind.port, access_log=False)
-    return {"status": "success", "service": "memory-stopped"}
-
-
-def _past(value: str | None) -> datetime | None:
-    """A past moment for ``search --at``; its offset is required, so
-    the moment is never read in an unstated zone."""
-    if value is None:
-        return None
-    try:
-        moment = datetime.fromisoformat(value)
-    except ValueError as exc:
-        raise SetupError("--at must be an ISO time") from exc
-    if moment.tzinfo is None:
-        raise SetupError("--at needs its offset, e.g. 2026-11-01T09:00+01:00")
-    return moment
 
 
 def _condition_check(args: argparse.Namespace) -> ConditionCheck | None:

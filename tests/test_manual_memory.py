@@ -183,10 +183,10 @@ def test_remember_takes_the_lesson_model_file() -> None:
 def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
     memory_workflow: Any, tmp_path: Any, capsys: Any
 ) -> None:
-    """The lesson model loads before the original and the note are written, so a bad file
-    leaves nothing stored and a rerun never makes a second note."""
+    """A model file is refused before anything is sent, so nothing is stored and the same
+    entry sent without it makes one note; its lesson placement is left to the chain."""
     instance, _original, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(instance, engine, server, archive, tmp_path)
+    options = _cli_options(instance, engine, server, archive, tmp_path, typed=True)
     missing = tmp_path / "no-such-model.json"
     argv = ["remember", "--kind", "failure", "--text", "A gate ran in the foreground."]
     assert main([*argv, "--lesson-model-file", str(missing), *options]) == 2
@@ -203,7 +203,11 @@ def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
     assert manual == 0
     # The same entry without the bad file is stored once: the counts above can see one.
     assert main([*argv, *options]) == 0
-    assert json.loads(capsys.readouterr().out)["lesson_step"]["placed"] is False
+    assert json.loads(capsys.readouterr().out)["lesson_step"] == {
+        "notes": 1,
+        "placed": False,
+        "reason": "left to the finishing chain",
+    }
     assert (
         engine.store.read(
             f"MATCH (n:{engine.store.settings.note_label} {{instance:$instance}}) "

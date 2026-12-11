@@ -54,12 +54,19 @@ class ServiceSettings(StrictModel):
     # Optional, so a service file written before it still loads.
     lesson_conflicts_path: Route = "/v1/lessons/conflicts"
     start_path: Route = "/v1/start"
+    concept_command_path: Route = "/v1/commands/concept"
+    unmerge_command_path: Route = "/v1/commands/unmerge"
+    check_command_path: Route = "/v1/commands/check"
+    reword_command_path: Route = "/v1/commands/reword"
+    remember_command_path: Route = "/v1/commands/remember"
     max_request_bytes: Annotated[int, Field(gt=0)]
     max_response_bytes: Annotated[int, Field(gt=0)]
     body_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     requests_per_period: Annotated[int, Field(gt=0)]
     rate_period_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
     max_inflight: Annotated[int, Field(gt=0)]
+    # How long a typed command waits for one answer before its outcome is reported unknown.
+    client_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 30.0
     access: tuple[Access, ...]
 
     @model_validator(mode="after")
@@ -86,6 +93,11 @@ class ServiceSettings(StrictModel):
             self.usefulness_path,
             self.lesson_conflicts_path,
             self.start_path,
+            self.concept_command_path,
+            self.unmerge_command_path,
+            self.check_command_path,
+            self.reword_command_path,
+            self.remember_command_path,
         ]
         if len(set(routes)) != len(routes):
             raise ValueError("service routes must be distinct")
