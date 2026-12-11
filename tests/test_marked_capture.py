@@ -530,6 +530,7 @@ def test_cli_apply_captures_and_replays_with_real_isolated_services(
         archive,
         tmp_path,
         notes_port=capture_notes_server.server.server_port,
+        typed=True,
     )
     args = [
         "capture",

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from search_fixtures import SearchHTTP
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
@@ -28,7 +29,7 @@ def run(arguments: list[str], capsys: Any) -> tuple[int, dict[str, Any], str]:
 
 def workflow_options(workflow: Any, tmp_path: Path) -> list[str]:
     instance, _, engine, server, _, _, _, archive = workflow
-    return _cli_options(instance, engine, server, archive, tmp_path)
+    return _cli_options(instance, engine, server, archive, tmp_path, typed=True)
 
 
 def without_instance(options: list[str]) -> list[str]:
@@ -249,10 +250,10 @@ def test_a_correction_file_that_is_missing_or_too_large_is_refused(
     big = tmp_path / "big.json"
     big.write_text(json.dumps({"id": "c" * 400}), encoding="utf-8")
     small = tmp_path / "service.json"
-    data = json.loads(load_service().model_dump_json())
+    data = json.loads(option_path(options, "service-config").read_text(encoding="utf-8"))
     small.write_text(json.dumps({**data, "max_request_bytes": 50}), encoding="utf-8")
     code, _, error = run(
-        ["check", "--file", str(big), "--service-config", str(small), *options], capsys
+        ["check", "--file", str(big), *options, "--service-config", str(small)], capsys
     )
     assert code == 2
     assert "exceeds configured request bound" in error
@@ -265,6 +266,17 @@ def test_an_applied_check_keeps_its_turn_so_the_review_does_not_ask_again(
     from anamnema import review_pace
     from anamnema.memory_engine import MemoryEngine
 
+    applied_now = {"value": False}
+    # The service binds the engine's check when it starts, so the stub is set before it.
+    monkeypatch.setattr(
+        MemoryEngine,
+        "check",
+        lambda _self, _instance, check: {
+            "check": check.id,
+            "note": check.note,
+            "applied": applied_now["value"],
+        },
+    )
     options = workflow_options(memory_workflow, tmp_path)
     correction = tmp_path / "check.json"
     body = {"id": "c1", "note": "n1", "outcome": "right", "reason": "the source says so"}
@@ -273,15 +285,7 @@ def test_an_applied_check_keeps_its_turn_so_the_review_does_not_ask_again(
     state = tmp_path / "state"
     state.mkdir()
     for applied, expected in ((False, {}), (True, {"n1": 0})):
-        monkeypatch.setattr(
-            MemoryEngine,
-            "check",
-            lambda _self, _instance, check, applied=applied: {
-                "check": check.id,
-                "note": check.note,
-                "applied": applied,
-            },
-        )
+        applied_now["value"] = applied
         arguments = ["check", "--file", str(correction), "--state-dir", str(state), *options]
         code, shown, error = run(arguments, capsys)
         assert code == 0, error
@@ -295,7 +299,9 @@ def test_a_service_needs_access_entries_and_then_serves_with_a_token_per_instanc
     instance = memory_workflow[0]
     options = workflow_options(memory_workflow, tmp_path)
     plain = without_instance(options)
-    code, _, error = run(["serve", *plain], capsys)
+    empty = tmp_path / "no-access.json"
+    empty.write_text(load_service().model_dump_json(), encoding="utf-8")
+    code, _, error = run(["serve", *plain, "--service-config", str(empty)], capsys)
     assert code == 2
     assert "service access needs explicit instance/keyring selectors" in error
     served: list[dict[str, Any]] = []
@@ -306,7 +312,7 @@ def test_a_service_needs_access_entries_and_then_serves_with_a_token_per_instanc
     service = load_service().model_copy(update={"access": (access,)})
     path = tmp_path / "access.json"
     path.write_text(service.model_dump_json(), encoding="utf-8")
-    serve = ["serve", "--service-config", str(path), *plain]
+    serve = ["serve", *plain, "--service-config", str(path)]
     code, shown, error = run(serve, capsys)
     assert code == 0, error
     assert shown == {"status": "success", "service": "memory-stopped"}
@@ -315,7 +321,7 @@ def test_a_service_needs_access_entries_and_then_serves_with_a_token_per_instanc
 
 
 def test_a_search_with_the_reranker_enabled_asks_the_reranker_service(
-    memory_workflow: Any, tmp_path: Path, capsys: Any
+    memory_workflow: Any, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     instance, _, engine, server, _, _, _, archive = memory_workflow
     options = _cli_options(instance, engine, server, archive, tmp_path)
@@ -335,11 +341,31 @@ def test_a_search_with_the_reranker_enabled_asks_the_reranker_service(
     retrieval = option_path(options, "retrieval-config")
     data = json.loads(retrieval.read_text(encoding="utf-8"))
     retrieval.write_text(json.dumps({**data, "rerank_enabled": True}), encoding="utf-8")
+    # Search runs in the service: the app `serve` builds asks the reranker while it serves.
+    access = Access(instance=instance, entry="encoder/local", field="token")
+    service = load_service().model_copy(update={"access": (access,)})
+    path = tmp_path / "serve.json"
+    path.write_text(service.model_dump_json(), encoding="utf-8")
+    answers: list[Any] = []
+
+    def serve_once(app: Any, **_: Any) -> None:
+        answers.append(
+            TestClient(app).post(
+                service.search_path,
+                json={"question": "fourteen"},
+                headers={"Authorization": "Bearer fixture-search-token"},
+            )
+        )
+
+    monkeypatch.setattr("anamnema.memory_cli.uvicorn.run", serve_once)
     with ranker:
-        code, shown, error = run(["search", "fourteen", *options], capsys)
+        code, _, error = run(
+            ["serve", *without_instance(options), "--service-config", str(path)], capsys
+        )
     assert code == 0, error
+    assert answers[0].status_code == 200, answers[0].text
     assert any(path == "/v1/rerank" for path, _ in ranker.calls)
-    assert shown["notes"]
+    assert answers[0].json()["notes"]
 
 
 def test_the_reranker_service_starts_with_the_packaged_model(
@@ -415,3 +441,132 @@ def test_marked_lines_of_a_transcript_are_captured_as_notes_with_their_sources(
     assert shown["lesson_notes"] == []
     assert instance
     assert shown["card_growth"] == []
+
+
+def test_typed_commands_work_with_the_stores_out_of_reach_and_fail_when_the_service_is(
+    memory_workflow: Any, tmp_path: Path, capsys: Any
+) -> None:
+    """The CLI's own store settings point nowhere: concept and search still answer, because
+    they reach the memory only through the service; with the service down they fail."""
+    from service_fixtures import free_port
+
+    from anamnema.concept_store import ConceptStore
+    from anamnema.concepts import MEMORY_ORIGIN, UNCONFIRMED, Concept
+
+    instance, _, engine, *_ = memory_workflow
+    concept = Concept(
+        id="deploy-gate",
+        definition="a deploy",
+        aliases=("deploy",),
+        status=UNCONFIRMED,
+        origin=MEMORY_ORIGIN,
+    )
+    ConceptStore(engine.store).write_proposed(
+        instance, concept, ({"tool": "Bash"}, {"tool": "Bash"}), "fixture", "fixture"
+    )
+    options = workflow_options(memory_workflow, tmp_path)
+    setup_path = option_path(options, "config")
+    setup = json.loads(setup_path.read_text(encoding="utf-8"))
+    for store in ("graph", "archive", "encoder", "reranker"):
+        setup["services"][store]["port"] = free_port()
+    setup_path.write_text(json.dumps(setup), encoding="utf-8")
+    code, shown, error = run(["concept", "--status", *options], capsys)
+    assert code == 0, error
+    assert shown["list"] == [{"name": "deploy-gate", "status": "unconfirmed", "fired": 0}]
+    decide = ["concept", "--drop", "deploy-gate", "--reason", "it never fired", *options]
+    code, shown, error = run(decide, capsys)
+    assert code == 0, error
+    assert shown == {"concept": "deploy-gate", "decision": "drop"}
+    code, shown, error = run(["search", "fourteen", *options], capsys)
+    assert code == 0, error
+    assert shown["notes"]
+    code, _, error = run([*decide, "--request-id", "0123abcd"], capsys)
+    assert code == 2
+    assert "HTTP 404" in error and "applies nothing" in error
+    service_path = option_path(options, "service-config")
+    service = json.loads(service_path.read_text(encoding="utf-8"))
+    service["bind"]["port"] = free_port()
+    service_path.write_text(json.dumps(service), encoding="utf-8")
+    code, _, error = run(["concept", "--status", *options], capsys)
+    assert code == 2
+    assert "nothing was sent" in error
+
+
+def test_a_review_held_at_the_stop_resolves_once_and_an_outage_defers_it_visibly(
+    memory_workflow: Any, tmp_path: Path, capsys: Any
+) -> None:
+    """The Stop hook and the CLI, both through the one service: a fired proposal holds the turn,
+    the CLI decision clears it once; with the service down the review is deferred, the turn is
+    not held, nothing is marked done, and it holds again when the service is back."""
+    import io
+
+    from service_fixtures import free_port
+
+    from anamnema import turn_review
+    from anamnema.concept_store import ConceptStore
+    from anamnema.concepts import MEMORY_ORIGIN, UNCONFIRMED, Concept
+    from anamnema.hook_session import SessionState, load_session, save_session, state_path
+    from anamnema.recall_hook import RecallDeployment
+
+    instance, _, engine, *_ = memory_workflow
+    name = "deploy-gate"
+    concept = Concept(
+        id=name,
+        definition="a deploy",
+        aliases=("deploy",),
+        status=UNCONFIRMED,
+        origin=MEMORY_ORIGIN,
+    )
+    concepts = ConceptStore(engine.store)
+    concepts.write_proposed(instance, concept, ({"tool": "Bash"}, {"tool": "Bash"}), "f", "f")
+    concepts.fired(instance, [name], "Bash: deploy")
+    options = workflow_options(memory_workflow, tmp_path)
+    service_path = option_path(options, "service-config")
+    deployment = RecallDeployment(
+        instance=instance,
+        cwd=tmp_path,
+        config=option_path(options, "config"),
+        archive_config=option_path(options, "archive-config"),
+        service_config=service_path,
+        state_dir=tmp_path / "state",
+    )
+    path = state_path(deployment.state_dir, "s1")
+    assert path is not None
+    save_session(path, SessionState(fired=(name,)))
+    policy = turn_review.turn_review_policy().model_copy(update={"review_every_turns": 1})
+
+    def stop(**data: Any) -> dict[str, Any]:
+        event = io.StringIO(json.dumps({"session_id": "s1", "cwd": str(tmp_path), **data}))
+        return turn_review.run_review(event, deployment, None, policy)
+
+    first = stop()
+    assert first["decision"] == "block"
+    assert name in load_session(path).review_owed
+    # The service goes down while the decision is owed.
+    live = service_path.read_text(encoding="utf-8")
+    dead = json.loads(live)
+    dead["bind"]["port"] = free_port()
+    service_path.write_text(json.dumps(dead), encoding="utf-8")
+    down = stop(stop_hook_active=True)
+    assert "decision" not in down  # no Stop lock while the memory cannot answer
+    assert down["systemMessage"].startswith("Memory turn review deferred")
+    assert name in load_session(path).review_owed  # nothing lost, nothing marked done
+    decide = ["concept", "--drop", name, "--reason", "it fired on the wrong action", *options]
+    code, _, error = run(decide, capsys)
+    assert code == 2
+    assert "nothing was sent" in error
+    # Back: the review holds again, the decision clears it, once.
+    service_path.write_text(live, encoding="utf-8")
+    assert stop(stop_hook_active=True)["decision"] == "block"
+    code, shown, error = run(decide, capsys)
+    assert code == 0, error
+    assert shown == {"concept": name, "decision": "drop"}
+    assert stop(stop_hook_active=True) == {}
+    assert load_session(path).review_owed == {}
+    code, _, error = run(decide, capsys)
+    assert code == 2
+    assert "no proposed concept" in error
+    rows = engine.store.read(
+        "MATCH (c:AnamnemaConcept {instance:$i, name:$n}) RETURN c.reviews AS r", i=instance, n=name
+    )
+    assert len(rows[0]["r"]) == 1

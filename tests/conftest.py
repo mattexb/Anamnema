@@ -6,6 +6,7 @@ import subprocess
 import time
 
 import pytest
+import service_fixtures
 from extraction_fixtures import ModelService
 from graph_fixtures import disposable_graph
 from pymongo import MongoClient
@@ -14,6 +15,12 @@ from pymongo.errors import PyMongoError
 from anamnema import process_start
 from anamnema.graph_store import GraphStore
 from anamnema.memory_config import load_memory
+
+
+@pytest.fixture(autouse=True)
+def stop_memory_services():
+    yield
+    service_fixtures.stop_all()
 
 
 @pytest.fixture(autouse=True)

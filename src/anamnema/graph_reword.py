@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 from neo4j import ManagedTransaction
 
 from anamnema.archive_models import digest
-from anamnema.graph_store import GraphStore, query, vector_check
+from anamnema.graph_store import GraphStore, MemoryDenied, query, vector_check
 from anamnema.memory_models import RewordRequest, Rewrite
+from anamnema.receipts import Receipt, apply_once
 from anamnema.setup_config import SetupError
 from anamnema.web_notes import WEB_KIND
 
@@ -29,6 +31,45 @@ def reword(
     Raises:
         SetupError: When the text is over the graph's bound or a vector does not fit.
     """
+    _bounded(store, request, rewritten)
+    return store.write(lambda tx: _apply(tx, store, instance, (request, before), rewritten))
+
+
+def reword_once(
+    store: GraphStore, instance: str, request: RewordRequest, rewritten: Rewrite, receipt: Receipt
+) -> dict[str, Any]:
+    """Reword under a receipt: the note is read inside the transaction that changes it, so a
+    request id applies once and a duplicate answers with the stored result, not a refusal.
+
+    Raises:
+        MemoryDenied: When the note is absent or another assistant's.
+        SetupError: When the note is a web note or already reads that way.
+    """
+    _bounded(store, request, rewritten)
+    s = store.settings
+
+    def effect(tx: ManagedTransaction) -> dict[str, Any]:
+        rows = query(
+            tx,
+            f"MATCH (n:{s.note_label} {{id:$key, instance:$instance}}) "
+            "RETURN n.text AS text, n.kind AS kind",
+            key=digest([instance, request.note]),
+            instance=instance,
+        )
+        if not rows:
+            raise MemoryDenied("memory is absent or belongs to another assistant")
+        if rows[0]["kind"] == WEB_KIND:
+            raise SetupError("a web note keeps a page's words; it is not reworded")
+        before = str(rows[0]["text"] or "")
+        if request.text == " ".join(before.split()):
+            raise SetupError("the note already reads that way")
+        _apply(tx, store, instance, (request, before), rewritten)
+        return {"note": request.note, "reworded": True, "text": request.text, "was": before}
+
+    return apply_once(store, receipt, effect)
+
+
+def _bounded(store: GraphStore, request: RewordRequest, rewritten: Rewrite) -> None:
     if len(request.text) > store.settings.max_note_characters:
         raise SetupError("reworded text exceeds configured graph limit")
     for vector in (
@@ -37,7 +78,6 @@ def reword(
         *(p.vector for p in rewritten.pieces),
     ):
         vector_check(vector, store.settings)
-    return store.write(lambda tx: _apply(tx, store, instance, (request, before), rewritten))
 
 
 def _apply(

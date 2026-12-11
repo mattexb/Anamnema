@@ -31,42 +31,44 @@ class GraphTopics:
 
     def place(self, instance: str, identity: str) -> Placement:
         """Lock the note and place its current stored vector, or leave its marker on failure."""
+        result, vector = self.store.write(lambda tx: self.place_in(tx, instance, identity))
+        if vector is not None:
+            self.exemplars[instance, self.group_id(instance, identity)] = vector
+        return result
 
-        def work(tx: ManagedTransaction) -> tuple[Placement, tuple[float, ...] | None]:
-            rows = query(
-                tx,
-                f"""
+    def place_in(
+        self, tx: ManagedTransaction, instance: str, identity: str
+    ) -> tuple[Placement, tuple[float, ...] | None]:
+        """``place`` inside the caller's transaction: the placement, and a new exemplar's vector."""
+        rows = query(
+            tx,
+            f"""
 MATCH (n:{self.store.settings.note_label} {{id:$key, instance:$instance}})
 SET n.placement_lock = true
 RETURN n.query_vector AS vector, coalesce(n.placement_pending,false) AS pending
 """,
-                key=digest([instance, identity]),
-                instance=instance,
-            )
-            if not rows:
-                raise MemoryDenied("topic exemplar is absent or belongs to another assistant")
-            result, vector = Placement(), None
-            if rows[0]["pending"]:
-                vector = tuple(float(x) for x in rows[0]["vector"])
-                vector_check(vector, self.store.settings)
-                close = self._candidates(tx, instance, vector)
-                if close:
-                    self._join(tx, instance, identity, close)
-                    result, vector = Placement(joined=len(close)), None
-                else:
-                    self._create(tx, instance, self.group_id(instance, identity), identity, vector)
-                    result = Placement(created=1)
-            query(
-                tx,
-                f"MATCH (n:{self.store.settings.note_label} {{id:$key}}) REMOVE n.placement_lock",
-                key=digest([instance, identity]),
-            )
-            return result, vector
-
-        result, vector = self.store.write(work)
-        if vector is not None:
-            self.exemplars[instance, self.group_id(instance, identity)] = vector
-        return result
+            key=digest([instance, identity]),
+            instance=instance,
+        )
+        if not rows:
+            raise MemoryDenied("topic exemplar is absent or belongs to another assistant")
+        result, vector = Placement(), None
+        if rows[0]["pending"]:
+            vector = tuple(float(x) for x in rows[0]["vector"])
+            vector_check(vector, self.store.settings)
+            close = self._candidates(tx, instance, vector)
+            if close:
+                self._join(tx, instance, identity, close)
+                result, vector = Placement(joined=len(close)), None
+            else:
+                self._create(tx, instance, self.group_id(instance, identity), identity, vector)
+                result = Placement(created=1)
+        query(
+            tx,
+            f"MATCH (n:{self.store.settings.note_label} {{id:$key}}) REMOVE n.placement_lock",
+            key=digest([instance, identity]),
+        )
+        return result, vector
 
     @staticmethod
     def group_id(instance: str, identity: str) -> str:

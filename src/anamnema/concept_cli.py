@@ -12,6 +12,7 @@ from typing import Any
 from anamnema.concept_store import ConceptStore
 from anamnema.concepts import load_vocabulary
 from anamnema.graph_store import GraphStore
+from anamnema.receipts import Receipt
 from anamnema.setup_config import SetupError
 
 REVIEW_USAGE = (
@@ -32,6 +33,10 @@ def add_concept_arguments(parser: argparse.ArgumentParser) -> None:
     action.add_argument("--drop", metavar="ID", help="remove it from its lessons")
     parser.add_argument("--into", help="with --merge: the concept it joins")
     parser.add_argument("--reason", help="why: what the action or the lessons show")
+    parser.add_argument(
+        "--request-id",
+        help="look up the outcome of a decision whose answer was lost; it is never sent again",
+    )
     parser.add_argument("--definition", help="with --fix: the corrected definition")
     for flag, what in (
         ("--aliases", "the corrected aliases"),
@@ -45,7 +50,9 @@ def add_concept_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run_concept(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
+def run_concept(
+    args: argparse.Namespace, graph: GraphStore, receipt: Receipt | None = None
+) -> dict[str, Any]:
     """One review decision on a proposal, one proposal with its lessons, or the health signal."""
     concepts = ConceptStore(graph)
     instance = str(args.instance)
@@ -82,7 +89,7 @@ def run_concept(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
             raise SetupError("--merge needs --into: the concept it joins")
         changes = {"into": args.into}
     known = set(load_vocabulary().concepts) | {str(c["name"]) for c in concepts.proposed(instance)}
-    return concepts.review(instance, name, decision, changes, args.reason, known)
+    return concepts.review(instance, name, decision, changes, args.reason, known, receipt)
 
 
 def _fix(args: argparse.Namespace) -> dict[str, Any]:

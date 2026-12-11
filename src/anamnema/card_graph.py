@@ -132,35 +132,43 @@ class CardGraph:
         self.validate_operation(instance, name, reason)
         if pinned is not None and type(pinned) is not bool:
             raise SetupError("entity pin must be a JSON boolean")
+        self.store.write(lambda tx: self.link_in(tx, instance, name, note, reason, pinned))
 
-        def work(tx: ManagedTransaction) -> None:
-            rows = query(
-                tx,
-                f"MATCH (n:{self.store.settings.note_label} "
-                "{id:$note,instance:$instance}) SET n.entity_lock=true "
-                f"WITH n MATCH (e:{self.store.settings.entity_label} "
-                "{id:$entity,instance:$instance}) WHERE e.status<>'dropped' "
-                "MERGE (n)-[r:ABOUT_ENTITY]->(e) "
-                "SET r.settled=true,r.pinned=coalesce($pinned,r.pinned,false),"
-                "r.reason=$reason,r.linked_at=datetime(),e.revision=e.revision+1,"
-                "e.card_valid=false,"
-                # A link set by hand lifts a refusal of the same entity.
-                # Only a note with a refusal changes; null leaves the property absent.
-                "n.entity_refused=CASE WHEN n.entity_refused IS NULL THEN null "
-                "ELSE [x IN n.entity_refused WHERE x<>e.name] END,"
-                "n.entity_refused_why=CASE WHEN n.entity_refused_why IS NULL THEN null "
-                "ELSE [x IN n.entity_refused_why WHERE NOT x STARTS WITH e.name+': '] END "
-                "REMOVE n.entity_lock RETURN count(e) AS written",
-                note=digest([instance, note]),
-                entity=self.key(instance, name),
-                instance=instance,
-                pinned=pinned,
-                reason=reason,
-            )
-            if rows[0]["written"] != 1:
-                raise MemoryDenied("link needs an owned note and a live owned entity")
-
-        self.store.write(work)
+    def link_in(
+        self,
+        tx: ManagedTransaction,
+        instance: str,
+        name: str,
+        note: str,
+        reason: str,
+        pinned: bool | None = None,
+    ) -> None:
+        """``link`` inside the caller's transaction, after the caller validated the operation."""
+        rows = query(
+            tx,
+            f"MATCH (n:{self.store.settings.note_label} "
+            "{id:$note,instance:$instance}) SET n.entity_lock=true "
+            f"WITH n MATCH (e:{self.store.settings.entity_label} "
+            "{id:$entity,instance:$instance}) WHERE e.status<>'dropped' "
+            "MERGE (n)-[r:ABOUT_ENTITY]->(e) "
+            "SET r.settled=true,r.pinned=coalesce($pinned,r.pinned,false),"
+            "r.reason=$reason,r.linked_at=datetime(),e.revision=e.revision+1,"
+            "e.card_valid=false,"
+            # A link set by hand lifts a refusal of the same entity.
+            # Only a note with a refusal changes; null leaves the property absent.
+            "n.entity_refused=CASE WHEN n.entity_refused IS NULL THEN null "
+            "ELSE [x IN n.entity_refused WHERE x<>e.name] END,"
+            "n.entity_refused_why=CASE WHEN n.entity_refused_why IS NULL THEN null "
+            "ELSE [x IN n.entity_refused_why WHERE NOT x STARTS WITH e.name+': '] END "
+            "REMOVE n.entity_lock RETURN count(e) AS written",
+            note=digest([instance, note]),
+            entity=self.key(instance, name),
+            instance=instance,
+            pinned=pinned,
+            reason=reason,
+        )
+        if rows[0]["written"] != 1:
+            raise MemoryDenied("link needs an owned note and a live owned entity")
 
     def pin(self, instance: str, name: str, note: str, reason: str, pinned: bool) -> None:
         """Pin settles a link; unpin changes an existing pair without creating a new link."""

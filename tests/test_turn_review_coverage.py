@@ -234,14 +234,15 @@ def test_the_command_reports_a_deployment_or_a_refresh_file_it_cannot_read(
         deployment=tmp_path / "absent.json", briefings=None, review_policy=None
     )
     assert run_review_hook(args, io.StringIO("{}"))["systemMessage"].startswith(
-        "Memory turn review skipped:"
+        "Memory turn review deferred:"
     )
     path = tmp_path / "deployment.json"
     path.write_text(deployment(tmp_path).model_dump_json(), encoding="utf-8")
     args = argparse.Namespace(
         deployment=path, briefings=tmp_path / "absent-refresh.json", review_policy=None
     )
-    assert "Memory turn review skipped" in run_review_hook(args, io.StringIO("{}"))["systemMessage"]
+    shown = run_review_hook(args, io.StringIO("{}"))["systemMessage"]
+    assert "Memory turn review deferred" in shown
 
 
 def test_the_command_runs_the_review_with_the_briefings_it_was_given(tmp_path: Path) -> None:

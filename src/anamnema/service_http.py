@@ -5,7 +5,8 @@ import hmac
 import logging
 import time
 from collections.abc import Callable
-from typing import Annotated, Any
+from dataclasses import dataclass
+from typing import Annotated, Any, overload
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -14,9 +15,17 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from anamnema.archive_models import canonical
-from anamnema.graph_store import MemoryConflict, MemoryDenied
+from anamnema.graph_store import MemoryConflict, MemoryDenied, StoreUnavailable
 from anamnema.memory_models import MemoryInputError
+from anamnema.receipts import ReceiptUnknown, RequestInProgress
 from anamnema.service_config import ServiceSettings
+from anamnema.service_protocol import (
+    API_HEADER,
+    API_VERSION,
+    FINISH_HEADER,
+    REQUEST_HEADER,
+    RESOLVE_HEADER,
+)
 from anamnema.setup_config import SetupError, StrictModel
 
 LOG = logging.getLogger(__name__)
@@ -31,6 +40,16 @@ def _are_valid_tokens(tokens: dict[str, str]) -> bool:
         owner and token and all(33 <= ord(c) <= 126 for c in token)
         for owner, token in tokens.items()
     )
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """How a command arrived: the request id a write carries, whether it only looks up, and
+    whether it finishes a write the service already accepted."""
+
+    request_id: str | None
+    resolve: bool
+    finish: bool = False
 
 
 class JsonService:
@@ -48,7 +67,15 @@ class JsonService:
         # The rate counter is read, then written back: one lock keeps that a single step.
         self.rate_lock = asyncio.Lock()
         self.schemas: dict[str, Any] = {}
+        self.capabilities: set[str] = set()
         bearer = HTTPBearer(auto_error=False)
+
+        @self.app.middleware("http")
+        async def versioned(request: Request, call_next: Any) -> Any:
+            # Every answer the service itself gives says so; one without it is not the service's.
+            response = await call_next(request)
+            response.headers[API_HEADER] = str(API_VERSION)
+            return response
 
         async def principal(
             credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
@@ -78,8 +105,12 @@ class JsonService:
         self.principal = principal
 
         @self.app.get(settings.health_path)
-        async def health(instance: Annotated[str, Depends(principal)]) -> dict[str, str]:
-            return {"status": "ok"}
+        async def health(instance: Annotated[str, Depends(principal)]) -> dict[str, Any]:
+            return {
+                "status": "ok",
+                "api": API_VERSION,
+                "capabilities": sorted(self.capabilities),
+            }
 
         @self.app.get(settings.openapi_path, include_in_schema=False)
         async def specification(instance: Annotated[str, Depends(principal)]) -> dict[str, Any]:
@@ -112,14 +143,42 @@ class JsonService:
             raise HTTPException(413, "response exceeds configured limit")
         return reply
 
+    @overload
     def post[T: StrictModel](
         self,
         path: str,
         model: type[T],
         operation: Callable[[str, T], dict[str, Any]],
         description: str,
+    ) -> None: ...
+
+    @overload
+    def post[T: StrictModel](
+        self,
+        path: str,
+        model: type[T],
+        operation: Callable[[str, T, Delivery], dict[str, Any]],
+        description: str,
+        capability: str,
+    ) -> None: ...
+
+    def post[T: StrictModel](
+        self,
+        path: str,
+        model: type[T],
+        operation: Callable[..., dict[str, Any]],
+        description: str,
+        capability: str | None = None,
     ) -> None:
-        """Register one typed operation with bounded streaming and sanitized errors."""
+        """Register one typed operation with bounded streaming and sanitized errors.
+
+        ``operation`` takes the bearer's instance and the request. With a ``capability`` it is a
+        typed command: it also takes its ``Delivery`` (request id, lookup flag), the capability
+        is announced on health, a refused input answers 422 and only a store failure 503.
+        """
+        typed = capability is not None
+        if capability is not None:
+            self.capabilities.add(capability)
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         self.schemas.update(schema.pop("$defs", {}))
         self.schemas[model.__name__] = schema
@@ -130,8 +189,14 @@ class JsonService:
         ) -> JSONResponse:
             try:
                 value = model.model_validate_json(await self._read_body(request))
+                delivery = Delivery(
+                    request.headers.get(REQUEST_HEADER),
+                    request.headers.get(RESOLVE_HEADER) == "1",
+                    request.headers.get(FINISH_HEADER) == "1",
+                )
                 async with self.gate:
-                    answer = await run_in_threadpool(operation, instance, value)
+                    arguments = (instance, value, delivery) if typed else (instance, value)
+                    answer = await run_in_threadpool(operation, *arguments)
                 reply = self._bounded_reply(answer)
                 return JSONResponse(reply, headers={"Cache-Control": "no-store"})
             except ValidationError:
@@ -144,12 +209,18 @@ class JsonService:
                 raise HTTPException(
                     403, "memory is absent or belongs to another assistant"
                 ) from None
+            except RequestInProgress as exc:
+                raise HTTPException(409, str(exc)) from None
             except MemoryConflict:
                 raise HTTPException(409, "stable identity conflicts with stored content") from None
             except MemoryInputError as exc:
                 raise HTTPException(422, str(exc)) from None
-            except SetupError as exc:
+            except ReceiptUnknown as exc:
+                raise HTTPException(404, str(exc)) from None
+            except StoreUnavailable as exc:
                 raise HTTPException(503, str(exc)) from None
+            except SetupError as exc:
+                raise HTTPException(422 if typed else 503, str(exc)) from None
 
         self.app.add_api_route(
             path,
@@ -173,6 +244,7 @@ class JsonService:
                     "content": {"application/json": {"schema": {"type": "object"}}},
                 },
                 401: {"description": "Invalid bearer"},
+                404: {"description": "Unknown request id (lookup only)"},
                 403: {"description": "Ownership denied"},
                 409: {"description": "Identity conflict"},
                 413: {"description": "Body limit"},

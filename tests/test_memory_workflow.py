@@ -3,11 +3,14 @@
 import json
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
 from extraction_fixtures import completion
 from fastapi.testclient import TestClient
 from search_fixtures import SearchHTTP
+from service_fixtures import SERVICE_ENTRY, free_port, serve_cli, service_settings
+from test_typed_writes import Gateway
 
 from anamnema.archive_models import Record, Snapshot
 from anamnema.archive_mongo import MongoArchive, import_snapshot
@@ -19,6 +22,7 @@ from anamnema.extraction_store import ExtractionStore
 from anamnema.graph_corrections import correct, history
 from anamnema.ingest_config import archive_settings
 from anamnema.llama_provider import LlamaProvider
+from anamnema.memory_client import MemoryClient, Unresolved, Write
 from anamnema.memory_engine import MemoryEngine
 from anamnema.memory_loader import MemoryLoader
 from anamnema.memory_models import Correction, Outcome, Rewrite
@@ -33,7 +37,7 @@ from anamnema.repeat_merge import RepeatMerger
 from anamnema.retrieval import Retriever
 from anamnema.retrieval_config import load_retrieval
 from anamnema.search_services import CPUEncoder, CPUReranker, LocalJSON, load_search_services
-from anamnema.service_config import load_service
+from anamnema.service_config import ServiceSettings, load_service
 from anamnema.setup_config import Endpoint, SetupError, load_config
 from anamnema.source_display import SourceDisplay
 from anamnema.source_policy import source_policy
@@ -349,7 +353,9 @@ def test_source_corruption_is_not_a_successful_read(memory_workflow):
         engine.sources.records(instance, (original.identity,))
 
 
-def _cli_options(instance, engine, server, archive, tmp_path, notes_port=None):
+def _cli_options(
+    instance, engine, server, archive, tmp_path, notes_port=None, typed=False, serve_args=()
+):
     address = engine.store.driver.get_server_info().address
     mongo_uri = f"mongodb://127.0.0.1:{archive.database.client.address[1]}"
     values = {
@@ -357,6 +363,7 @@ def _cli_options(instance, engine, server, archive, tmp_path, notes_port=None):
         ("graph/local", "username"): "fixture",
         ("graph/local", "password"): "fixture-password",
         ("encoder/local", "token"): "fixture-search-token",
+        SERVICE_ENTRY: "fixture-service-token",
     }
     keyring = tmp_path / "fixture-keyring"
     keyring.write_text(
@@ -388,12 +395,21 @@ def _cli_options(instance, engine, server, archive, tmp_path, notes_port=None):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(policy), encoding="utf-8")
         options += [f"--{name}", str(path)]
+    if typed:
+        # The typed commands reach the memory only through the service: `anamnema serve` with
+        # these same settings, as in production, and the models it is started with.
+        service = service_settings(instance, free_port())
+        path = tmp_path / "service-config.json"
+        path.write_text(service.model_dump_json(), encoding="utf-8")
+        plain = [o for i, o in enumerate(options) if i not in (0, 1)]
+        serve_cli(["serve", *plain, "--service-config", str(path), *serve_args], service.bind.port)
+        options += ["--service-config", str(path)]
     return options
 
 
 def test_search_at_needs_an_iso_time_with_its_offset(memory_workflow, tmp_path, capsys):
     instance, _, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(instance, engine, server, archive, tmp_path)
+    options = _cli_options(instance, engine, server, archive, tmp_path, typed=True)
     assert main(["search", "fourteen", "--at", "2026-11-01T09:00+01:00", *options]) == 0
     capsys.readouterr()
     for bad, message in (("2026-11-01T09:00", "offset"), ("yesterday", "ISO")):
@@ -403,7 +419,7 @@ def test_search_at_needs_an_iso_time_with_its_offset(memory_workflow, tmp_path, 
 
 def test_actual_cli_store_search_source_history(memory_workflow, tmp_path, capsys):
     instance, original, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(instance, engine, server, archive, tmp_path)
+    options = _cli_options(instance, engine, server, archive, tmp_path, typed=True)
     assert main(["search", "fourteen", *options]) == 0
     found = json.loads(capsys.readouterr().out)
     identity = found["notes"][0]["id"]
@@ -442,7 +458,9 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
     memory_workflow, model_service, tmp_path, capsys
 ):
     instance, original, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(instance, engine, server, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        instance, engine, server, archive, tmp_path, model_service.port, typed=True
+    )
     policy = tmp_path / "merge.json"
     policy.write_text(
         merge_policy().model_copy(update={"enabled": True}).model_dump_json(), encoding="utf-8"
@@ -490,8 +508,32 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
     assert shown["also_said_count"] == 1
     assert shown["retold_count"] == 1
     alias = shown["occurrences"][0]["alias"]
-    assert main(["unmerge", "--note", alias, "--reason", "Wrong merge", *options]) == 0
+    # The unmerge commits, its answer is lost on the way back: the outcome is unknown, and the
+    # lookup by its id finds it, once, at the same or the other site.
+    service_path = Path(options[options.index("--service-config") + 1])
+    service = ServiceSettings.model_validate_json(service_path.read_text(encoding="utf-8"))
+    gateway = Gateway({"site": service.bind.port}, "site")
+    try:
+        bind = service.bind.model_copy(update={"port": gateway.port})
+        memory = MemoryClient(service.model_copy(update={"bind": bind}), "fixture-service-token")
+        body, path_ = {"note": alias, "reason": "Wrong merge"}, service.unmerge_command_path
+        gateway.lose = True
+        with pytest.raises(Unresolved, match="--request-id u1"):
+            memory.write(path_, body, Write("u1", expect=("note", "undone")))
+        gateway.lose = False
+        assert memory.write(path_, body, Write("u1", resolve=True))["undone"] is True
+        assert memory.write(path_, body, Write("u1"))["replayed"] is True
+    finally:
+        gateway.close()
+    unmerge = ["unmerge", "--note", alias, "--reason", "Wrong merge", *options]
+    assert main([*unmerge, "--request-id", "u1"]) == 0
     assert json.loads(capsys.readouterr().out)["undone"] is True
+    assert main([*unmerge, "--request-id", "zz9"]) == 2
+    error = json.loads(capsys.readouterr().err)["error"]
+    assert "lookup of request zz9 gave no outcome" in error
+    assert "does not show the write failed or applied" in error
+    assert main(unmerge) == 0
+    assert json.loads(capsys.readouterr().out)["undone"] is False
     assert main(store) == 0
     replay = json.loads(capsys.readouterr().out)["windows"][0]
     assert replay["already_present"] == 3

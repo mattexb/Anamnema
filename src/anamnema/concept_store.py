@@ -26,6 +26,7 @@ from anamnema.concepts import (
     concept_of,
 )
 from anamnema.graph_store import GraphStore, query
+from anamnema.receipts import Receipt, apply_once
 from anamnema.setup_config import SetupError
 
 DECISIONS = ("confirm", "fix", "merge", "drop")
@@ -167,12 +168,15 @@ class ConceptStore:
         changes: dict[str, Any],
         reason: str,
         known: set[str],
+        receipt: Receipt | None = None,
     ) -> dict[str, Any]:
         """Apply one review decision to a proposal and log it on the proposal.
 
         confirm: it recognises the actions it fired on (only after one fired it); fix: its
         definition or recognition corrected, still unconfirmed; merge: its lessons move to
         ``changes["into"]``, which must be a concept in ``known``; drop: its lessons lose it.
+        With a ``receipt`` the decision and its receipt commit together, and a request id
+        already applied answers with its stored result.
         """
         into, fix = _checked_review(name, decision, changes, reason, known)
         log = json.dumps(
@@ -183,7 +187,9 @@ class ConceptStore:
         s = self.store.settings
         key = self._key(instance, name)
 
-        def work(tx: ManagedTransaction) -> None:
+        result = {"concept": name, "decision": decision, **({"into": into} if into else {})}
+
+        def work(tx: ManagedTransaction) -> dict[str, Any]:
             current = query(
                 tx,
                 f"MATCH (c:{s.concept_label} {{id:$id, origin:$origin}}) "
@@ -199,9 +205,11 @@ class ConceptStore:
                     "confirm only after"
                 )
             self._record_review(tx, (instance, name, key), decision, (into, fix, log))
+            return result
 
-        self.store.write(work)
-        return {"concept": name, "decision": decision, **({"into": into} if into else {})}
+        if receipt is not None:
+            return apply_once(self.store, receipt, work)
+        return self.store.write(work)
 
     def _record_review(
         self,

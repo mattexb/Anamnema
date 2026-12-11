@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from neo4j import ManagedTransaction
@@ -11,6 +12,7 @@ from anamnema.archive_models import canonical, digest
 from anamnema.graph_store import GraphStore, MemoryConflict, MemoryDenied, query
 from anamnema.graph_topics import GraphTopics
 from anamnema.memory_models import MemoryNote
+from anamnema.receipts import Receipt, apply_once
 from anamnema.setup_config import SetupError
 
 
@@ -154,8 +156,15 @@ class MergeGraph:
         )
         return [row["occurrence"] for row in rows]
 
-    def unmerge(self, instance: str, alias: str, reason: str) -> dict[str, Any]:
-        """Place the restored note before removing its occurrence; either stop is retryable."""
+    def unmerge(
+        self, instance: str, alias: str, reason: str, receipt: Receipt | None = None
+    ) -> dict[str, Any]:
+        """Place the restored note before removing its occurrence; either stop is retryable.
+
+        With a ``receipt`` the last step, which completes it, commits with the receipt; an
+        unmerge already completed under that request id finds it there and answers with its
+        stored result.
+        """
         if not reason.strip() or len(reason) > self.store.settings.max_note_characters:
             raise SetupError("unmerge requires a bounded reason")
         s = self.store.settings
@@ -173,7 +182,7 @@ class MergeGraph:
                 alias=alias,
             )
             if undone:
-                return {"note": alias, "undone": False}
+                return self._finish(receipt, {"note": alias, "undone": False}, None)
             raise MemoryDenied("occurrence is absent or belongs to another assistant")
         stored = rows[0]["stored"]
         content = {key: value for key, value in stored.items() if key not in ("at", "fingerprint")}
@@ -183,10 +192,11 @@ class MergeGraph:
         if stored.get("grown"):
             # A repeat a card growth counted: its note is stored already, so undoing it only
             # takes the occurrence away (card_growth_store.add_repeat).
-            self.store.write(
-                lambda tx: self._finish_undo(tx, instance, alias, rows[0]["root"], reason)
+            return self._finish(
+                receipt,
+                {"note": alias, "left": rows[0]["root"], "undone": True},
+                lambda tx: self._finish_undo(tx, instance, alias, rows[0]["root"], reason),
             )
-            return {"note": alias, "left": rows[0]["root"], "undone": True}
         try:
             original = MemoryNote.model_validate_json(rows[0]["proposal"])
         except ValidationError as exc:
@@ -196,8 +206,28 @@ class MergeGraph:
         proposal = original.model_copy(update={"unmerged": reason})
         self.store.put(instance, (proposal,))
         GraphTopics(self.store).place(instance, alias)
-        self.store.write(lambda tx: self._finish_undo(tx, instance, alias, rows[0]["root"], reason))
-        return {"note": alias, "left": rows[0]["root"], "undone": True}
+        return self._finish(
+            receipt,
+            {"note": alias, "left": rows[0]["root"], "undone": True},
+            lambda tx: self._finish_undo(tx, instance, alias, rows[0]["root"], reason),
+        )
+
+    def _finish(
+        self,
+        receipt: Receipt | None,
+        result: dict[str, Any],
+        last: Callable[[ManagedTransaction], None] | None,
+    ) -> dict[str, Any]:
+        """Run the step that completes the unmerge, with the receipt in its transaction."""
+
+        def work(tx: ManagedTransaction) -> dict[str, Any]:
+            if last is not None:
+                last(tx)
+            return result
+
+        if receipt is not None:
+            return apply_once(self.store, receipt, work)
+        return self.store.write(work)
 
     def _finish_undo(
         self, tx: ManagedTransaction, instance: str, alias: str, root: str, reason: str
