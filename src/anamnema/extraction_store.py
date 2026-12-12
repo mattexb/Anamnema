@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import JsonValue
 from pymongo.database import Database
@@ -44,22 +44,6 @@ class ExtractionStore:
         self.config = config
         self.notes = notes
         self.speech = speech
-
-    def selector(self, window: Window, chunk: Chunk, run: str) -> dict[str, JsonValue]:
-        """Exact input identity includes scope, ordered sources and chunk bytes."""
-        body: dict[str, JsonValue] = {
-            "schema_version": self.config.schema_version,
-            "instance": window.boundary.instance,
-            "session": window.boundary.session,
-            "substrate": window.boundary.substrate,
-            "window": window.report()["key"],
-            "run": run,
-            "chunk": chunk.index,
-            "input_sha256": digest(chunk.text),
-            "input_text": chunk.text,
-            "sources": [row.source.identity for row in chunk.rows],
-        }
-        return {"_id": digest(body), **body}
 
     def load(self, selector: dict[str, JsonValue], chunk: Chunk) -> dict[str, Any] | None:
         """Revalidate saved output and all source metadata before permitting reuse."""
@@ -117,6 +101,44 @@ class ExtractionStore:
                 raise SetupError("extraction attempt read-back differs")
         except PyMongoError as exc:
             raise SetupError(f"recording extraction attempt failed ({type(exc).__name__})") from exc
+
+
+def selector_of(
+    config: ExtractionConfig, window: Window, chunk: Chunk, run: str
+) -> dict[str, JsonValue]:
+    """A chunk result's exact input identity: scope, ordered sources and chunk bytes, under the
+    extraction schema version; the same on the client that ran the model and the service that
+    keeps the result."""
+    body: dict[str, JsonValue] = {
+        "schema_version": config.schema_version,
+        "instance": window.boundary.instance,
+        "session": window.boundary.session,
+        "substrate": window.boundary.substrate,
+        "window": window.report()["key"],
+        "run": run,
+        "chunk": chunk.index,
+        "input_sha256": digest(chunk.text),
+        "input_text": chunk.text,
+        "sources": [row.source.identity for row in chunk.rows],
+    }
+    return {"_id": digest(body), **body}
+
+
+class ResultStore(Protocol):
+    """Where an extraction keeps its chunk results: the archive's own collections, or the
+    memory service through a client."""
+
+    config: ExtractionConfig
+    notes: NotesPolicy
+    speech: SpeechPolicy
+
+    def load(self, selector: dict[str, JsonValue], chunk: Chunk) -> dict[str, Any] | None: ...
+
+    def save(
+        self, selector: dict[str, JsonValue], chunk: Chunk, answer: Response, attempt: str
+    ) -> bool: ...
+
+    def attempt(self, document: dict[str, JsonValue]) -> None: ...
 
 
 def _json(value: Any) -> bytes:

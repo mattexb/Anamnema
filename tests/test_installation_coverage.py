@@ -61,9 +61,9 @@ def test_an_unreadable_refresh_deployment_is_refused(installation):
         ("capture_deployment_file", "cwd", "/elsewhere", "working directories differ"),
         (
             "capture_deployment_file",
-            "lesson_model_file",
-            "/elsewhere/lessons.gguf",
-            "lesson step must use the installed notes model",
+            "service_config",
+            "/elsewhere/service.json",
+            "installed execution and memory service",
         ),
         (
             "refresh_deployment_file",
@@ -89,13 +89,14 @@ def test_the_memory_service_cannot_share_a_port_with_a_runtime_service(installat
         rebuild(installation)
 
 
-def with_briefings(installation, tmp_path: Path, judge: Path) -> None:
+def with_briefings(installation, tmp_path: Path, judge: Path, service: Path | None = None) -> None:
     path = installation.profile.finish_file
     current = NightlyConfig.model_validate_json(path.read_bytes())
     briefings = NightlyBriefings(
         briefing_root=tmp_path / "briefings",
         stack_root=tmp_path / "stacks",
         judge_config=judge,
+        service_config=service or installation.profile.memory_service_file,
         max_rebuilds=1,
     )
     path.write_text(current.model_copy(update={"briefings": briefings}).model_dump_json())
@@ -117,6 +118,18 @@ def judged(installation, tmp_path):
     )
     with_briefings(installation, tmp_path, judge)
     return rebuild(installation), judge
+
+
+def test_a_briefing_stage_composing_on_another_service_is_refused(installation, tmp_path):
+    judge = tmp_path / "judge.json"
+    judge.write_text(
+        JudgeConfig(
+            executable=Path(sys.executable), cwd=tmp_path, model="fixture"
+        ).model_dump_json()
+    )
+    with_briefings(installation, tmp_path, judge, tmp_path / "another-service.json")
+    with pytest.raises(SetupError, match="compose on the installed memory service"):
+        rebuild(installation)
 
 
 class Health:
@@ -453,7 +466,14 @@ def test_a_judge_adds_the_web_chain_to_the_registered_hooks(
     written = chained.profile.claude_settings.read_text(encoding="utf-8")
     assert "--facts-dir" in written
     assert str(judge) in written
-    assert "--store-arg=" in written
+    # web-store reaches the memory service, which judges repeats on its own model.
+    assert f"--store-arg={chained.profile.memory_service_file}" in written
+    assert "--store-arg=--service-config" in written
+    assert "--store-arg=--merge-model-file" not in written
+    serve = chained._units()["anamnema-memory.service"].command  # pyright: ignore[reportPrivateUsage]
+    assert serve[serve.index("--merge-model-file") + 1] == str(
+        chained.profile.runtime.notes_identity_file
+    )
 
 
 def test_the_schedule_installs_the_nightly_timer(system):

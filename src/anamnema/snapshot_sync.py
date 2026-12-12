@@ -7,8 +7,7 @@ from anamnema.continuity import validate_snapshot
 from anamnema.continuity_config import ContinuityConfig, ContinuityPolicy
 from anamnema.continuity_state import StateFiles
 from anamnema.setup_config import SetupError
-from anamnema.snapshot_archive import MongoSnapshots, SnapshotArchivePolicy
-from anamnema.snapshot_pairing import SnapshotPairing
+from anamnema.snapshot_archive import RemoteSnapshots, SnapshotArchivePolicy
 
 
 class SnapshotSync:
@@ -37,7 +36,7 @@ class SnapshotSync:
             "legacy_spooled": len(state.spool),
         }
 
-    def apply(self, archive: MongoSnapshots) -> dict[str, Any]:
+    def apply(self, archive: RemoteSnapshots) -> dict[str, Any]:
         """Copy under short locks; store/verify outside; conditionally remove under lock."""
         if archive.policy != self.archive_policy:
             raise SetupError("snapshot sync/archive policies differ")
@@ -94,9 +93,7 @@ class SnapshotSync:
             "pairing_error": None,
         }
         try:
-            result["pairs"] = SnapshotPairing(archive, self.files.config, self.files.policy).run(
-                self.files.session
-            )
+            result["pairs"] = archive.pair(self.files.config.instance, self.files.session)
         except SetupError as exc:
             result["pairing_error"] = str(exc)
         return result

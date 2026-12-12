@@ -247,7 +247,7 @@ def _deployment(tmp_path: Path, **changes: Any) -> Path:
 def test_a_deployment_names_absolute_separate_folders_or_is_refused(tmp_path: Path) -> None:
     config = window_batch_config(_deployment(tmp_path))
     assert config.instance == "fixture"
-    assert config.merge_model_file is None
+    assert not hasattr(config, "merge_model_file")  # the service judges repeats, not a batch
     for changes in (
         {"model_file": "relative/model.gguf"},
         {"jobs_root": "/"},

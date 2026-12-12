@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -97,6 +96,27 @@ def stated(given: str, policy: WebStorePolicy) -> bool:
     except ValueError:
         return False
     return True
+
+
+def waiting_files(facts: Path) -> list[Path]:
+    """The facts files under ``facts`` not stored yet, oldest first."""
+    found = list(facts.glob(f"*/*{JSON_SUFFIX}")) if facts.is_dir() else []
+    return sorted(found, key=lambda path: path.stat().st_mtime)
+
+
+def set_aside(path: Path, policy: WebStorePolicy, reason: str) -> None:
+    """Move a facts file wrong in itself to the stuck folder, its reason beside it."""
+    target = path.parent / policy.stuck_folder
+    target.mkdir(exist_ok=True)
+    (target / f"{path.stem}.error").write_text(reason[: policy.error_characters], encoding="utf-8")
+    path.replace(target / path.name)
+
+
+def file_stored(path: Path, policy: WebStorePolicy) -> None:
+    """Move a facts file whose notes are all stored to the stored folder."""
+    target = path.parent / policy.stored_folder
+    target.mkdir(exist_ok=True)
+    path.replace(target / path.name)
 
 
 def page_date(given: str, policy: WebStorePolicy) -> str:
@@ -177,24 +197,19 @@ class WebStorer:
         self._facts = facts
         self._topics = GraphTopics(services.store)
 
-    def waiting(self) -> Iterator[Path]:
-        """The facts files not stored yet, oldest first."""
-        root = self._facts
-        found = list(root.glob(f"*/*{JSON_SUFFIX}")) if root.is_dir() else []
-        return iter(sorted(found, key=lambda path: path.stat().st_mtime))
-
     def run(self, limit: int) -> dict[str, Any]:
         """Store up to ``limit`` facts files; what was written, repeated and outdated."""
         totals = {"files": 0, "notes": 0, "already_stored": 0, "repeats": 0, "deferred": 0}
         totals["refused"] = 0
         dated = {"outdated": 0, "undecided": 0}
-        for path in list(self.waiting())[:limit]:
+        for path in waiting_files(self._facts)[:limit]:
             try:
                 counts, outdated = self._one(path)
             except SetupError:
                 raise  # the store, archive or encoder: the run ends and the file waits
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
-                self._refuse(path, exc)
+                # A file wrong in itself never stops every later run (review W-4).
+                set_aside(path, self._policy, f"{type(exc).__name__}: {exc}")
                 totals["refused"] += 1
                 continue
             totals["files"] += 1
@@ -203,15 +218,6 @@ class WebStorer:
             for key, value in outdated.items():
                 dated[key] += value
         return {**totals, **dated}
-
-    def _refuse(self, path: Path, exc: Exception) -> None:
-        """A file wrong in itself moves to the stuck folder with its error (review W-4):
-        one bad file never stops every later run."""
-        target = path.parent / self._policy.stuck_folder
-        target.mkdir(exist_ok=True)
-        reason = f"{type(exc).__name__}: {exc}"[: self._policy.error_characters]
-        (target / f"{path.stem}.error").write_text(reason, encoding="utf-8")
-        path.replace(target / path.name)
 
     def notes_of(self, kept: dict[str, Any], records: list[Record]) -> list[MemoryNote]:
         """The notes one facts file becomes, embedded, each on its archived record."""
@@ -256,13 +262,28 @@ class WebStorer:
     def _one(self, path: Path) -> tuple[dict[str, int], dict[str, int]]:
         kept = json.loads(path.read_text(encoding="utf-8"))
         store, archive = self._services.store, self._services.archive
-        records = [web_record(self._instance, kept, n) for n in range(len(kept["facts"]))]
+        records, notes = self.prepared(kept)
         if records:
             archive.verify(records, archive.write(records))
-        notes = self.notes_of(kept, records)
         fresh = [note for note in notes if not store.known(self._instance, note.id)]
         merger = self._services.merger
         merge = merger.plan(fresh) if merger and fresh else MergeResult(fresh)
+        counts, outdated = self.effects(notes, len(fresh), merge)
+        file_stored(path, self._policy)
+        return counts, outdated
+
+    def prepared(self, kept: dict[str, Any]) -> tuple[list[Record], list[MemoryNote]]:
+        """One facts file's archived records and the notes it becomes."""
+        records = [web_record(self._instance, kept, n) for n in range(len(kept["facts"]))]
+        return records, self.notes_of(kept, records)
+
+    def effects(
+        self, notes: list[MemoryNote], fresh: int, merge: MergeResult
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """Write the kept notes, record the occurrences, place every note of the file and
+        outdate the older of each changed pair; in this storer's store, which may be one
+        transaction holding all of it."""
+        store = self._services.store
         for note in merge.kept:
             store.put(self._instance, (note,))
         # An occurrence is durable before any placement can fail.
@@ -272,12 +293,9 @@ class WebStorer:
                 self._topics.place(self._instance, note.id)
         changes = {note.id: note.changes_note for note in merge.kept if note.changes_note}
         outdated = self.outdate(changes)
-        target = path.parent / self._policy.stored_folder
-        target.mkdir(exist_ok=True)
-        path.replace(target / path.name)
         counts = {
             "notes": len(merge.kept),
-            "already_stored": len(notes) - len(fresh),
+            "already_stored": len(notes) - fresh,
             "repeats": len(merge.occurrences),
             "deferred": merge.deferred,
         }

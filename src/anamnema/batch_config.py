@@ -20,15 +20,13 @@ class WindowBatchConfig(StrictModel):
     extraction_config: Path | None = None
     notes_config: Path | None = None
     speech_config: Path | None = None
-    memory_config: Path | None = None
-    search_config: Path | None = None
-    source_config: Path | None = None
-    merge_config: Path | None = None
-    merge_model_file: Path | None = None
     # The hooks' state folder: a repeat that says back a delivered note then adds no weight.
     hook_state_dir: Path | None = None
     preparation_policy: Path | None = None
     journal_policy: Path | None = None
+    # The memory service the stages archive, keep chunk results and store through; without it
+    # the batch opens the stores itself.
+    service_config: Path | None = None
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:

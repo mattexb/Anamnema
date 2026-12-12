@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from service_fixtures import remote
 
 from anamnema.action_hook import _blocks, action_hook_policy, reach
-from anamnema.memory_audit import corrections, run_audit
+from anamnema.memory_audit import corrections
 from anamnema.setup_config import SetupError
 
 
@@ -40,8 +41,14 @@ def _file(tmp_path: Path, rows: list[dict[str, Any]]) -> Path:
 
 
 def _args(owner: str, **given: Any) -> argparse.Namespace:
-    fields = {"instance": owner, "file": None, "undo": False, "batch": "b1", "apply": False}
+    fields = {"command": "audit", "instance": owner, "file": None, "undo": False}
+    fields |= {"batch": "b1", "apply": False}
     return argparse.Namespace(**(fields | given))
+
+
+def run_audit(args: argparse.Namespace, graph: Any) -> dict[str, Any]:
+    """``anamnema audit`` as the command line runs it: through the service."""
+    return remote(graph, args)
 
 
 def _notes(graph: Any, owner: str) -> dict[str, tuple[Any, Any]]:

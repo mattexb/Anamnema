@@ -9,6 +9,7 @@ from test_capture_events import event_queue as event_queue
 from test_capture_events import payload, write_record
 from test_capture_lesson_step import _capture_report, _with_lessons
 
+from anamnema import capture_worker
 from anamnema.capture_events import request_from_event
 from anamnema.capture_worker import CapturePending, chain_lessons, drain_capture, execute_job
 from anamnema.setup_config import SetupError, load_config
@@ -129,3 +130,15 @@ def test_a_drain_that_starts_past_its_deadline_takes_no_job(event_queue) -> None
     assert report["failed"] == 0
     assert report["pending"] == 1
     assert report["worker_budget_exhausted"] is True
+
+
+def test_a_retried_job_looks_its_parts_up_and_finishes_them(event_queue) -> None:
+    """The child gets the worker's own journal and, on a retry, --finish."""
+    data = {**payload(event_queue), "hook_event_name": event_queue.policy.native_events["stop"]}
+    job = request_from_event(data, "stop", event_queue.deployment, event_queue.policy)
+    assert job is not None
+    first = capture_worker._command(job, event_queue.deployment)  # pyright: ignore[reportPrivateUsage]
+    again = capture_worker._command(job.model_copy(update={"attempts": 1}), event_queue.deployment)  # pyright: ignore[reportPrivateUsage]
+    journal = str(event_queue.deployment.state_root / "journal")
+    assert first[first.index("--journal-dir") + 1] == journal
+    assert "--finish" not in first and "--finish" in again

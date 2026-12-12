@@ -40,6 +40,8 @@ class NightlyBriefings(StrictModel):
     briefing_root: Path
     stack_root: Path
     judge_config: Path
+    # The memory service a briefing is composed on, on its own judge; the pages are saved here.
+    service_config: Path | None = None
     max_rebuilds: int = Field(gt=0)
     max_replacements_bytes: int = Field(default=1048576, gt=0)
 
@@ -273,9 +275,23 @@ def overdue_unplaced(
 class Nightly:
     """Sequential stages under one lock; the run record is the only state this module owns."""
 
-    def __init__(self, config: NightlyConfig, graph: GraphStore, runner: Runner = run_command):
-        self.config, self.graph, self.runner = config, graph, runner
+    def __init__(
+        self, config: NightlyConfig, graph: GraphStore | None, runner: Runner = run_command
+    ) -> None:
+        """``graph`` is None for a compaction rebuild, which only locks and builds briefings."""
+        self.config, self._store, self.runner = config, graph, runner
         self.files = PrivateFiles(0o700, 0o600, ".nightly-")
+
+    @property
+    def graph(self) -> GraphStore:
+        """The store the chain's own stages read.
+
+        Raises:
+            SetupError: When this chain was opened without one.
+        """
+        if self._store is None:
+            raise SetupError("this chain was opened without the graph its stages read")
+        return self._store
 
     def _base(self, command: str) -> list[str]:
         """Each option goes only to the commands whose parser accepts it; an unknown one exits 2."""
@@ -434,20 +450,30 @@ class Nightly:
 
     def brief_stage(self, name: str, request: Path) -> dict[str, Any]:
         """Build one briefing from a request file, as the briefing stage builds a rebuild."""
+        command = self._brief_command(["--request", str(request)])
+        return self._stage(name, command)
+
+    def _brief_command(self, chosen: list[str]) -> list[str]:
+        """A ``brief --apply`` of what ``chosen`` names, composed on the memory service; the
+        pages are saved under the stage's briefing root.
+
+        Raises:
+            SetupError: When the chain has no briefing stage, or it names no memory service.
+        """
         b = self.config.briefings
         if b is None:
             raise SetupError("the chain has no briefing stage")
-        command = [
+        if b.service_config is None:
+            raise SetupError("the briefing stage needs the memory service's configuration")
+        return [
             *self._base("brief"),
-            "--request",
-            str(request),
-            "--judge-config",
-            str(b.judge_config),
+            *chosen,
+            "--service-config",
+            str(b.service_config),
             "--briefing-root",
             str(b.briefing_root),
             "--apply",
         ]
-        return self._stage(name, command)
 
     def _briefings(self, members: list[str] | None = None) -> list[dict[str, Any]]:
         """Rebuild held bundles; a changed ready rebuild becomes that bundle's replacement."""
@@ -459,16 +485,7 @@ class Nightly:
         behind: dict[str, str] = {}
         chosen = members if members is not None else held_briefings(b.stack_root, c.instance)
         for identity in chosen[: b.max_rebuilds]:
-            command = [
-                *self._base("brief"),
-                "--rebuild",
-                identity,
-                "--judge-config",
-                str(b.judge_config),
-                "--briefing-root",
-                str(b.briefing_root),
-                "--apply",
-            ]
+            command = self._brief_command(["--rebuild", identity])
             result = self._stage(f"briefing:{identity}", command)
             summary = result.get("summary")
             if (

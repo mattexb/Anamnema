@@ -1,12 +1,11 @@
 """Explicit lesson generation selection and source-independent historical inspection."""
 
 import argparse
-import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from anamnema.concepts import load_vocabulary
 from anamnema.extraction_config import extraction_config
@@ -17,18 +16,15 @@ from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_merge import Merger, lesson_merge_policy, merge_born
 from anamnema.lesson_merge_cli import merge_services
 from anamnema.lesson_models import LessonRoute
-from anamnema.lesson_operations import LessonRequest, lesson_operation
-from anamnema.lesson_policy import lesson_policy
+from anamnema.lesson_policy import LessonPolicy, lesson_policy
 from anamnema.lesson_read import LessonReader
-from anamnema.lesson_reword import retire_lesson, reword_routes, settle_lesson
-from anamnema.lesson_roads import LessonRoads
 from anamnema.lesson_writer import LessonWriter
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
 from anamnema.model_choice import runs_locally
 from anamnema.model_provider import Provider
 from anamnema.search_services import CPUEncoder
-from anamnema.setup_config import SetupConfig, SetupError
+from anamnema.setup_config import SetupConfig
 
 ROUTES = TypeAdapter(tuple[LessonRoute, ...])
 LESSON_COMMANDS = (
@@ -132,114 +128,16 @@ def selected_lessons(
     return LessonBuilder(LessonGraph(graph), writer, encoder, sources, birth)
 
 
-def run_lessons(
-    args: argparse.Namespace, builder: LessonBuilder | None, graph: GraphStore
-) -> dict[str, Any]:
-    """Route CLI mutations through the same typed operation as authenticated HTTP."""
-    request = LessonRequest(
-        operation="rebuild" if args.lesson else "build",
-        lesson=args.lesson,
-        notes=tuple(args.lesson_notes or ()),
-        rejudge=args.rejudge,
-    )
-    graph.ensure_schema()
-    return lesson_operation(LessonGraph(graph), builder, args.instance, request)
-
-
-def place_notes(
-    builder: LessonBuilder | None, graph: GraphStore, instance: str, notes: tuple[str, ...]
-) -> dict[str, Any]:
-    """Place hand-written advice notes in lessons at once. A step
-    that cannot run says so and leaves the notes to the finishing chain; it never undoes the
-    note that was stored."""
-    if builder is None:
-        return {"notes": len(notes), "placed": False, "reason": "no lesson model given"}
-    request = LessonRequest(operation="build", notes=notes)
-    try:
-        result = lesson_operation(LessonGraph(graph), builder, instance, request)
-    except SetupError as exc:
-        return {"notes": len(notes), "placed": False, "reason": str(exc)}
-    return {
-        "notes": len(notes),
-        "placed": True,
-        "lessons": len(result.get("lessons") or []),
-        "unresolved": len(result.get("unresolved") or []),
-    }
-
-
-def run_reword(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
-    """Reword one owned lesson's routes from a checked JSON file, as a new version."""
-    try:
-        raw = args.routes_file.read_text(encoding="utf-8")
-        routes = ROUTES.validate_json(raw)
-    except (OSError, UnicodeError, ValidationError) as exc:
-        raise SetupError(f"routes file is invalid ({type(exc).__name__})") from exc
-    graph.ensure_schema()
-    return reword_routes(
-        LessonGraph(graph), encoder, args.instance, args.lesson, routes, args.reason
-    )
-
-
-def run_retire(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
-    """Retire one owned wrong lesson: never delivered again, its notes kept."""
-    graph.ensure_schema()
-    return retire_lesson(LessonGraph(graph), encoder, args.instance, args.lesson, args.reason)
-
-
-def run_settle(args: argparse.Namespace, graph: GraphStore, encoder: CPUEncoder) -> dict[str, Any]:
-    """Settle one owned lesson's conflict by hand, optionally reworded."""
-    graph.ensure_schema()
-    return settle_lesson(
-        LessonGraph(graph), encoder, args.instance, args.lesson, args.reason, args.statement
-    )
-
-
-def run_rules(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
-    """Set an owned lesson's match rules from a JSON file."""
-    try:
-        raw = json.loads(args.rules_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SetupError(f"rules file is invalid ({type(exc).__name__})") from exc
-    if not isinstance(raw, list):
-        raise SetupError("rules file must hold a JSON list")
-    graph.ensure_schema()
-    rules = [cast(dict[str, Any], r) for r in cast(list[object], raw) if isinstance(r, dict)]
-    if len(rules) != len(cast(list[object], raw)):
-        raise SetupError("every match rule must be a JSON object")
-    kept = LessonRoads(graph).set_rules(args.instance, args.lesson, rules)
-    return {"lesson": args.lesson, "rules": kept}
-
-
-def run_against(
-    args: argparse.Namespace, graph: GraphStore, sources: SourceLookup
-) -> dict[str, Any]:
-    """Record one learner's bounded nomination and return its source-backed vote."""
-    return lesson_operation(
-        LessonGraph(graph),
-        None,
-        args.instance,
-        LessonRequest(
-            operation="against",
-            lesson=args.lesson,
-            note=args.note,
-            condition=args.condition,
-            reason=args.reason,
-        ),
-        lesson_policy(args.lessons_config),
-        sources,
-    )
-
-
-def run_lessons_stopped(args: argparse.Namespace, graph: GraphStore) -> dict[str, Any]:
+def lessons_stopped(graph: GraphStore, instance: str, policy: LessonPolicy) -> dict[str, Any]:
     """Every owned lesson with a counterexample, its vote, and which ones stopped coming . A lesson
     whose rebuild is pending is read as stored, so its vote is still shown."""
     rows = graph.read(
         f"MATCH (l:{graph.settings.lesson_label} {{instance:$instance}}) "
         "WHERE size(coalesce(l.against, [])) > 0 RETURN l.lesson_id AS id ORDER BY id",
-        instance=args.instance,
+        instance=instance,
     )
-    reader = LessonReader(LessonGraph(graph), lesson_policy(args.lessons_config))
-    lessons = [reader.read(args.instance, str(row["id"]), historical=True) for row in rows]
+    reader = LessonReader(LessonGraph(graph), policy)
+    lessons = [reader.read(instance, str(row["id"]), historical=True) for row in rows]
     shown = [
         {"id": lesson["lesson_id"], "statement": lesson.get("statement"), **lesson["vote"]}
         for lesson in lessons

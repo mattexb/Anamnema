@@ -201,12 +201,13 @@ def test_one_note_link_to_a_concept_is_judged_incorrect_and_restored(
 def test_link_concepts_runs_through_the_command_line(
     memory_workflow: Any, tmp_path: Any, capsys: Any
 ) -> None:
-    """``link-concepts --status`` counts through main; judging without a model is refused."""
+    """``link-concepts --status`` counts through main and the memory service; judging is refused
+    by a service that has no linking model."""
     instance, _original, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(instance, engine, server, archive, tmp_path)
+    options = _cli_options(instance, engine, server, archive, tmp_path, typed=True)
     assert main(["link-concepts", "--status", *options]) == 0
     status = json.loads(capsys.readouterr().out)
     assert status["vocabulary"]
     assert isinstance(status["counts"], dict)
     assert main(["link-concepts", "--pending", *options]) == 2
-    assert "--model-file" in capsys.readouterr().err
+    assert "no model" in capsys.readouterr().err

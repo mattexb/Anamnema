@@ -1,23 +1,18 @@
 """Naming: builder bounds, uncited context, an over-long note and the command's refusals."""
 
-import argparse
-import json
-
 import pytest
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
-from test_naming_workflow import answer
 from test_naming_workflow import naming_workflow as naming_workflow
 
 from anamnema.cli import main
 from anamnema.graph_store import GraphStore
-from anamnema.ingest_config import archive_settings
 from anamnema.memory_sources import SourceLookup
 from anamnema.naming_builder import NamingBuilder
-from anamnema.naming_cli import run_naming, sample_ids
+from anamnema.naming_cli import sample_ids
 from anamnema.naming_writer import NamingWriter
 from anamnema.search_services import CPUEncoder, LocalJSON, load_search_services
-from anamnema.setup_config import Endpoint, SetupError, load_config
+from anamnema.setup_config import Endpoint, SetupError
 
 
 class UncitedLookup(SourceLookup):
@@ -100,39 +95,22 @@ def shared_options(memory_workflow, model_service, tmp_path):
     return _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
 
 
-def test_apply_without_a_model_file_is_refused(memory_workflow, model_service, tmp_path, capsys):
+def test_apply_without_a_model_file_goes_to_the_service_model(
+    memory_workflow, model_service, tmp_path, capsys
+):
     shared = shared_options(memory_workflow, model_service, tmp_path)
     assert main(["name-notes", "--pending", "--apply", *shared]) == 2
-    assert "requires --model-file" in capsys.readouterr().err
-
-
-def test_the_naming_run_itself_refuses_a_missing_model_file(memory_workflow, model_service):
-    _, _, engine, *_ = memory_workflow
-    args = argparse.Namespace(model_file=None, instance="owner")
-    loaded_config = load_config()
-    naming_settings = archive_settings()
-    with pytest.raises(SetupError, match="naming apply requires --model-file"):
-        run_naming(args, loaded_config, naming_settings, engine.store, engine.encoder, None)
+    # It goes through the memory service and sends nothing to the local model.
+    assert "memory service" in capsys.readouterr().err
     assert model_service.requests == []
 
 
 def test_a_sample_that_is_not_positive_is_refused(memory_workflow, model_service, tmp_path, capsys):
     shared = shared_options(memory_workflow, model_service, tmp_path)
-    arguments = ["name-notes", "--pending", "--apply", "--sample", "0"]
-    arguments += ["--model-file", str(model_service.model_file), *shared]
+    arguments = ["name-notes", "--pending", "--apply", "--sample", "0", *shared]
     assert main(arguments) == 2
     assert "--sample must be positive" in capsys.readouterr().err
-
-
-def test_a_seeded_sample_of_the_pending_notes_is_named(
-    memory_workflow, model_service, tmp_path, capsys
-):
-    shared = shared_options(memory_workflow, model_service, tmp_path)
-    answer(model_service)
-    arguments = ["name-notes", "--pending", "--apply", "--sample", "5", "--seed", "3"]
-    arguments += ["--model-file", str(model_service.model_file), *shared]
-    assert main(arguments) == 0
-    assert json.loads(capsys.readouterr().out)["stored"] == 1
+    assert model_service.requests == []
 
 
 def test_the_same_seed_draws_the_same_notes() -> None:

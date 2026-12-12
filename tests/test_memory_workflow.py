@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from archive_seed import import_snapshot
 from extraction_fixtures import completion
 from fastapi.testclient import TestClient
 from search_fixtures import SearchHTTP
@@ -13,12 +14,12 @@ from service_fixtures import SERVICE_ENTRY, free_port, serve_cli, service_settin
 from test_typed_writes import Gateway
 
 from anamnema.archive_models import Record, Snapshot
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.binding import bindings
 from anamnema.chunks import chunks
 from anamnema.cli import main
 from anamnema.extraction_config import extraction_config
-from anamnema.extraction_store import ExtractionStore
+from anamnema.extraction_store import ExtractionStore, selector_of
 from anamnema.graph_corrections import correct, history
 from anamnema.ingest_config import archive_settings
 from anamnema.llama_provider import LlamaProvider
@@ -102,7 +103,10 @@ def memory_workflow(graph, disposable_mongo, tmp_path, request):
     )
     for part in parts:
         extraction.save(
-            extraction.selector(window, part, "fixture-run"), part, response, "fixture-attempt"
+            selector_of(extraction.config, window, part, "fixture-run"),
+            part,
+            response,
+            "fixture-attempt",
         )
     with SearchHTTP() as server:
         policy = load_search_services().model_copy(update={"dimensions": 4})
@@ -458,12 +462,21 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
     memory_workflow, model_service, tmp_path, capsys
 ):
     instance, original, engine, server, _, _, _, archive = memory_workflow
-    options = _cli_options(
-        instance, engine, server, archive, tmp_path, model_service.port, typed=True
-    )
     policy = tmp_path / "merge.json"
     policy.write_text(
         merge_policy().model_copy(update={"enabled": True}).model_dump_json(), encoding="utf-8"
+    )
+    # The repeat merge runs on the service, on its own judge.
+    merge = ("--merge-config", str(policy), "--merge-model-file", str(model_service.model_file))
+    options = _cli_options(
+        instance,
+        engine,
+        server,
+        archive,
+        tmp_path,
+        model_service.port,
+        typed=True,
+        serve_args=merge,
     )
     path = tmp_path / "source.jsonl"
     path.write_text(json.dumps(original.source) + "\n", encoding="utf-8")
@@ -490,10 +503,8 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
         "--run",
         "fixture-run",
         "--apply",
-        "--merge-config",
-        str(policy),
-        "--merge-model-file",
-        str(model_service.model_file),
+        "--journal-dir",
+        str(tmp_path / "journal"),
         *options,
     ]
     assert main(store) == 0
@@ -535,9 +546,9 @@ def test_actual_cli_enabled_merge_source_and_unmerge(
     assert main(unmerge) == 0
     assert json.loads(capsys.readouterr().out)["undone"] is False
     assert main(store) == 0
+    # The same window is the same request: the service answers with what it stored.
     replay = json.loads(capsys.readouterr().out)["windows"][0]
-    assert replay["already_present"] == 3
-    assert replay["merge_judged"] == 0
+    assert replay["replayed"] is True and replay["inserted"] == 1
     assert len(model_service.calls) == 1
 
 

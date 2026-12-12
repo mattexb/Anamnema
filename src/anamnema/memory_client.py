@@ -34,6 +34,7 @@ HTTP_ERROR_FIRST = 400
 SUCCESS_FIRST, SUCCESS_END = 200, 300
 # Statuses only the service's own handler gives, for a request it refused before any effect.
 REFUSALS = frozenset({401, 403, 404, 409, 413, 422})
+HTTP_NOT_FOUND = 404
 DETAIL_BYTES = 2048
 
 
@@ -43,6 +44,21 @@ class NotSent(SetupError):
 
 class Unresolved(SetupError):
     """A write was sent and no authoritative answer came back; it may or may not be applied."""
+
+
+class NoRecord(Unresolved):
+    """A lookup the service answered with no record of the id: nothing was accepted under it
+    when it looked. A write still on its way may yet be accepted, so this is not a failure of
+    that write, only the authoritative absence of a record."""
+
+
+class Refused(SetupError):
+    """The service answered a write with a refusal before accepting it; ``status`` is its HTTP
+    status, so a caller can tell input refused as invalid from a refusal for another cause."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class ServiceFailed(SetupError):
@@ -96,9 +112,12 @@ class MemoryClient:
         except ServiceFailed as exc:
             raise self._unresolved(write, str(exc)) from None
         if api == str(API_VERSION) and status in REFUSALS:
+            if write.resolve and status == HTTP_NOT_FOUND:
+                found = self._unresolved(write, f"HTTP {status}: {_detail(raw)}")
+                raise NoRecord(str(found))
             if write.resolve:
                 raise self._unresolved(write, f"HTTP {status}: {_detail(raw)}")
-            raise SetupError(f"memory service refused (HTTP {status}): {_detail(raw)}")
+            raise Refused(status, f"memory service refused (HTTP {status}): {_detail(raw)}")
         if api != str(API_VERSION) or not SUCCESS_FIRST <= status < SUCCESS_END:
             raise self._unresolved(
                 write, _mismatch(api, status) if api != str(API_VERSION) else f"HTTP {status}"

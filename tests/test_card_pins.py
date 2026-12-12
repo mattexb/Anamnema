@@ -5,6 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from service_fixtures import typed
 from test_card_graph import cards as cards
 from test_card_graph import lines
 from test_card_workflow import card_answer
@@ -141,10 +142,14 @@ def test_http_pin_unpin_and_rebuild_keep_the_authenticated_owner(linked_card):
         == 503
     )
     card_answer(model, "Retention is seven days.")
-    rebuilt = client.post(
+    old = client.post(
         settings.card_path, json={"name": "example", "rebuild": True}, headers=headers
     )
-    assert rebuilt.status_code == 200
+    assert old.status_code == 422 and "build-cards" in old.text
+    rebuilt = client.post(
+        settings.card_build_path, json={"name": "example"}, headers=typed("own", "pins1")
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
     assert engine.card_graph.inputs(owner, "example").notes[0]["pinned"] is True
     unpinned = client.post(
         settings.entity_path, json={**command, "operation": "unpin"}, headers=headers
@@ -176,7 +181,9 @@ def test_cli_pin_unpin_do_not_need_a_card_model(memory_workflow, model_service, 
     root = engine.search(owner, "retention")["notes"][0]["id"]
     graph = engine.card_graph
     graph.create(owner, "example", "project", "Explicit test entity")
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        owner, engine, encoder, archive, tmp_path, model_service.port, typed=True
+    )
     for flag, pinned in (("--pin-note", True), ("--unpin-note", False)):
         assert (
             main(["entities", flag, root, "--entity", "example", "--reason", "Test", *options]) == 0

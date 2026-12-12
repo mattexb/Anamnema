@@ -1,15 +1,21 @@
-"""Card and entity commands: argument combinations that must be refused before any write."""
+"""Card and entity commands: argument combinations that must be refused before any write.
+
+The commands reach the memory through the service, as in production; the routes here are
+registered as the memory service registers them.
+"""
 
 import argparse
 import uuid
 from typing import Any
 
 import pytest
+from service_fixtures import remote
 
-from anamnema.card_cli import add_card_arguments, run_cards
-from anamnema.graph_store import MemoryDenied
-from anamnema.ingest_config import archive_settings
-from anamnema.setup_config import SetupError, load_config
+from anamnema.card_cli import add_card_arguments
+from anamnema.graph_store import GraphStore
+from anamnema.setup_config import SetupError
+
+BEARER = f"bearer-{uuid.uuid4().hex}"
 
 
 def arguments(command: str, *words: str) -> argparse.Namespace:
@@ -22,8 +28,9 @@ def arguments(command: str, *words: str) -> argparse.Namespace:
     return found
 
 
-def run(graph: Any, command: str, *words: str) -> dict[str, Any]:
-    return run_cards(arguments(command, *words), load_config(), archive_settings(), graph)
+def run(graph: GraphStore, command: str, *words: str) -> dict[str, Any]:
+    args = arguments(command, *words)
+    return remote(graph, args)
 
 
 def test_open_questions_of_an_empty_assistant_are_listed(graph: Any) -> None:
@@ -47,7 +54,7 @@ def test_fields_that_do_not_belong_to_the_operation_are_refused(graph: Any) -> N
 def test_settling_and_unlinking_name_the_entity_and_are_denied_for_unknown_ones(
     graph: Any,
 ) -> None:
-    with pytest.raises(MemoryDenied):
+    with pytest.raises(SetupError, match="HTTP 403"):
         run(
             graph,
             "entities",
@@ -58,7 +65,7 @@ def test_settling_and_unlinking_name_the_entity_and_are_denied_for_unknown_ones(
             "--reason",
             "Fixture",
         )
-    with pytest.raises(MemoryDenied):
+    with pytest.raises(SetupError, match="HTTP 403"):
         run(
             graph,
             "entities",

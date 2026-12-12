@@ -205,6 +205,7 @@ def test_a_changed_held_briefing_is_rebuilt_and_recorded_as_its_replacement(
         briefing_root=tmp_path / "bundles",
         stack_root=stacks,
         judge_config=tmp_path / "judge.json",
+        service_config=tmp_path / "service.json",
         max_rebuilds=5,
     )
     config = _config(tmp_path, owner, briefings=briefings)
@@ -259,6 +260,7 @@ def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
         briefing_root=tmp_path / "bundles",
         stack_root=stacks,
         judge_config=tmp_path / "judge.json",
+        service_config=tmp_path / "service.json",
         max_rebuilds=5,
     )
     extraction, search = tmp_path / "execution.json", tmp_path / "search.json"

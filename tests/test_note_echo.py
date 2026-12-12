@@ -11,7 +11,7 @@ from test_graph import note
 from anamnema.archive_mongo import MongoArchive
 from anamnema.ingest_config import archive_settings
 from anamnema.merge_judge import Pair, Verdict
-from anamnema.note_echo import NoteEcho
+from anamnema.note_echo import NoteEcho, hook_deliveries
 from anamnema.repeat_merge import RepeatMerger
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -52,7 +52,9 @@ def repeat(sources: tuple[str, ...], said: str | None = "2026-01-01T12:00:00+00:
 
 def test_a_delivered_note_said_back_by_the_assistant_is_an_echo(archive, tmp_path):
     deliver(tmp_path, "2026-01-01T11:00:00+00:00", ["kept"])
-    echo = NoteEcho(archive, tmp_path)
+    echo = NoteEcho(archive, hook_deliveries(tmp_path))
+    assert echo(repeat(("said-by-assistant",)), "kept")
+    # The session's log is read once; a second note of it is judged on the rows already read.
     assert echo(repeat(("said-by-assistant",)), "kept")
 
 
@@ -74,14 +76,14 @@ def test_a_repeat_counts_outside_its_window_or_said_by_the_owner(
     archive, tmp_path, delivered_at, sources, said
 ):
     deliver(tmp_path, delivered_at, ["kept"])
-    assert not NoteEcho(archive, tmp_path)(repeat(sources, said), "kept")
+    assert not NoteEcho(archive, hook_deliveries(tmp_path))(repeat(sources, said), "kept")
 
 
 def test_without_a_log_or_for_another_note_nothing_is_an_echo(archive, tmp_path):
-    echo = NoteEcho(archive, tmp_path)
+    echo = NoteEcho(archive, hook_deliveries(tmp_path))
     assert not echo(repeat(("said-by-assistant",)), "kept")
     deliver(tmp_path, "2026-01-01T11:00:00+00:00", ["other"])
-    assert not NoteEcho(archive, tmp_path)(repeat(("said-by-assistant",)), "kept")
+    assert not NoteEcho(archive, hook_deliveries(tmp_path))(repeat(("said-by-assistant",)), "kept")
     assert not echo(repeat(("said-by-assistant",)).model_copy(update={"session": "../x"}), "kept")
 
 
@@ -103,11 +105,11 @@ def test_an_echoed_claim_joins_as_a_retelling(graph):
 def test_times_without_a_zone_or_unreadable_never_match_and_no_summary_opens_at_the_start(
     archive, tmp_path
 ):
-    from anamnema.note_echo import _moment
+    from anamnema.note_echo import moment
 
-    assert _moment("2026-01-01T11:00:00") is None
-    assert _moment("not a time") is None
-    assert _moment(None) is None
+    assert moment("2026-01-01T11:00:00") is None
+    assert moment("not a time") is None
+    assert moment(None) is None
     archive.database[archive.settings.collections["summary"]].delete_many({})
     deliver(tmp_path, "2026-01-01T09:00:00+00:00", ["kept"])
-    assert NoteEcho(archive, tmp_path)(repeat(("said-by-assistant",)), "kept")
+    assert NoteEcho(archive, hook_deliveries(tmp_path))(repeat(("said-by-assistant",)), "kept")

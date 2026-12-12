@@ -101,9 +101,10 @@ completed capture work; `FILE` is the installed `capture-deployment.json`.
 repaired terminal input; `--accept-config-change` clones it under the current
 profile while preserving the original failed request.
 `capture-events archive-failure --deployment FILE --job ID --reason TEXT --apply`
-preserves an exact terminal version in Mongo, verifies it independently and
-then retires only that unchanged local version. The deployment's configured
-archive/keyring route is used; no credential value enters arguments or reports.
+sends an exact terminal version to the memory service the deployment's `service_config`
+names, which keeps and reads it back; only on the service's exact checksum is that unchanged
+local version retired. With the service down the request stays queued. No credential value
+enters arguments or reports.
 
 Both retry and archival default to dry-run. Archival is not successful capture
 and does not mark the original memory work complete. Failures do not create a

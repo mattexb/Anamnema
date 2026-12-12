@@ -171,10 +171,10 @@ class NativeInstaller:
             )
         if self.capture.cwd != runtime.cwd or self.recall.cwd != runtime.cwd:
             raise SetupError("hook and runtime working directories differ")
-        if self.capture.lesson_model_file not in (None, p.runtime.notes_identity_file) or (
-            self.capture.extraction_config not in (None, p.runtime.extraction_file)
+        if self.capture.extraction_config not in (None, p.runtime.extraction_file) or (
+            self.capture.service_config not in (None, p.memory_service_file)
         ):
-            raise SetupError("the capture's lesson step must use the installed notes model")
+            raise SetupError("the capture must use the installed execution and memory service")
 
     def _validate_nightly(self) -> None:
         p, runtime = self.profile, self.profile.runtime.runtime
@@ -189,6 +189,9 @@ class NativeInstaller:
             raise SetupError(
                 "finishing-chain command or notes identity differs from the installed runtime"
             )
+        briefings = self.nightly.briefings
+        if briefings is not None and briefings.service_config not in (None, p.memory_service_file):
+            raise SetupError("the briefing stage must compose on the installed memory service")
         if tuple(self.nightly.common) != self._common():
             raise SetupError("finishing-chain stages must use the installed store configuration")
         if (
@@ -304,6 +307,9 @@ class NativeInstaller:
                 str(p.runtime.notes_identity_file),
                 "--card-model-file",
                 str(p.runtime.notes_identity_file),
+                # The repeat merge of stored windows and web facts runs on the service.
+                "--merge-model-file",
+                str(p.runtime.notes_identity_file),
             ),
         )
         return {
@@ -374,13 +380,9 @@ class NativeInstaller:
             return ()
         p, r = self.profile, self.profile.runtime.runtime
         facts = p.state_root / web_extract_policy()[0].facts_folder
-        store = (
-            *self._common(),
-            "--extraction-config",
-            str(p.runtime.extraction_file),
-            "--merge-model-file",
-            str(p.runtime.notes_identity_file),
-        )
+        # web-store goes through the memory service, which runs the repeat merge on its own
+        # model; the chain names only the files and the service it reaches.
+        store = (*self._common(), "--service-config", str(p.memory_service_file))
         return (
             "--facts-dir",
             str(facts),

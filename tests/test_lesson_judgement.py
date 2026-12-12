@@ -7,6 +7,7 @@ import pytest
 from extraction_fixtures import completion
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from service_fixtures import typed
 from test_graph import note
 from test_lesson_graph import document, tokens
 from test_lesson_graph import lessons as lessons
@@ -282,20 +283,21 @@ def test_http_unresolved_is_committed_and_explicit_rejudge_is_required(lesson_wo
     owner, _, engine, root, model, builder = lesson_workflow
     settings = load_service()
     client = TestClient(create_memory_app(engine, settings, {owner: "own-token"}))
-    headers = {"Authorization": "Bearer own-token"}
-    request = {"operation": "build", "notes": [root]}
+    request = {"notes": [root]}
+    route = settings.lesson_build_path
     model.chat_replies.append(completion(json.dumps({"lessons": {}, "notes": {"n1": []}})))
-    first = client.post(settings.lesson_path, json=request, headers=headers)
-    assert first.status_code == 200
+    first = client.post(route, json=request, headers=typed("own-token", "judge1"))
+    assert first.status_code == 200, first.text
     assert first.json()["unresolved"] == [root]
     assert builder.graph.store.note(owner, root)["lesson_state"] == "unresolved"
     calls = len(model.calls)
-    replay = client.post(settings.lesson_path, json=request, headers=headers)
+    replay = client.post(route, json=request, headers=typed("own-token", "judge2"))
     assert replay.status_code == 200
     assert replay.json()["already_judged"] == [root]
     assert len(model.calls) == calls
     answer(model)
-    again = client.post(settings.lesson_path, json={**request, "rejudge": True}, headers=headers)
+    rejudge = {**request, "rejudge": True}
+    again = client.post(route, json=rejudge, headers=typed("own-token", "judge3"))
     assert again.status_code == 200
     assert len(again.json()["lessons"]) == 1
     assert builder.graph.store.note(owner, root)["lesson_state"] == "episode"

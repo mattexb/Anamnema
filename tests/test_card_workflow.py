@@ -5,14 +5,12 @@ import json
 import pytest
 from extraction_fixtures import completion
 from fastapi.testclient import TestClient
-from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 
 from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph, CardPending
 from anamnema.card_policy import card_policy
 from anamnema.card_writer import CardWriter
-from anamnema.cli import main
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_corrections import correct, history
 from anamnema.graph_store import MemoryConflict
@@ -171,110 +169,11 @@ def test_http_card_and_entity_operations_hold_their_own_bearer_namespace(linked_
         == 422
     )
     assert engine.card_graph.entity(instance, "example")["revision"] == before
-    engine.cards = None
-    assert (
-        client.post(
-            settings.card_path, headers=own, json={"name": "example", "rebuild": True}
-        ).status_code
-        == 503
+    refused = client.post(
+        settings.card_path, headers=own, json={"name": "example", "rebuild": True}
     )
+    assert refused.status_code == 422 and "build-cards" in refused.text
     assert len(model.calls) == 1
-
-
-def test_actual_cli_entity_card_build_and_correction_refresh(
-    memory_workflow, model_service, tmp_path, capsys
-):
-    instance, original, engine, encoder, _, _, _, archive = memory_workflow
-    root = engine.search(instance, "retention")["notes"][0]["id"]
-    options = _cli_options(
-        instance,
-        engine,
-        encoder,
-        archive,
-        tmp_path,
-        model_service.port,
-        typed=True,
-        serve_args=("--card-model-file", str(model_service.model_file)),
-    )
-    assert (
-        main(
-            [
-                "entities",
-                "--create",
-                "example",
-                "--type",
-                "project",
-                "--reason",
-                "Fixture",
-                *options,
-            ]
-        )
-        == 0
-    )
-    assert json.loads(capsys.readouterr().out)["entity"]["status"] == "confirmed"
-    assert (
-        main(
-            [
-                "entities",
-                "--link",
-                root,
-                "--entity",
-                "example",
-                "--reason",
-                "Cited source",
-                "--pin",
-                *options,
-            ]
-        )
-        == 0
-    )
-    capsys.readouterr()
-    card_answer(model_service, "Retention is seven days.")
-    assert (
-        main(
-            [
-                "build-cards",
-                "--entity",
-                "example",
-                "--card-model-file",
-                str(model_service.model_file),
-                *options,
-            ]
-        )
-        == 0
-    )
-    assert (
-        json.loads(capsys.readouterr().out)["statements"][0]["text"] == "Retention is seven days."
-    )
-    assert main(["card", "--entity", "example", *options]) == 0
-    capsys.readouterr()
-    assert len(model_service.calls) == 1
-    card_answer(model_service, "Retention is fourteen days.")
-    path = tmp_path / "check.json"
-    path.write_text(rewrite(original, root).model_dump_json(), encoding="utf-8")
-    assert (
-        main(
-            [
-                "check",
-                "--file",
-                str(path),
-                *options,
-            ]
-        )
-        == 0
-    )
-    assert json.loads(capsys.readouterr().out)["cards"][0]["status"] == "success"
-    assert main(["card", "--entity", "example", *options]) == 0
-    assert (
-        json.loads(capsys.readouterr().out)["statements"][0]["text"]
-        == "Retention is fourteen days."
-    )
-    # A reword marks the card out of date, so it comes last.
-    reworded = "Retention for the example project is fourteen days."
-    assert (
-        main(["reword", "--note", root, "--text", reworded, "--reason", "one voice", *options]) == 0
-    )
-    assert json.loads(capsys.readouterr().out)["text"] == reworded
 
 
 def test_an_outdated_note_is_held_back_so_no_card_line_rests_on_it(linked_card):

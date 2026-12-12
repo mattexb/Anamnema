@@ -216,11 +216,9 @@ belongs to, `--event-time` (ISO, with its zone) when the event happened, and `--
 project it belongs to when no record names one (there is no `--window`, since the
 entry is its own original). It takes its exact facets and is placed in its topics. `--entity NAME`
 (repeatable; by name or spoken name, exactly one live entity each) links it to that card
-by hand, which every relink keeps, and rebuilds the card when `--card-model-file` is given;
-otherwise the finishing chain does. A failure or principle joins a lesson at once when
-`--lesson-model-file` names the lesson model (the result's `lesson_step` says how it went), as a
-marked one from a capture is placed by the capture worker right after the capture; without the
-model, or when the step cannot run, it waits for the finishing chain. A text holding a secret is refused, and nothing is written before every name is known.
+by hand, which every relink keeps; the card and lesson steps run on the memory service's own
+models or wait for the finishing chain. A local `--card-model-file` or `--lesson-model-file`
+cannot travel to the service and is refused before anything is sent. A text holding a secret is refused, and nothing is written before every name is known.
 
 `anamnema decide --instance ASSISTANT --decision TEXT --for TEXT --risk TEXT [--risk TEXT]...
 --verdict TEXT --holds 0.0-1.0` keeps a challenged decision as one note of kind `decision`: the decision, the strongest case for it, each risk found against it,
@@ -251,18 +249,26 @@ notes of kind `web`, in three steps that never run inside the conversation:
    words, otherwise `fetch answer`. A fetch with an HTTP error gets no model call and no facts.
    A failed run retries; after `max_attempts` the capture moves to `stuck`. With no model
    available, captures wait.
-3. **Store.** `anamnema web-store --instance ASSISTANT --facts-dir DIR [--limit N]
-   [--merge-model-file FILE]` archives each fact as its own original (substrate `web`), so
+3. **Store.** `anamnema web-store --instance ASSISTANT --service-config FILE --facts-dir DIR
+   [--limit N] [--finish]` sends each facts file to the memory service, which archives each
+   fact as its own original (substrate `web`), so
    `anamnema source` shows who the page or search says said it, its basis, the page date and
    the capture. With the repeat merge enabled, a new fact is judged against older web notes
    only: a repeat becomes an occurrence beside the older note; a changed claim outdates the
    older of the two by the dates the pages give, through an ordinary `outdated` check with
    `superseded_by`. A date not stated, or one date inside the other, decides nothing. Storing
-   a file again writes nothing twice; the file moves to `stored` only when every note is in.
+   a file again writes nothing twice. The file moves to `stored` only when the service answers
+   that every note is in, and to `stuck` only when its input is wrong in itself (unreadable,
+   over the request bound alone, or refused by the service as invalid); an outage or an unknown
+   answer leaves it waiting and the run ends with exit 2. The repeat merge and the store rule
+   are the service's own (`serve --merge-config --merge-model-file --web-store-config`); a
+   merge option given to `web-store` is refused.
 
 No step waits for a hand: after each new save the capture hook starts `anamnema web-run`
 detached, with the facts folder, the judge and the memory arguments the installer wrote on the
-hook (the judge is the finishing chain's briefings judge; the merge model is the installed notes model).
+hook (the judge is the finishing chain's briefings judge; `web-store` gets the installed files
+and the memory service's configuration, and the service judges repeats on the installed notes
+model).
 The run extracts and stores `chain_batch` per round until nothing waits; one run at a time holds
 `worker_lock` in the capture folder, and a round with a failed extraction or store ends it, so a
 model that is down leaves the captures waiting for the next save. With no judge configured, each
@@ -307,8 +313,8 @@ already stored. Without `--apply` it only plans: the notes it compares (at
 most `max_notes`, newest first, `config/clean.json`), the pairs it would judge, the model calls
 and the tokens to read; nothing is written. A subject is `group:<id>`, `concept:<name>` or
 `note:<id>`; with none, the `top_subjects` topic groups that grew most since the last pass are
-taken. `--apply --merge-model-file F` judges each pair with the store-time merge's own judge
-and policy; a pair judged once, at store time or by a pass, is never judged again. A repeat
+taken. `--apply` has the memory service judge each pair with the store-time merge's own judge
+and policy (`serve --merge-model-file`); a local `--merge-model-file` is refused; a pair judged once, at store time or by a pass, is never judged again. A repeat
 stays the note it was, with its checks and links, marked `repeat_of` the older note (a chain
 ends at the first); no search, hook, briefing or later merge brings it. A handwritten note is
 only listed for a check, unless it says the older note's words exactly over at least
@@ -317,8 +323,8 @@ clears one mark, kept beside the verdict; `--list` shows every note marked.
 
 `anamnema lessons-stopped --instance ASSISTANT` lists every lesson with a counterexample, its
 vote and whether it stopped coming. `anamnema merge-lessons --instance ASSISTANT
---lesson-model-file F [--limit N] [--group ID ID ...] [--dry-run]` joins lessons that are one
-lesson: lessons at or above `similarity` form groups of at most
+[--limit N] [--group ID ID ...] [--dry-run]` joins lessons that are one lesson, on the memory
+service's lesson model (`serve --lesson-model-file`; a local one is refused): lessons at or above `similarity` form groups of at most
 `group_limit` (`config/lesson_merge.json`), and the lesson model judges them with each lesson's
 notes and up to `source_rows` of their source rows, the cited ones first. A merge rewrites the
 lesson with the most episodes, its earlier version kept in its history, with every joined
@@ -415,11 +421,14 @@ Rewrite replaces vectors and passage pieces atomically, invalidates group
 summary markers and advances affected entity-card revisions. A configured card
 builder refreshes entity cards after the check; missing or unavailable generation
 is reported as pending derived work and dirty cards are not served as current.
-With an explicit `--lesson-model-file`, checks also attempt lesson rebuilding.
+A check runs with the models the service was started with; a local `--card-model-file` or
+`--lesson-model-file` is refused before anything is sent.
 Outages leave visible pending results, and replay retries only derived work.
 
 Repeat comparison is off by default (`config/merge.json`, `"enabled": false`).
-Turn it on with your own policy file through `store --merge-config` and select `--merge-model-file` for the verified local llama.cpp judge. It uses
+Turn it on with your own policy file through `serve --merge-config` and select
+`--merge-model-file` for the verified local llama.cpp judge; `store` and `web-store` reach it
+through the service. It uses
 the notes listener and bounded transport policy, with its own prompt/options
 identity. Missing model selection is an error, not an implicit fallback.
 `anamnema unmerge --instance ASSISTANT --note OCCURRENCE_ALIAS --reason REASON`
@@ -468,20 +477,19 @@ The same operations use `operation` (`promote`, `demote`, `forget`), `statement`
 and `reason` in the authenticated card endpoint; `statement` holds the move id
 for `forget`. These fields cannot be combined with pagination or rebuild.
 
-`anamnema build-cards --entity NAME --card-model-file MODEL_FILE --instance
-ASSISTANT` explicitly generates a card. `anamnema card --entity NAME --instance
-ASSISTANT [--page PAGE]` reads an already current one without a model call.
-Use `--cards-config` for complete card bounds and `--extraction-config` for the
-bounded llama.cpp transport. `check` and `serve` accept `--card-model-file` to
-rebuild affected cards after corrections. Without it, corrections still commit
-once and report pending card work; reading a dirty card fails explicitly.
+`anamnema build-cards --entity NAME --instance ASSISTANT` explicitly generates a card on the
+memory service's card model (`serve --card-model-file`; a local one is refused). `anamnema card
+--entity NAME --instance ASSISTANT [--page PAGE]` reads an already current one without a model
+call. `serve` accepts `--card-model-file` to rebuild affected cards after corrections. Without
+it, corrections still commit once and report pending card work; reading a dirty card fails
+explicitly.
 If generation fails, retrying the identical correction retries the rebuild but
 never adds another trust/usefulness vote. A concurrent source change refuses
 stale generated output rather than overwriting the newer revision.
 
 Lesson commands are `build-lessons --note NOTE` (repeat `--note` for
-a bounded batch) or `build-lessons --lesson LESSON` (explicit rebuild), with
-`--lesson-model-file MODEL_FILE`. `lesson --lesson LESSON` reads current content.
+a bounded batch) or `build-lessons --lesson LESSON` (explicit rebuild), on the memory service's
+lesson model (`serve --lesson-model-file`; a local one is refused). `lesson --lesson LESSON` reads current content.
 Normal builds skip committed episode/unresolved decisions without model or encoder
 calls. `build-lessons --note NOTE --rejudge` explicitly re-evaluates those inputs.
 An unresolved-only judgement is durable too, never a silently discarded answer.

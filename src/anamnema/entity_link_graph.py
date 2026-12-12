@@ -15,7 +15,7 @@ from anamnema.card_graph import CardGraph
 from anamnema.entity_link_policy import EntityLinkPolicy
 from anamnema.entity_link_writer import (
     EntityLink,
-    EntityLinkWriter,
+    EntityLinking,
     EntityProposal,
     RosterEntity,
 )
@@ -119,6 +119,25 @@ class EntityLinkGraph:
 
         return self.store.write(work)
 
+    def holding(self, instance: str, texts: dict[str, str]) -> set[str]:
+        """The notes that still hold the text they were judged on, each taken under its write
+        lock first, so nothing changes them between this read and the writes that follow in the
+        same transaction."""
+        if not texts:
+            return set()
+
+        def work(tx: ManagedTransaction) -> set[str]:
+            rows = query(
+                tx,
+                f"MATCH (n:{self.note} {{instance:$instance}}) WHERE n.note_id IN $ids "
+                "SET n.text = n.text RETURN n.note_id AS id, n.text AS text",
+                instance=instance,
+                ids=sorted(texts),
+            )
+            return {str(row["id"]) for row in rows if texts.get(str(row["id"])) == row["text"]}
+
+        return self.store.write(work)
+
     def attempted(self, instance: str, notes: list[str]) -> None:
         """Rotate notes the model left unanswered behind untouched ones, without retiring them."""
         if not notes:
@@ -161,19 +180,27 @@ RETURN count(DISTINCT n) AS written
 """
 
 
-def link_pending(
-    graph: EntityLinkGraph, writer: EntityLinkWriter, instance: str, limit: int
+def commit_linking(
+    graph: EntityLinkGraph, instance: str, inputs: dict[str, str], linking: EntityLinking
 ) -> dict[str, Any]:
-    """Judge due notes in policy-sized batches and persist; problems are reported, not raised."""
-    notes = graph.pending(instance, limit)
-    report: dict[str, Any] = {"notes": len(notes), "written": 0, "created": [], "problems": []}
-    batch = graph.policy.batch
-    for start in range(0, len(notes), batch):
-        chunk = notes[start : start + batch]
-        linking = writer.judge(chunk, graph.roster(instance))
-        report["created"] += graph.propose(instance, linking.proposals)
-        report["written"] += graph.write(instance, linking.links, linking.model)
-        answered = {link.note for link in linking.links}
-        graph.attempted(instance, [str(n["id"]) for n in chunk if str(n["id"]) not in answered])
-        report["problems"] += list(linking.problems)
-    return report
+    """Write one call's effects, each only for the notes that still hold the very text given to
+    the judge, every input read under its write lock first: the links, a proposed entity only
+    when such a note names it, and the rotation of an unanswered note. A proposal no note names
+    rests on every input, so a batch holding one and any input that changed is deferred whole:
+    nothing is written and its notes stay due."""
+    holding = graph.holding(instance, inputs)
+    stale = sorted(set(inputs) - holding)
+    named = {name for link in linking.links for name in link.proposed}
+    unnamed = [p for p in linking.proposals if p.name not in named]
+    if stale and unnamed:
+        return {"created": [], "written": 0, "deferred": stale}
+    current = tuple(
+        link for link in linking.links if link.note in holding and inputs[link.note] == link.text
+    )
+    backed = {name for link in current for name in link.proposed}
+    proposals = tuple(p for p in linking.proposals if p.name in backed or p in unnamed)
+    created = graph.propose(instance, proposals)
+    written = graph.write(instance, current, linking.model)
+    answered = {link.note for link in linking.links}
+    graph.attempted(instance, [note for note in sorted(holding) if note not in answered])
+    return {"created": created, "written": written, "stale": stale}

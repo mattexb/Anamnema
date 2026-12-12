@@ -4,26 +4,25 @@ import hashlib
 import io
 import json
 import os
-import sys
 
 import pytest
 from pymongo.errors import OperationFailure
+from snapshot_driver import ServedSnapshots
 from test_continuity import continuity as continuity
 from test_continuity import settled, snapshot_text
 from test_ingestion import make_archive
 
-from anamnema import process_start
 from anamnema.cli import main
 from anamnema.continuity import Continuity
 from anamnema.continuity_state import StateFiles
-from anamnema.setup_config import SetupError, load_config
-from anamnema.snapshot_archive import MongoSnapshots, snapshot_archive_policy
+from anamnema.setup_config import SetupError
+from anamnema.snapshot_archive import snapshot_archive_policy
 from anamnema.snapshot_sync import SnapshotSync
 
 
 @pytest.fixture
 def snapshots(disposable_mongo):
-    return MongoSnapshots(make_archive(disposable_mongo), snapshot_archive_policy())
+    return ServedSnapshots(make_archive(disposable_mongo), snapshot_archive_policy())
 
 
 def queued(core, text="First state"):
@@ -188,7 +187,7 @@ def test_batch_limit_leaves_later_snapshot_retryable(continuity, snapshots):
     queued(continuity, "First state")
     queued(continuity, "Second state")
     policy = snapshots.policy.model_copy(update={"batch_size": 1})
-    archive = MongoSnapshots(snapshots.archive, policy)
+    archive = ServedSnapshots(snapshots.archive, policy)
     sync = sync_for(continuity, policy)
     assert sync.preview()["more"] is True
     assert sync.apply(archive)["removed"] == 1
@@ -226,7 +225,7 @@ def test_poison_first_file_does_not_starve_a_one_item_upload_batch(continuity, s
     poison.chmod(0o600)
     assert poison.name < target.name
     policy = snapshots.policy.model_copy(update={"batch_size": 1})
-    archive = MongoSnapshots(snapshots.archive, policy)
+    archive = ServedSnapshots(snapshots.archive, policy)
     sync = sync_for(continuity, policy)
     report = sync.apply(archive)
     assert report["removed"] == report["verified"] == 1
@@ -316,58 +315,4 @@ def test_snapshot_policy_cannot_reuse_native_collection(snapshots):
         update={"collection": snapshots.archive.settings.collections["summary"]}
     )
     with pytest.raises(SetupError, match="must differ"):
-        MongoSnapshots(snapshots.archive, policy)
-
-
-def test_actual_cli_apply_uses_only_fixture_keyring_and_local_mongo(
-    continuity, snapshots, tmp_path, capsys
-):
-    target = queued(continuity)
-    client = snapshots.archive.database.client
-    fixture = tmp_path / "fixture-keyring"
-    uri = f"mongodb://127.0.0.1:{client.address[1]}"
-    fixture.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({uri!r})\n", encoding="utf-8"
-    )
-    fixture.chmod(0o700)
-    setup = load_config().model_dump(mode="json")
-    setup["keyring"]["executable"] = str(fixture)
-    setup["services"]["archive"]["port"] = client.address[1]
-    setup_file = tmp_path / "setup.json"
-    setup_file.write_text(json.dumps(setup), encoding="utf-8")
-    config = tmp_path / "continuity.json"
-    config.write_text(continuity.config.model_dump_json(), encoding="utf-8")
-    archive = tmp_path / "archive.json"
-    settings = snapshots.archive.settings.model_copy(
-        update={"database": snapshots.archive.database.name}
-    )
-    archive.write_text(settings.model_dump_json(), encoding="utf-8")
-    command = [
-        sys.executable,
-        "-m",
-        "anamnema",
-        "continuity",
-        "sync",
-        "--session",
-        "session-one",
-        "--continuity-config",
-        str(config),
-        "--archive-config",
-        str(archive),
-        "--config",
-        str(setup_file),
-        "--apply",
-    ]
-    result = process_start.run(
-        command,
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["removed"] == 1
-    assert not target.exists()
-    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1
+        ServedSnapshots(snapshots.archive, policy)

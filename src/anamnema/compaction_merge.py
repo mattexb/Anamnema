@@ -18,8 +18,6 @@ from typing import Any, cast
 
 from anamnema.briefing_change import Change, RebuildPolicy, changed_since
 from anamnema.briefing_files import BriefFiles
-from anamnema.briefing_select import brief_selector, select_briefing
-from anamnema.graph_store import GraphStore
 from anamnema.setup_config import SetupError
 from anamnema.subjects import Resolved
 
@@ -105,13 +103,14 @@ def plan_of(member: Member, resolver: Resolver | None) -> Plan:
     return Plan(list(dict.fromkeys(keys)), list(dict.fromkeys(close)))
 
 
-def change_of(store: GraphStore, instance: str, member: Member, plan: Plan) -> Change:
-    """How far the member's subject moved since it was built, on the notes its plan holds now."""
-    limit = store.settings.max_items
-    selectors = tuple(brief_selector(key) for key in plan.keys[:limit])
-    if not selectors:
+def change_of(
+    notes_of: Callable[[list[str]], list[dict[str, Any]]], member: Member, plan: Plan
+) -> Change:
+    """How far the member's subject moved since it was built, on the notes its plan's selector
+    keys hold now (``notes_of`` reads them)."""
+    if not plan.keys:
         return changed_since({}, [])
-    return changed_since(member.metadata, select_briefing(store, instance, selectors, limit).notes)
+    return changed_since(member.metadata, notes_of(list(plan.keys)))
 
 
 def keeps_focus(close: list[str], cited: list[str]) -> bool:

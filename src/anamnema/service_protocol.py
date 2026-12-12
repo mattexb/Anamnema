@@ -17,3 +17,10 @@ UNMERGE_ONCE = "unmerge-once"
 CHECK_SERVER_MODEL = "check-server-model"
 REWORD_ONCE = "reword-once"
 REMEMBER_ONCE = "remember-once"
+# fit, project, rating, lessons-stopped, the lesson hand writes, identity and clean.
+GRAPH_COMMANDS = "graph-commands"
+# build-cards and build-lessons on the service's own model, in accepted, drafted and committed
+# steps under one request id.
+MODEL_JOBS = "model-jobs"
+# Picture bytes in bounded chunks: staged uploads published by digest, downloads pinned to one.
+PICTURE_BYTES = "picture-bytes"

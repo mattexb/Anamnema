@@ -5,13 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_identity import _args
+from test_identity import _args, run_identity
 
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
 from anamnema.graph_store import MemoryDenied, query
 from anamnema.identity_boot import read_boot
-from anamnema.identity_store import IdentityStore, run_identity
+from anamnema.identity_store import IdentityStore
 from anamnema.setup_config import SetupError
 
 

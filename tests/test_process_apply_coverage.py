@@ -1,12 +1,12 @@
 """``process --apply`` in this process: refused setups, an empty window and a model credential."""
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from test_extraction import imported
+from test_extraction import SESSION, imported
+from test_extraction import memory_workflow as memory_workflow
 from test_extraction import workflow as workflow
 
 from anamnema.cli import main
@@ -33,17 +33,6 @@ def test_a_backend_other_than_the_local_ones_is_refused_before_any_access(
     assert main(_arguments(workflow)) == 2
     assert "local CPU/Vulkan" in _error(capsys)
     assert workflow["model"].requests == []
-
-
-def test_result_collections_cannot_be_the_archive_collections(
-    workflow: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
-    workflow["execution"]["chunks_collection"] = "conversations"
-    workflow["execution_path"].write_text(json.dumps(workflow["execution"]), encoding="utf-8")
-    workflow["keyring"].unlink()
-    assert main(_arguments(workflow)) == 2
-    assert "overlap archive" in _error(capsys)
-    assert workflow["db"].conversations.count_documents({}) == 0
 
 
 def test_the_model_must_be_an_explicit_regular_file(
@@ -79,12 +68,12 @@ def test_the_model_credential_comes_from_the_keyring_and_is_never_stored(
 ) -> None:
     imported(workflow)
     credential = "fixture-model-credential"
-    host, port = workflow["db"].client.address
-    workflow["keyring"].write_text(
-        f"#!{sys.executable}\nimport sys\n"
-        f"sys.stdout.write({credential!r} if 'models/notes' in sys.argv else 'mongodb://{host}:{port}')\n",
-        encoding="utf-8",
+    # The same fixture keyring, which also answers the model credential.
+    first, rest = workflow["keyring"].read_text(encoding="utf-8").split("\n", 1)
+    asked = (
+        f"if 'models/notes' in sys.argv:\n    sys.stdout.write({credential!r})\n    sys.exit(0)\n"
     )
+    workflow["keyring"].write_text(first + "\nimport sys\n" + asked + rest, encoding="utf-8")
     workflow["execution"].update(
         model_keyring_entry="models/notes", model_keyring_field="credential"
     )
@@ -94,4 +83,4 @@ def test_the_model_credential_comes_from_the_keyring_and_is_never_stored(
     assert credential not in output.out + output.err
     assert workflow["model"].headers
     assert all(h.get("Authorization") == "Bearer " + credential for h in workflow["model"].headers)
-    assert credential not in json.dumps(list(workflow["db"].notes_chunks.find()))
+    assert credential not in json.dumps(list(workflow["db"].notes_chunks.find(SESSION)))

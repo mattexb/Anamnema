@@ -1,7 +1,7 @@
 """Actual Neo4j: links land only on the judged text and never override a person's settled answer."""
 
 import uuid
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from test_graph import note
@@ -9,13 +9,12 @@ from test_graph import note
 from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
-from anamnema.entity_link_graph import EntityLinkGraph, link_pending
+from anamnema.entity_link_graph import EntityLinkGraph
 from anamnema.entity_link_policy import entity_link_policy
 from anamnema.entity_link_writer import (
     EntityAmbiguity,
     EntityLink,
     EntityLinking,
-    EntityLinkWriter,
     EntityProposal,
 )
 
@@ -125,16 +124,3 @@ class _Writer:
         assert [n["id"] for n in notes] == ["note-one"]
         assert roster
         return self.answer
-
-
-def test_link_pending_persists_and_rotates_unanswered_notes(graph: Any, linked: Any) -> None:
-    owner, links, _cards = linked
-    silent = _Writer(EntityLinking((), (), ("note-one: missing entity answer",), "m"))
-    report = link_pending(links, cast(EntityLinkWriter, silent), owner, 10)
-    assert report["written"] == 0
-    assert report["problems"]
-    assert graph.note(owner, "note-one")["entity_link_attempts"] == 1
-    answered = _Writer(EntityLinking((_link(),), (), (), "m"))
-    report = link_pending(links, cast(EntityLinkWriter, answered), owner, 10)
-    assert report == {"notes": 1, "written": 1, "created": [], "problems": []}
-    assert link_pending(links, cast(EntityLinkWriter, answered), owner, 10)["notes"] == 0

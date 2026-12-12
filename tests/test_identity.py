@@ -7,15 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from service_fixtures import remote
 
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
 from anamnema.continuity import Continuity
 from anamnema.continuity_config import ContinuityConfig, continuity_policy
 from anamnema.continuity_state import StateFiles
-from anamnema.graph_store import MemoryConflict, MemoryDenied
 from anamnema.identity_boot import BootFileError, boot_text, export_boot, read_boot
-from anamnema.identity_store import run_identity
 from anamnema.setup_config import SetupError
 
 
@@ -118,8 +117,17 @@ def test_session_start_reads_the_boot_file_or_its_last_good_copy(tmp_path: Path)
 def _args(file: Path, action: str, **given: Any) -> argparse.Namespace:
     fields = {"entity": None, "text": None, "entry": None, "reason": None}
     return argparse.Namespace(
-        instance=given.pop("instance"), action=action, file=file, **{**fields, **given}
+        command="identity",
+        instance=given.pop("instance"),
+        action=action,
+        file=file,
+        **{**fields, **given},
     )
+
+
+def run_identity(args: argparse.Namespace, graph: Any) -> dict[str, Any]:
+    """``anamnema identity`` as the command line runs it: through the service."""
+    return remote(graph, args)
 
 
 def test_add_and_drop_rewrite_the_boot_file_at_once(graph: Any, tmp_path: Path) -> None:
@@ -135,10 +143,10 @@ def test_add_and_drop_rewrite_the_boot_file_at_once(graph: Any, tmp_path: Path) 
     duplicate_add_args = _args(
         path, "add", instance=owner, entity="Assistant", text="I check first."
     )
-    with pytest.raises(MemoryConflict, match="already holds"):
+    with pytest.raises(SetupError, match="HTTP 409"):
         run_identity(duplicate_add_args, graph)
     unknown_entity_args = _args(path, "add", instance=owner, entity="Nobody", text="x")
-    with pytest.raises(MemoryDenied, match="no live entity"):
+    with pytest.raises(SetupError, match="HTTP 403"):
         run_identity(unknown_entity_args, graph)
     dropped = run_identity(
         _args(path, "drop", instance=owner, entry=entry, reason="no longer true"), graph

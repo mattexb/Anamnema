@@ -2,11 +2,13 @@
 
 import uuid
 from dataclasses import replace
+from typing import Any
 
 import pytest
+from archive_seed import import_snapshot
 
 from anamnema.archive_models import Record, Snapshot, canonical
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.ingest_config import archive_settings
 from anamnema.memory_sources import SourceLookup
 from anamnema.processing import Window
@@ -270,3 +272,12 @@ def test_shared_speech_read_keeps_original_numbers(context_archive):
     assert actual == expected
     selected = display.reader.read_records([(8, window.records[8]), (10, window.records[10])])
     assert [row.n for row in selected.rows] == [8, 10]
+
+
+def test_a_window_reference_that_reads_back_differently_is_refused(
+    context_archive: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, window, _, display, _ = context_archive
+    monkeypatch.setattr(display.windows, "load", lambda *_a: None)
+    with pytest.raises(SetupError, match="window reference read-back differs"):
+        display.windows.save(window)

@@ -213,14 +213,14 @@ def test_lessons_stopped_lists_every_lesson_with_a_counterexample(lessons):
     """its vote, and which ones stopped."""
     import argparse
 
-    from anamnema.lesson_cli import run_lessons_stopped
+    from service_fixtures import remote
 
     owner, graph = lessons
     saved(owner, graph)
-    args = argparse.Namespace(instance=owner, lessons_config=None)
-    assert run_lessons_stopped(args, graph.store) == {"voted": 0, "stopped": 0, "lessons": []}
+    args = argparse.Namespace(command="lessons-stopped", instance=owner)
+    assert remote(graph.store, args) == {"voted": 0, "stopped": 0, "lessons": []}
     nominate(owner, graph)
-    shown = run_lessons_stopped(args, graph.store)
+    shown = remote(graph.store, args)
     assert shown["voted"] == 1
     assert shown["stopped"] == 1
     assert shown["lessons"][0]["id"] == "lesson-one"

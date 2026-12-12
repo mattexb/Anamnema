@@ -11,9 +11,18 @@ from anamnema.cli import main
 UNUSED = ("--search-config", "--retrieval-config")
 
 
-def link_options(memory_workflow, model_service, tmp_path):
+def link_options(memory_workflow, model_service, tmp_path, serve_args=()):
     owner, _, engine, encoder, _, _, _, archive = memory_workflow
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        owner,
+        engine,
+        encoder,
+        archive,
+        tmp_path,
+        model_service.port,
+        typed=True,
+        serve_args=serve_args,
+    )
     kept: list[str] = []
     skip = False
     for value in options:
@@ -45,24 +54,26 @@ def test_a_dry_run_counts_the_due_notes_and_writes_nothing(
     assert owner
 
 
-def test_apply_without_a_model_file_is_refused(memory_workflow, model_service, tmp_path, capsys):
-    _, options = link_options(memory_workflow, model_service, tmp_path)
-    assert main(["link-entities", "--apply", *options]) == 2
-    assert "requires --model-file" in capsys.readouterr().err
-
-
-def test_apply_judges_the_due_note_and_leaves_none_due(
+def test_apply_without_a_model_file_is_refused_by_a_service_without_one(
     memory_workflow, model_service, tmp_path, capsys
 ):
     _, options = link_options(memory_workflow, model_service, tmp_path)
+    assert main(["link-entities", "--apply", *options]) == 2
+    assert "no model" in capsys.readouterr().err
+    assert not model_service.calls
+
+
+def test_a_client_with_no_model_links_on_the_service_model(
+    memory_workflow, model_service, tmp_path, capsys
+):
+    """The client names no model file: `anamnema serve`, given the entity model, judges."""
+    serve_args = ("--entity-links-model-file", str(model_service.model_file))
+    _, options = link_options(memory_workflow, model_service, tmp_path, serve_args)
     row = {"entities": [], "ambiguous": [], "new": []}
     model_service.chat_replies.append(completion(json.dumps({"links": {"n1": row}})))
-    arguments = ["link-entities", "--apply", "--model-file", str(model_service.model_file)]
-    assert main([*arguments, *options]) == 0
+    assert main(["link-entities", "--apply", *options]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["mode"] == "apply"
-    assert report["notes"] == 1
-    assert report["problems"] == []
-    print("REPORT", report)
+    assert report["mode"] == "apply" and report["notes"] == 1 and report["status"] == "complete"
+    assert report["written"] == 1
     assert main(["link-entities", *options]) == 0
-    print("DRY", capsys.readouterr().out)
+    assert json.loads(capsys.readouterr().out)["due"] == 0

@@ -1,19 +1,16 @@
 """The cleanup pass over stored notes."""
 
-import argparse
 import uuid
 from typing import Any
 
 import pytest
 
-from anamnema.clean_cli import run_clean
 from anamnema.graph_store import query
 from anamnema.memory_models import MemoryNote
 from anamnema.merge_judge import MergeJudge, Verdict
 from anamnema.merge_policy import merge_policy
 from anamnema.note_clean import grown, plan, run
 from anamnema.note_clean_graph import CleanGraph, clean_policy
-from anamnema.retrieval_config import load_retrieval
 
 SAME = (1.0, 0.0, 0.0, 0.0)
 OTHER = (0.0, 0.0, 1.0, 0.0)
@@ -152,29 +149,3 @@ def test_the_grown_groups_count_from_the_last_pass(stored: Any) -> None:
     assert graph.last_sizes() == {}
     graph.record_pass({"subjects": []}, {"a": 5})
     assert graph.last_sizes() == {"a": 5}
-
-
-def test_the_command_plans_lists_and_undoes(stored: Any) -> None:
-    instance, graph = stored
-    common = {"instance": instance, "apply": False, "list": False, "undo": None, "reason": None}
-    args = argparse.Namespace(
-        **common,
-        subject=["note:old", "note:new"],
-        clean_config=None,
-        merge_config=None,
-        merge_model_file=None,
-        extraction_config=None,
-    )
-    planned = run_clean(args, graph.store, load_retrieval().characters_per_token)
-    assert planned["pairs_to_judge"] == 1
-    assert not planned["applied"]
-    assert "Nothing was changed" in planned["line"]
-    listed = run_clean(argparse.Namespace(**{**common, "list": True}), graph.store, 4)
-    assert listed == {"marked": 0, "repeats": []}
-    namespace = argparse.Namespace(**{**common, "undo": "new"})
-    with pytest.raises(Exception, match="reason"):
-        run_clean(namespace, graph.store, 4)
-    undo = {**common, "undo": "new", "reason": "fixture"}
-    undo_namespace = argparse.Namespace(**undo)
-    with pytest.raises(Exception, match="not marked"):
-        run_clean(undo_namespace, graph.store, 4)

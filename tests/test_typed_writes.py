@@ -60,6 +60,8 @@ class Gateway:
     def __init__(self, ports: dict[str, int], target: str) -> None:
         self.ports, self.target = ports, target
         self.lose = False
+        # With ``lose``, only the answers of this path are lost; None loses every answer.
+        self.lose_only: str | None = None
         self.status: int | None = None
         self.version: str | None = None
         self.forwarded: list[str] = []
@@ -89,7 +91,7 @@ class Gateway:
         payload, version = answer.read(), answer.getheader(API_HEADER)
         upstream.close()
         self.forwarded.append(f"{handler.command} {handler.path} -> {self.target}")
-        if self.lose:
+        if self.lose and (self.lose_only is None or handler.path == self.lose_only):
             handler.close_connection = True
             handler.connection.close()
             return

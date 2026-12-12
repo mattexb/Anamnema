@@ -13,7 +13,6 @@ adds its own pid and start time just before it execs the worker. The parent rele
 after the folders are gone.
 """
 
-import fcntl
 import json
 import os
 import secrets
@@ -26,6 +25,7 @@ from typing import Any, Self, cast
 
 from pydantic import Field, model_validator
 
+from anamnema.file_lock import posix_lock
 from anamnema.private_files import PrivateFiles, PrivateStateBusy
 from anamnema.setup_config import SetupError, StrictModel
 
@@ -101,6 +101,7 @@ def locked(records: Path, wait_seconds: float) -> Generator[None]:
         deadline = time.monotonic() + wait_seconds
         while True:
             try:
+                fcntl = posix_lock("the worker registry")
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError as exc:

@@ -17,6 +17,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -24,7 +25,7 @@ from pydantic import Field, JsonValue
 
 from anamnema.archive_models import canonical, digest
 from anamnema.concepts import Vocabulary
-from anamnema.graph_store import GraphStore, query
+from anamnema.graph_store import GraphStore, MemoryDenied, query
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import (
     NOTE_FIELDS,
@@ -376,11 +377,31 @@ def survivor_of(lessons: list[dict[str, Any]]) -> str:
         lessons,
         key=lambda item: (
             -len(item["episodes"]),
-            str(item.get("created_at")),
+            created_order(item.get("created_at")),
             str(item["lesson_id"]),
         ),
     )
     return str(ordered[0]["lesson_id"])
+
+
+CREATED = re.compile(r"^(?P<head>[^.]+?)(?:\.(?P<fraction>\d+))?(?P<zone>Z|[+-]\d\d:\d\d)$")
+NANOSECONDS = 9
+
+
+def created_order(value: object) -> tuple[datetime, int]:
+    """A creation time in time order, to the nanosecond the graph keeps. The graph's text drops
+    trailing fractional zeros, so the text itself does not sort as the time does. A time that
+    cannot be read sorts last."""
+    found = CREATED.match(str(value)) if value is not None else None
+    if found is None:
+        return datetime.max.replace(tzinfo=UTC), 0
+    zone = "+00:00" if found["zone"] == "Z" else found["zone"]
+    try:
+        whole = datetime.fromisoformat(found["head"] + zone)
+    except ValueError:
+        return datetime.max.replace(tzinfo=UTC), 0
+    fraction = (found["fraction"] or "").ljust(NANOSECONDS, "0")[:NANOSECONDS]
+    return whole, int(fraction)
 
 
 @dataclass(frozen=True)
@@ -394,17 +415,14 @@ class MergeServices:
     rows: Callable[[str], list[str]]
 
 
-def merge_lessons(
+def merge_plan(
     services: MergeServices,
     instance: str,
     limit: int | None = None,
     given: list[list[str]] | None = None,
-    write: bool = True,
-) -> dict[str, Any]:
-    """Group the lessons by closeness (or judge the ``given`` groups of lesson ids), judge the
-    groups in calls of at most ``batch_notes`` notes, and write every merge (``write`` false: a
-    dry run that judges and checks the same way and changes nothing). ``limit`` caps the groups
-    judged."""
+) -> tuple[int, list[list[list[dict[str, Any]]]]]:
+    """The groups found, and the lessons of the groups judged (the ``given`` groups of lesson
+    ids, or groups by closeness, at most ``limit``) in calls of at most ``batch_notes`` notes."""
     policy = services.merger.policy
     if given:
         groups = [sorted(set(group)) for group in given if len(set(group)) > 1]
@@ -414,7 +432,7 @@ def merge_lessons(
     found = len(groups)
     groups = groups[:limit] if limit is not None else groups
     graph = LessonGraph(services.store)
-    calls: list[dict[str, Any]] = []
+    batches: list[list[list[dict[str, Any]]]] = []
     batch: list[list[dict[str, Any]]] = []
     batch_notes = 0
     for ids in groups:
@@ -423,13 +441,31 @@ def merge_lessons(
             raise SetupError(f"group {ids}: a lesson is already merged")
         size = sum(len(x["episodes"]) for x in lessons)
         if batch and batch_notes + size > policy.batch_notes:
-            calls.append(_judge_and_write(services, instance, batch, write))
+            batches.append(batch)
             batch, batch_notes = [], 0
         batch.append(lessons)
         batch_notes += size
     if batch:
-        calls.append(_judge_and_write(services, instance, batch, write))
-    return {"groups_found": found, "groups_judged": len(groups), "calls": calls}
+        batches.append(batch)
+    return found, batches
+
+
+def merge_lessons(
+    services: MergeServices,
+    instance: str,
+    limit: int | None = None,
+    given: list[list[str]] | None = None,
+    write: bool = True,
+) -> dict[str, Any]:
+    """Judge the planned groups (``merge_plan``) call by call and write every merge (``write``
+    false: a dry run that judges and checks the same way and changes nothing)."""
+    found, batches = merge_plan(services, instance, limit, given)
+    calls = [_judge_and_write(services, instance, batch, write) for batch in batches]
+    return {
+        "groups_found": found,
+        "groups_judged": sum(len(batch) for batch in batches),
+        "calls": calls,
+    }
 
 
 def merge_born(services: MergeServices, instance: str, born: dict[str, int]) -> dict[str, Any]:
@@ -494,45 +530,56 @@ def _stored(graph: LessonGraph, instance: str, identity: str) -> dict[str, Any]:
     }
 
 
-def _judge_and_write(
-    services: MergeServices, instance: str, groups: list[list[dict[str, Any]]], write: bool
-) -> dict[str, Any]:
-    """Judge these groups and, with ``write``, store every merge."""
+def judge_batch(
+    services: MergeServices, instance: str, groups: list[list[dict[str, Any]]]
+) -> tuple[MergeJudgement, dict[str, dict[str, Any]]]:
+    """One judge call over these groups, and the notes exactly as the judge saw them."""
     note_ids = sorted({e["note"] for g in groups for x in g for e in x["episodes"]})
     notes = {n: services.store.note(instance, n) for n in note_ids}
     rows = {n: services.rows(n) for n in note_ids}
-    judgement = services.merger.judge(groups, notes, rows)
-    by_id = {str(x["lesson_id"]): x for g in groups for x in g}
-    written: list[dict[str, Any]] = []
-    for merge in judgement.merges:
-        joined = [by_id[i] for i in merge.lessons]
-        keep = survivor_of(joined)
-        absorbed = [i for i in merge.lessons if i != keep]
-        if write:
-            _commit_merge(services, instance, merge, joined, judgement.model)
-        handwritten = sorted(
+    return services.merger.judge(groups, notes, rows), notes
+
+
+def merge_report(
+    merge: Merge, joined: list[dict[str, Any]], notes: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """What one merge does, as a pass reports it."""
+    keep = survivor_of(joined)
+    return {
+        "kept": keep,
+        "absorbed": [i for i in merge.lessons if i != keep],
+        "before": {str(x["lesson_id"]): x["statement"] for x in joined},
+        "statement": merge.statement,
+        "routes": [r.model_dump(mode="json") for r in merge.routes],
+        "status": merge.status,
+        "reason": merge.reason,
+        "discrepancies": [{"note": n, "source_says": r} for n, r in merge.discrepancies],
+        "handwritten_flagged": sorted(
             e["note"]
             for x in joined
             for e in x["episodes"]
             if notes.get(e["note"], {}).get("capture_origin")
-        )
-        written.append(
-            {
-                "kept": keep,
-                "absorbed": absorbed,
-                "before": {str(x["lesson_id"]): x["statement"] for x in joined},
-                "statement": merge.statement,
-                "routes": [r.model_dump(mode="json") for r in merge.routes],
-                "status": merge.status,
-                "reason": merge.reason,
-                "discrepancies": [{"note": n, "source_says": r} for n, r in merge.discrepancies],
-                "handwritten_flagged": handwritten,
-            }
-        )
+        ),
+    }
+
+
+def _judge_and_write(
+    services: MergeServices, instance: str, groups: list[list[dict[str, Any]]], write: bool
+) -> dict[str, Any]:
+    """Judge these groups and, with ``write``, store every merge."""
+    judgement, notes = judge_batch(services, instance, groups)
+    by_id = {str(x["lesson_id"]): x for g in groups for x in g}
+    written: list[dict[str, Any]] = []
+    for merge in judgement.merges:
+        joined = [by_id[i] for i in merge.lessons]
+        if write:
+            ready = prepare(services, instance, merge, (joined, notes), judgement.model)
+            write_prepared(services.store, instance, ready)
+        written.append(merge_report(merge, joined, notes))
     return {
         "groups": len(groups),
         "lessons": sum(len(g) for g in groups),
-        "notes": len(note_ids),
+        "notes": len(notes),
         "merges": written,
         "problems": judgement.problems,
         "model": judgement.model,
@@ -546,10 +593,12 @@ def _merge_judgement(
     merge: Merge,
     kept: dict[str, Any],
     joined: list[dict[str, Any]],
-    model: str,
+    seen: tuple[dict[str, dict[str, Any]], str],
 ) -> LessonJudgement:
     """The kept lesson rewritten with the merge's content and every joined lesson's episodes,
-    its embedding computed, before any transaction opens."""
+    its embedding computed, before any transaction opens. Each note's token is taken from the
+    note as the judge saw it, so a note edited since refuses the write."""
+    notes, model = seen
     episodes: dict[str, LessonEpisode] = {}
     for lesson in joined:
         for stored in lesson["episodes"]:
@@ -574,7 +623,9 @@ def _merge_judgement(
         episodes=tuple(episodes.values()),
     )
     tokens = {
-        note: digest({f: services.store.note(instance, note)[f] for f in NOTE_FIELDS})
+        note: digest(
+            {f: (notes.get(note) or services.store.note(instance, note))[f] for f in NOTE_FIELDS}
+        )
         for note in episodes
     }
     return LessonJudgement(
@@ -584,36 +635,82 @@ def _merge_judgement(
     )
 
 
-def _commit_merge(
+class PreparedMerge(StrictModel):
+    """One merge ready to write: the kept lesson, every joined lesson at the revision judged,
+    the kept lesson's new version, and the absorb's reason and the discrepancies found. A job
+    saves it as JSON and writes it later."""
+
+    keep: str
+    held: dict[str, int]
+    judgement: LessonJudgement
+    reason: str
+    discrepancies: tuple[tuple[str, str], ...]
+
+
+def prepare(
     services: MergeServices,
     instance: str,
     merge: Merge,
-    joined: list[dict[str, Any]],
+    seen: tuple[list[dict[str, Any]], dict[str, dict[str, Any]]],
     model: str,
-) -> None:
+) -> PreparedMerge:
+    """The merge's writes worked out before any transaction: the kept lesson's new version, its
+    embedding, and the tokens of the notes as the judge saw them."""
+    joined, notes = seen
+    keep = survivor_of(joined)
+    by_id = {str(x["lesson_id"]): x for x in joined}
+    judgement = _merge_judgement(services, instance, merge, by_id[keep], joined, (notes, model))
+    return PreparedMerge(
+        keep=keep,
+        held={i: int(x["revision"]) for i, x in by_id.items()},
+        judgement=judgement,
+        reason=merge.reason,
+        discrepancies=merge.discrepancies,
+    )
+
+
+def still_judged(store: GraphStore, instance: str, ready: PreparedMerge) -> bool:
+    """Whether every joined lesson is still at the revision judged and every note still as the
+    judge saw it; read before the merge's locks, which check the same again."""
+    graph = LessonGraph(store)
+    for identity, revision in ready.held.items():
+        try:
+            lesson = graph.get(instance, identity, current=False)
+        except MemoryDenied:  # gone; a store that cannot answer fails the commit instead
+            return False
+        if lesson.get("status") in (RETIRED, MERGED) or int(lesson["revision"]) != revision:
+            return False
+    for identity, token in ready.judgement.source_tokens.items():
+        try:
+            note = store.note(instance, identity)
+        except MemoryDenied:
+            return False
+        if digest({f: note[f] for f in NOTE_FIELDS}) != token:
+            return False
+    return True
+
+
+def write_prepared(store: GraphStore, instance: str, ready: PreparedMerge) -> None:
     """One merge, all or nothing (Elian, 2026-12-04): every joined lesson locked in one order
     and held at the revision it was judged at, the kept lesson's write with its own source and
     revision guards, the absorbs and the discrepancy flags, in one transaction. A lesson revised,
-    retired or merged by anyone since the judge read it refuses the whole merge, and the other
-    writer's change stands."""
-    keep = survivor_of(joined)
-    by_id = {str(x["lesson_id"]): x for x in joined}
-    absorbed = {i: int(by_id[i]["revision"]) for i in merge.lessons if i != keep}
-    graph = LessonGraph(services.store)
-    judgement = _merge_judgement(services, instance, merge, by_id[keep], joined, model)
-    graph.checked(instance, judgement)
-    settings = services.store.settings
+    retired or merged by anyone since the judge read it, or a note edited since, refuses the
+    whole merge, and the other writer's change stands."""
+    graph = LessonGraph(store)
+    graph.checked(instance, ready.judgement)
+    settings = store.settings
+    absorbed = {i: r for i, r in ready.held.items() if i != ready.keep}
+    model = ready.judgement.model
 
     def work(tx: Any) -> None:
-        held = {i: int(x["revision"]) for i, x in by_id.items()}
-        _hold_in(tx, settings, instance, held)
-        graph.write_judgement_in(tx, instance, judgement)
-        _absorb_in(tx, settings, instance, keep, absorbed, merge.reason, model)
-        if merge.discrepancies:
-            _flag_in(tx, settings, instance, keep, merge.discrepancies)
-        _release_in(tx, settings, instance, list(held))
+        _hold_in(tx, settings, instance, ready.held)
+        graph.write_judgement_in(tx, instance, ready.judgement)
+        _absorb_in(tx, settings, instance, ready.keep, absorbed, ready.reason, model)
+        if ready.discrepancies:
+            _flag_in(tx, settings, instance, ready.keep, ready.discrepancies)
+        _release_in(tx, settings, instance, list(ready.held))
 
-    services.store.write(work)
+    store.write(work)
 
 
 def _hold_in(tx: Any, s: Any, instance: str, judged: dict[str, int]) -> None:

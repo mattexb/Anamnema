@@ -26,11 +26,12 @@ class CaptureDeployment(StrictModel):
     growth_judge_config: Path | None = None
     growth_config: Path | None = None
     cards_config: Path | None = None
-    # With a lesson model, the worker places a capture's own advice notes in lessons right
-    # after the capture; without one they wait for the finishing chain.
-    lesson_model_file: Path | None = None
     extraction_config: Path | None = None
     lessons_config: Path | None = None
+    # The memory service a capture is archived and stored through, and whose models place its
+    # own advice notes in lessons right after it; its submission journal lives under
+    # ``state_root``.
+    service_config: Path | None = None
 
     @model_validator(mode="after")
     def explicit_paths(self) -> Self:
@@ -46,9 +47,9 @@ class CaptureDeployment(StrictModel):
                 self.growth_judge_config,
                 self.growth_config,
                 self.cards_config,
-                self.lesson_model_file,
                 self.extraction_config,
                 self.lessons_config,
+                self.service_config,
             )
             if p is not None
         ]

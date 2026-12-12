@@ -5,7 +5,6 @@ import json
 import pytest
 from extraction_fixtures import completion
 from test_graph import note
-from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 
 from anamnema.cli import main
@@ -117,28 +116,6 @@ def test_naming_cli_preview_needs_no_config_or_services(tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["subjects_judged"] is False
     assert result["graph_written"] is False
-
-
-def test_actual_naming_cli_names_and_then_resumes_without_generation(
-    memory_workflow, model_service, tmp_path, capsys
-):
-    owner, _, engine, encoder, _, _, _, archive = memory_workflow
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
-    answer(model_service)
-    arguments = [
-        "name-notes",
-        "--pending",
-        "--apply",
-        "--model-file",
-        str(model_service.model_file),
-        *options,
-    ]
-    assert main(arguments) == 0
-    assert json.loads(capsys.readouterr().out)["stored"] == 1
-    calls = len(model_service.calls)
-    assert main(arguments) == 0
-    assert json.loads(capsys.readouterr().out)["calls"] == []
-    assert len(model_service.calls) == calls
 
 
 def test_missing_source_note_does_not_block_healthy_batch_or_starve_fresh_notes(naming_workflow):

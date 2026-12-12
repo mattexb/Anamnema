@@ -10,13 +10,7 @@ import pytest
 from test_marked_capture import record
 from test_memory_workflow import memory_workflow as memory_workflow
 
-from anamnema.capture_cli import (
-    CaptureInput,
-    add_capture_arguments,
-    grow_capture,
-    prepare_capture,
-    store_capture,
-)
+from anamnema.capture_cli import add_capture_arguments, card_grower, prepare_capture
 from anamnema.capture_selection import CaptureSelection
 from anamnema.marked_capture import capture_policy
 from anamnema.memory_config import load_memory
@@ -85,30 +79,6 @@ def test_a_pinned_selection_is_valid_owned_and_never_mixed_with_a_moving_mode(tm
         prepare_capture(foreign_selection_args)
 
 
-def test_an_empty_capture_stores_nothing_and_opens_no_service(tmp_path: Path):
-    path = transcript(tmp_path, "fixture", ("ordinary prose", {}))
-    prepared = prepare_capture(arguments(path, "fixture", "--apply"))
-    preview = store_capture(prepared, None, None, None, None)
-    assert preview["mode"] == "apply"
-    assert preview["marks"] == 0
-    assert preview["sources_verified"] is False
-    assert preview["graph_written"] is False
-
-
-def test_marked_lines_are_archived_and_stored_as_notes(memory_workflow: Any, tmp_path: Path):
-    instance, _, engine, _, _, _, _, archive = memory_workflow
-    path = transcript(tmp_path, instance, ("fact(Project): Keep a source-backed fact.", {}))
-    prepared = prepare_capture(arguments(path, instance, "--apply"))
-    done = store_capture(prepared, archive, engine.store, engine.sources, engine.encoder)
-    assert done["mode"] == "apply"
-    assert done["sources_verified"] is True
-    assert done["graph_written"] is True
-    assert done["inserted"] == 1
-    again = store_capture(prepared, archive, engine.store, engine.sources, engine.encoder)
-    assert again["inserted"] == 0
-    assert again["graph_written"] is False
-
-
 def judge_config(folder: Path) -> Path:
     executable = folder / "judge-tool"
     executable.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -121,35 +91,15 @@ def judge_config(folder: Path) -> Path:
     return path
 
 
-def grown(graph: Any, tmp_path: Path, *, config: Path | None, stored: list[str]) -> Any:
-    rows = (
-        ("fact: Said before any prompt.", {}),
-        ("Next prompt.", {"type": "user", "uuid": "prompt-uuid"}),
-        ("fact: Said inside a turn.", {"uuid": "agent-uuid"}),
-    )
-    path = transcript(tmp_path, "fixture", *rows)
-    prepared = prepare_capture(arguments(path, "fixture"))
-    assert isinstance(prepared, CaptureInput)
-    assert len(prepared.marks) == 2
-    args = arguments(path, "fixture", growth_judge_config=config, growth_config=None)
-    return grow_capture(args, prepared, graph, stored)
-
-
-def test_card_growth_needs_a_judge_a_capture_and_stored_notes(graph: Any, tmp_path: Path):
-    assert grown(graph, tmp_path, config=None, stored=["note-one"]) == []
-    assert grown(graph, tmp_path, config=judge_config(tmp_path), stored=[]) == []
-
-
-def test_a_growth_judge_configuration_that_cannot_be_read_is_refused(graph: Any, tmp_path: Path):
-    with pytest.raises(SetupError, match="growth judge configuration cannot be read"):
-        grown(graph, tmp_path, config=tmp_path / "absent.json", stored=["note-one"])
+def test_card_growth_needs_a_judge_and_refuses_one_it_cannot_read(tmp_path: Path):
+    """The growth judge ``serve --growth-judge-config`` names: none without one, and a file
+    that cannot be read or validated is refused, never taken as no judge."""
+    path = transcript(tmp_path, "fixture", ("fact: A fact.", {}))
+    args = arguments(path, "fixture", growth_config=None)
+    assert card_grower(args, None) is None
+    assert card_grower(args, judge_config(tmp_path)) is not None
     broken = tmp_path / "broken.json"
     broken.write_text("{not json", encoding="utf-8")
-    with pytest.raises(SetupError, match="growth judge configuration cannot be read"):
-        grown(graph, tmp_path, config=broken, stored=["note-one"])
-
-
-def test_marks_without_an_entity_grow_no_card_whether_or_not_a_prompt_opened_their_turn(
-    graph: Any, tmp_path: Path
-):
-    assert grown(graph, tmp_path, config=judge_config(tmp_path), stored=["note-one"]) == []
+    for config in (tmp_path / "absent.json", broken):
+        with pytest.raises(SetupError, match="growth judge configuration cannot be read"):
+            card_grower(args, config)

@@ -2,11 +2,9 @@
 
 import json
 import sys
-from pathlib import Path
 
 import pytest
 from test_graph import note
-from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 from test_native_judge import judge as judge
 from test_native_judge import reply, success
@@ -110,45 +108,12 @@ def test_brief_cli_preview_and_missing_judge_never_open_infrastructure(tmp_path,
     ]
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["model_called"] is False
-    assert main([*args, "--apply"]) == 2
-    assert "judge-config" in json.loads(capsys.readouterr().err)["error"]
+    # Without a judge of its own the apply belongs to the memory service, which this
+    # test does not configure: refused before anything is sent or written.
+    absent = ["--service-config", str(tmp_path / "absent-service.json")]
+    assert main([*args, "--apply", *absent]) == 2
+    assert "service configuration" in json.loads(capsys.readouterr().err)["error"]
     assert not root.exists()
-
-
-@pytest.mark.parametrize("status", ["ready", "failed"])
-def test_actual_brief_cli_preserves_reports_and_failure_exit(
-    memory_workflow, judge, tmp_path, capsys, status
-):
-    owner, _, engine, encoder, _, _, _, archive = memory_workflow
-    identity = engine.search(owner, "retention")["notes"][0]["id"]
-    options = _cli_options(owner, engine, encoder, archive, tmp_path)
-    request = tmp_path / "request.json"
-    request.write_text(
-        json.dumps(
-            {"subject": "fixture retention", "selectors": [{"kind": "note", "value": identity}]}
-        ),
-        encoding="utf-8",
-    )
-    deployment = tmp_path / "judge.json"
-    deployment.write_text(judge.config.model_dump_json(), encoding="utf-8")
-    reply(judge, success(structured_output=answer(), is_error=status == "failed"))
-    result = main(
-        [
-            "brief",
-            "--request",
-            str(request),
-            "--briefing-root",
-            str(tmp_path / "output"),
-            "--judge-config",
-            str(deployment),
-            "--apply",
-            *options,
-        ]
-    )
-    assert result == (0 if status == "ready" else 2)
-    report = json.loads(capsys.readouterr().out)
-    assert report["status"] == status
-    assert all(Path(path).is_file() for path in report["pages"])
 
 
 @pytest.mark.parametrize("mode", ["valid", "combine-fails", "combine-drops-citation"])

@@ -14,7 +14,6 @@ assistant counts every turn of every session in one file, which is the clock a v
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import tempfile
@@ -22,6 +21,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
+
+from anamnema.file_lock import posix_lock
 
 TURNS_FILE = "review-turns.json"
 LOCK_FILE = "review-turns.lock"
@@ -72,6 +73,7 @@ def _locked(folder: Path) -> Generator[None]:
     """
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / LOCK_FILE).open("w", encoding="utf-8") as handle:
+        fcntl = posix_lock("the review pace")
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             yield

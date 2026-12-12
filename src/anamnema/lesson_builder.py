@@ -1,12 +1,13 @@
 """Source-backed lesson aggregation and correction rebuild through the shared public core."""
 
+import json
 import logging
 from collections.abc import Callable
 from typing import Any
 
 from anamnema.concept_store import ConceptStore
 from anamnema.concepts import concept_of
-from anamnema.graph_store import MemoryDenied
+from anamnema.graph_store import MemoryConflict, MemoryDenied
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonDocument, LessonJudgement, LessonWrite, lesson_text
 from anamnema.lesson_roads import LessonRoads
@@ -52,22 +53,54 @@ class LessonBuilder:
         self, instance: str, identities: tuple[str, ...], *, rejudge: bool = False
     ) -> dict[str, Any]:
         """Aggregate a bounded explicit batch next to owned current semantic candidates."""
+        draft = self.draft_build(instance, identities, rejudge=rejudge)
+        result = self.commit(instance, draft)
+        new = set(draft["new"])
+        born = {w["lesson"]: int(w["version"]) for w in result["lessons"] if w["lesson"] in new}
+        # The birth merge of the lessons just made; one that cannot run never stops the build.
+        if self.birth is None or not born:
+            return result
+        try:
+            return {"born_with_twins": self.birth(instance, born), **result}
+        except (SetupError, MemoryDenied) as error:
+            return {"born_with_twins": {"error": str(error)}, **result}
+
+    def draft_build(
+        self,
+        instance: str,
+        identities: tuple[str, ...],
+        *,
+        rejudge: bool = False,
+        tokens: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """The model's judgement of a batch, as JSON ready to commit; nothing is written. The
+        judgement carries the revisions and source tokens it was made from, so the commit
+        refuses it once a lesson or a source changed. With ``tokens``, the notes read for the
+        judge must carry exactly those tokens, checked on that same read before the model runs.
+
+        Raises:
+            MemoryConflict: When a note read differs from its token in ``tokens``.
+        """
         if type(rejudge) is not bool:
             raise SetupError("lesson rejudge must be a boolean")
         selected = identities if rejudge else self.graph.pending(instance, identities)
         already = [identity for identity in identities if identity not in selected]
+        report: dict[str, Any] = {
+            "kind": "build",
+            "judgement": None,
+            "new": [],
+            "unresolved": [],
+            "held_back": [],
+            "already_judged": already,
+            "model": self.writer.identity,
+        }
         if not selected:
-            return {
-                "status": "success",
-                "lessons": [],
-                "unresolved": [],
-                "held_back": [],
-                "already_judged": already,
-                "model": self.writer.identity,
-            }
+            return report
         notes, held = self._inputs(instance, selected)
         if not notes:
             raise SetupError("lesson batch has no eligible evidence; nothing generated")
+        if tokens is not None and any(tokens.get(n["note"]) != n["token"] for n in notes):
+            raise MemoryConflict("a note changed since the build was asked; nothing applied")
         count = self.writer.policy.candidates
         vectors = self.encoder.encode([note["text"] for note in notes], passage=False)
         ranked = [self.search.candidates(instance, vector, count) for vector in vectors]
@@ -82,38 +115,64 @@ class LessonBuilder:
         # A note whose lesson was refused stays pending, to be judged again next time.
         waiting = set(judged.retry)
         settled = [note for note in notes if str(note["note"]) not in waiting]
-        written = (
-            self._write(instance, judged.lessons, settled, pending_only=not rejudge)
-            if settled
-            else []
-        )
-        new = {item.id for item in judged.lessons if item.revision == 0}
-        born = {w["lesson"]: int(w["version"]) for w in written if w["lesson"] in new}
+        if settled:
+            judgement = self._judgement(judged.lessons, settled, pending_only=not rejudge)
+            report["judgement"] = judgement.model_dump(mode="json")
         return {
-            **self._born(instance, born),
-            "status": "success",
-            "lessons": written,
+            **report,
+            "new": [item.id for item in judged.lessons if item.revision == 0],
             "unresolved": judged.unresolved,
             "judge_again": judged.retry,
             "problems": judged.problems,
             **self._proposal_report(judged),
             "held_back": held,
-            "model": self.writer.identity,
-            "already_judged": already,
         }
 
-    def _born(self, instance: str, born: dict[str, int]) -> dict[str, Any]:
-        """The birth merge of ``born``, reported; one that cannot run never stops the build."""
-        if self.birth is None or not born:
-            return {}
-        try:
-            return {"born_with_twins": self.birth(instance, born)}
-        except (SetupError, MemoryDenied) as error:
-            return {"born_with_twins": {"error": str(error)}}
+    def commit(
+        self, instance: str, draft: dict[str, Any], graph: LessonGraph | None = None
+    ) -> dict[str, Any]:
+        """Write a drafted judgement in one transaction, refused when a lesson's revision or a
+        source token moved since the draft; the report as the build or rebuild gives it.
+        ``graph`` is this builder's graph bound to a transaction the caller holds."""
+        written: list[dict[str, Any]] = []
+        if draft["judgement"] is not None:
+            judgement = LessonJudgement.model_validate_json(json.dumps(draft["judgement"]))
+            versions = (graph or self.graph).write_judgement(instance, judgement)
+            written = [
+                {"lesson": item.lesson.id, "version": version}
+                for item, version in zip(judgement.lessons, versions, strict=True)
+            ]
+        report = {k: v for k, v in draft.items() if k not in ("kind", "judgement")}
+        if draft["kind"] == "rebuild":
+            return {**report, "status": "success", "written": written}
+        return {**report, "status": "success", "lessons": written}
 
-    def rebuild(self, instance: str, identity: str) -> dict[str, Any]:
-        """Regenerate the named lesson from current owned evidence, not old generated text."""
+    def rebuild(
+        self,
+        instance: str,
+        identity: str,
+        draft: dict[str, Any] | None = None,
+        graph: LessonGraph | None = None,
+    ) -> dict[str, Any]:
+        """Regenerate the named lesson from current owned evidence, not old generated text;
+        with ``draft``, commit that one, made earlier, through ``graph`` when given."""
+        if draft is None:
+            draft = self.draft_rebuild(instance, identity)
+        return self.commit(instance, draft, graph)
+
+    def draft_rebuild(
+        self, instance: str, identity: str, revision: int | None = None
+    ) -> dict[str, Any]:
+        """The model's new version of one lesson, as JSON ready to commit; nothing is written.
+        With ``revision``, the lesson read for the judge must be at it, checked on that same
+        read before the model runs.
+
+        Raises:
+            MemoryConflict: When the lesson read is not at ``revision``.
+        """
         old = self.graph.get(instance, identity, current=False)
+        if revision is not None and int(old["revision"]) != revision:
+            raise MemoryConflict("the lesson changed since the rebuild was asked; nothing applied")
         identities = tuple(item["note"] for item in old["episodes"])
         notes, held = self._inputs(instance, identities, retained=True)
         if not notes:
@@ -128,11 +187,11 @@ class LessonBuilder:
             raise SetupError(
                 "lesson rebuild proposed additional lessons; explicit aggregation required"
             )
-        written = self._write(instance, target, notes)
         return {
+            "kind": "rebuild",
+            "judgement": self._judgement(target, notes).model_dump(mode="json"),
+            "new": [],
             "lesson": identity,
-            "status": "success",
-            "written": written,
             "unresolved": unresolved,
             **self._proposal_report(judged),
             "held_back": held,
@@ -260,14 +319,13 @@ class LessonBuilder:
             notes.append(self._note_source(instance, identity))
         return notes, held
 
-    def _write(
+    def _judgement(
         self,
-        instance: str,
         proposed: list[JudgedLesson],
         notes: list[dict[str, Any]],
         *,
         pending_only: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> LessonJudgement:
         texts = [
             lesson_text(item.content.statement, item.content.mechanism, item.content.routes)
             for item in proposed
@@ -287,7 +345,7 @@ class LessonBuilder:
             for item, vector in zip(proposed, vectors, strict=True)
         ]
         placed = {episode.note for item in proposed for episode in item.episodes}
-        judgement = LessonJudgement(
+        return LessonJudgement(
             lessons=tuple(
                 LessonWrite(lesson=document, revision=item.revision)
                 for item, document in zip(proposed, documents, strict=True)
@@ -297,11 +355,6 @@ class LessonBuilder:
             model=self.writer.identity,
             pending_only=pending_only,
         )
-        versions = self.graph.write_judgement(instance, judgement)
-        return [
-            {"lesson": item.id, "version": version}
-            for item, version in zip(proposed, versions, strict=True)
-        ]
 
     def refresh_for_check(self, instance: str, check: str) -> list[dict[str, Any]]:
         """Replayed corrections retry only pending derivation, with no extra correction vote."""

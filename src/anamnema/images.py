@@ -18,6 +18,8 @@ no default, so pictures are off until it is set.
 
 import hashlib
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +27,7 @@ from neo4j import ManagedTransaction
 
 from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
-from anamnema.graph_store import GraphStore, MemoryDenied, query
+from anamnema.graph_store import GraphStore, MemoryConflict, MemoryDenied, query
 from anamnema.image_policy import ImagePolicy, Picture, folder, recognise
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
@@ -67,6 +69,29 @@ class ImageFiles:
             raise SetupError(f"images: writing {relative}: {exc}") from exc
         if self._hash(path) != picture.sha256:
             raise SetupError(f"images: {relative} does not match after writing")
+
+    @contextmanager
+    def locked(self) -> Generator[None]:
+        """The picture files' lock: a publisher holds it from before its file write until after
+        its records commit, and a cleanup around its holder read and removal, so no file is
+        removed while a record about to name it is still uncommitted. It waits its turn.
+
+        Raises:
+            SetupError: When this host has no POSIX file lock or the folder is missing.
+        """
+        try:
+            import fcntl
+        except ImportError as exc:
+            raise SetupError("images: the picture lock needs a POSIX host") from exc
+        root = self.policy.kept_root()
+        if not root.is_dir():
+            raise SetupError(f"images: no folder at {root}")
+        descriptor = os.open(root / ".pictures.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
 
     def read(self, relative: str) -> bytes:
         try:
@@ -112,6 +137,9 @@ class ImageRecords:
         self.files = ImageFiles(policy)
         self.image, self.sighting = policy.image_label, policy.sighting_label
         self.note = store.settings.note_label
+        # Files no assistant holds any more, left for the caller to remove once the records
+        # that let them go are committed; None removes them at once.
+        self.removals: list[str] | None = None
 
     def _write(self, statement: str, **params: Any) -> list[dict[str, Any]]:
         def work(tx: ManagedTransaction) -> list[dict[str, Any]]:
@@ -328,26 +356,82 @@ class ImageRecords:
             found.setdefault(str(row["note"]), []).append(dict(row["image"]))
         return found
 
-    def rekind(self, instance: str, image_id: str, kind: str, reason: str) -> dict[str, Any]:
-        """Move a current picture to another kind (its folder), keeping its id, holders and
-        sightings: the file is written under the new kind and checked before the old one goes."""
+    def rekind_plan(self, instance: str, image_id: str, kind: str) -> dict[str, Any]:
+        """What a kind change will do, read before anything moves: the picture's current file,
+        its file under the new kind, and its hash.
+
+        Raises:
+            SetupError: When the picture already is of that kind.
+        """
         image = self._owned(instance, image_id, current_only=True)
         if kind == image["kind"]:
             raise SetupError(f"image {image_id} is already {kind}")
         picture = recognise(self.files.read(str(image["path"])), self.policy)
-        relative = self.files.relative(str(image["place"]), kind, picture)
-        self.files.write(relative, picture)
+        if picture.sha256 != image["sha256"]:
+            raise MemoryConflict(f"image {image_id}: its file does not match its record")
+        target = self.files.relative(str(image["place"]), kind, picture)
+        return {
+            "image": image_id,
+            "instance": instance,
+            "sha256": image["sha256"],
+            "from": image["path"],
+            "to": target,
+            "kind": kind,
+        }
+
+    def stage_rekind(self, plan: dict[str, Any]) -> None:
+        """Write the picture under its new kind, once and checked; the old file stays until the
+        change is committed."""
+        target = self.policy.kept_root() / str(plan["to"])
+        if target.is_file():
+            picture = recognise(target.read_bytes(), self.policy)
+        else:
+            picture = recognise(self.files.read(str(plan["from"])), self.policy)
+        if picture.sha256 != plan["sha256"]:
+            # Only the planned picture may be staged; a different one at the target stays put.
+            raise MemoryConflict(
+                f"image {plan['image']}: the staged file is not the planned picture"
+            )
+        self.files.write(str(plan["to"]), picture)
+
+    def commit_rekind(self, plan: dict[str, Any], reason: str) -> dict[str, Any]:
+        """Point the record at its file under the new kind, only from where the plan found it;
+        the old file is released.
+
+        Raises:
+            MemoryConflict: When the picture moved since the change was planned.
+        """
         moved = self._write(
-            f"MATCH (i:{self.image} {{id: $id}}) "
+            f"MATCH (i:{self.image} {{id: $id}}) WHERE i.path = $source AND i.status = $current "
+            "AND $instance IN i.holders AND i.sha256 = $sha256 "
             "SET i.kinds_before = coalesce(i.kinds_before, []) + [i.kind + ': ' + $reason], "
             f"i.kind = $kind, i.path = $path RETURN i {{{RECORD}}} AS image",
-            id=image_id,
-            kind=kind,
-            path=relative,
+            id=plan["image"],
+            instance=plan["instance"],
+            sha256=plan["sha256"],
+            current=CURRENT,
+            source=plan["from"],
+            kind=plan["kind"],
+            path=plan["to"],
             reason=reason,
         )
-        self.files.remove(str(image["path"]))
-        return dict(moved[0]["image"])
+        if not moved:
+            raise MemoryConflict(
+                "the picture moved, changed or was let go since its kind change was planned"
+            )
+        return {**dict(moved[0]["image"]), "released": plan["from"]}
+
+    def release(self, relative: str) -> bool:
+        """Remove a picture file only when no record anyone holds names it; a file a holder
+        still needs is kept. False when it was kept or already gone."""
+        rows = self.store.read(
+            f"MATCH (i:{self.image} {{path: $path}}) WHERE size(i.holders) > 0 "
+            "RETURN count(i) AS held",
+            path=relative,
+        )
+        if rows and rows[0]["held"]:
+            return False
+        return self.files.remove(relative)
 
     def discard(self, instance: str, image_id: str, reason: str) -> dict[str, Any]:
         """The assistant no longer keeps a working picture; its record stays, marked discarded
@@ -371,7 +455,9 @@ class ImageRecords:
             status=status,
             extra=extra,
         )[0]["image"]
-        if not result["holders"]:
+        if not result["holders"] and self.removals is not None:
+            self.removals.append(str(image["path"]))
+        elif not result["holders"]:
             self.files.remove(str(image["path"]))
         return dict(result)
 

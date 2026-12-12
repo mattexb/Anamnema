@@ -12,6 +12,7 @@ is.
 """
 
 import argparse
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -19,14 +20,16 @@ from anamnema.concept_link_graph import ConceptLinkGraph
 from anamnema.concept_linker import (
     ConceptLinker,
     ConceptLinkPolicy,
+    Links,
     concept_link_policy,
     source_rows,
 )
 from anamnema.concept_store import ConceptStore
-from anamnema.concepts import Vocabulary, load_vocabulary
+from anamnema.concepts import Concept, Vocabulary
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
+from anamnema.lesson_writer import Proposal
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
 from anamnema.model_choice import runs_locally
@@ -100,111 +103,142 @@ def link_batches(
     write: bool,
 ) -> list[dict[str, Any]]:
     """One linking call per batch; a call that fails is reported and its notes stay owed."""
-    links, concepts = ConceptLinkGraph(store), ConceptStore(store)
-    policy = linker.policy
     calls: list[dict[str, Any]] = []
-    for start in range(0, len(notes), policy.batch):
-        batch = notes[start : start + policy.batch]
-        rows = {
-            str(n["id"]): source_rows(sources, store, instance, str(n["id"]), policy) for n in batch
-        }
-        live = concepts.vocabulary(instance, vocabulary)
+    for start in range(0, len(notes), linker.policy.batch):
+        batch = notes[start : start + linker.policy.batch]
         try:
-            judged = linker.link(batch, rows, live, concepts.closed(instance))
+            judged = judge_batch(linker, (store, sources), instance, batch, vocabulary)
         except SetupError as exc:
             calls.append({"notes": len(batch), "error": str(exc)})
             continue
-        states: dict[str, int] = {}
-        for state in judged.states:
-            states[state["state"]] = states.get(state["state"], 0) + 1
-        call: dict[str, Any] = {
-            "notes": len(batch),
-            "states": states,
-            "proposed": [p.concept.id for p in judged.proposals],
-            "rejected": judged.rejected,
-            "model": judged.model,
-        }
+        call = batch_report(batch, judged)
         if not write:
             calls.append({**call, "would_link": judged.bindings, "would_relabel": judged.kinds})
             continue
-        for proposal in judged.proposals:
-            concepts.write_proposed(
-                instance,
-                proposal.concept,
-                (proposal.fires_on, proposal.not_on),
-                "proposed while linking notes",
-                judged.model,
-            )
-        texts = {str(n["id"]): str(n["text"]) for n in batch}
-        call["written"] = links.write(instance, judged, texts, vocabulary.version)
-        call["relabelled"] = links.relabel(instance, judged.kinds, judged.model)
-        memory = {str(row["name"]) for row in concepts.proposed(instance)}
-        linked = {c for cs in judged.bindings.values() for c in cs if c in memory}
-        call["lessons_bound"] = {
-            name: links.bind_lessons(
-                instance, name, [n for n, cs in judged.bindings.items() if name in cs]
-            )
-            for name in sorted(linked)
-        }
-        calls.append(call)
+        calls.append({**call, **write_batch(store, instance, batch, judged, vocabulary)})
     return calls
 
 
-def run_link_concepts(
-    args: argparse.Namespace,
-    store: GraphStore,
-    sources: SourceLookup | None,
-    linker: ConceptLinker | None,
-) -> dict[str, Any]:
-    """Count, or judge the selected notes; dry-run unless ``--apply``."""
-    policy = concept_link_policy(args.concept_links_config)
-    vocabulary = load_vocabulary(args.vocabulary)
-    links = ConceptLinkGraph(store)
-    if args.status:
-        counts = links.counts(args.instance, policy.link_kinds)
-        return {"vocabulary": vocabulary.version, "counts": counts}
-    notes = selected_notes(args, links, policy, vocabulary)
-    if linker is None:
-        raise SetupError("link-concepts needs --model-file to judge notes")
-    calls = link_batches(
-        linker, store, sources, args.instance, notes, vocabulary, write=bool(args.apply)
-    )
-    return {
-        "status": "partial"
-        if any("error" in call or call.get("states", {}).get("failed", 0) for call in calls)
-        else "complete",
-        "mode": "apply" if args.apply else "dry-run",
-        "vocabulary": vocabulary.version,
-        "notes": len(notes),
-        "calls": calls,
-    }
-
-
-def link_now(
-    linker: ConceptLinker | None,
-    store: GraphStore,
-    sources: SourceLookup | None,
+def judge_batch(
+    linker: ConceptLinker,
+    reach: tuple[GraphStore, SourceLookup | None],
     instance: str,
-    ids: list[str],
-) -> dict[str, Any]:
-    """Link these notes at once if they are owed it (a capture's or a remembered note); a step
-    that cannot run says so and leaves them owed."""
-    if linker is None:
-        return {"notes": len(ids), "linked": False, "reason": "no linking model given"}
-    try:
-        vocabulary = load_vocabulary()
-        owed = ConceptLinkGraph(store).pending(
-            instance, linker.policy.link_kinds, vocabulary.version, len(ids) or 1, ids
-        )
-        if not owed:
-            return {"notes": 0, "linked": False, "reason": "no note owed a link"}
-        calls = link_batches(linker, store, sources, instance, owed, vocabulary, write=True)
-    except SetupError as exc:
-        return {"notes": len(ids), "linked": False, "reason": str(exc)}
-    failed = [c["error"] for c in calls if "error" in c]
-    return {
-        "notes": len(owed),
-        "linked": not failed,
-        **({"reason": "; ".join(failed)} if failed else {}),
-        "calls": calls,
+    batch: list[dict[str, Any]],
+    vocabulary: Vocabulary,
+) -> Links:
+    """The model's links for one batch, from the notes' rows and the live concepts; nothing is
+    written."""
+    store, sources = reach
+    concepts = ConceptStore(store)
+    rows = {
+        str(n["id"]): source_rows(sources, store, instance, str(n["id"]), linker.policy)
+        for n in batch
     }
+    live = concepts.vocabulary(instance, vocabulary)
+    return linker.link(batch, rows, live, concepts.closed(instance))
+
+
+def batch_report(batch: list[dict[str, Any]], judged: Links) -> dict[str, Any]:
+    """What one call judged: its notes' states, the concepts it proposed and refused."""
+    states: dict[str, int] = {}
+    for state in judged.states:
+        states[state["state"]] = states.get(state["state"], 0) + 1
+    return {
+        "notes": len(batch),
+        "states": states,
+        "proposed": [p.concept.id for p in judged.proposals],
+        "rejected": judged.rejected,
+        "model": judged.model,
+    }
+
+
+def write_batch(
+    store: GraphStore,
+    instance: str,
+    batch: list[dict[str, Any]],
+    judged: Links,
+    vocabulary: Vocabulary,
+) -> dict[str, Any]:
+    """Write one call's effects, every one only for the notes that still hold the very text
+    judged, read under their write locks in the writing transaction: the links, the kinds and
+    the lessons bound. A proposal rests on the batch as a whole and cannot be traced to one note,
+    so a batch with a proposal and a note that changed is deferred whole: nothing is written and
+    its notes stay owed."""
+    links, concepts = ConceptLinkGraph(store), ConceptStore(store)
+    texts = {str(n["id"]): str(n["text"]) for n in batch}
+    holding = links.holding(instance, texts)
+    stale = sorted(set(texts) - holding)
+    if stale and judged.proposals:
+        return {"written": 0, "relabelled": 0, "lessons_bound": {}, "deferred": stale}
+    current = Links(
+        bindings={n: cs for n, cs in judged.bindings.items() if n in holding},
+        states=[s for s in judged.states if s["note"] in holding],
+        proposals=judged.proposals,
+        rejected=judged.rejected,
+        model=judged.model,
+        kinds=[k for k in judged.kinds if k["id"] in holding],
+    )
+    for proposal in current.proposals:
+        concepts.write_proposed(
+            instance,
+            proposal.concept,
+            (proposal.fires_on, proposal.not_on),
+            "proposed while linking notes",
+            current.model,
+        )
+    held = {n: texts[n] for n in holding}
+    written = links.write(instance, current, held, vocabulary.version)
+    relabelled = links.relabel(instance, current.kinds, current.model)
+    memory = {str(row["name"]) for row in concepts.proposed(instance)}
+    linked = {c for cs in current.bindings.values() for c in cs if c in memory}
+    return {
+        "written": written,
+        "relabelled": relabelled,
+        "lessons_bound": {
+            name: links.bind_lessons(
+                instance, name, [n for n, cs in current.bindings.items() if name in cs]
+            )
+            for name in sorted(linked)
+        },
+        "stale": stale,
+    }
+
+
+def links_json(judged: Links) -> dict[str, Any]:
+    """One call's links as JSON, so a job can save them and write them later."""
+    return {
+        "bindings": judged.bindings,
+        "states": judged.states,
+        "proposals": [
+            {"concept": asdict(p.concept), "fires_on": p.fires_on, "not_on": p.not_on}
+            for p in judged.proposals
+        ],
+        "rejected": judged.rejected,
+        "model": judged.model,
+        "kinds": judged.kinds,
+    }
+
+
+def links_of(data: dict[str, Any]) -> Links:
+    """The links a job saved, as the write takes them."""
+    proposals: list[Proposal] = []
+    for p in data["proposals"]:
+        c = p["concept"]
+        concept = Concept(
+            id=str(c["id"]),
+            definition=str(c["definition"]),
+            aliases=tuple(c["aliases"]),
+            write_suffixes=tuple(c["write_suffixes"]),
+            operators=tuple(c["operators"]),
+            status=str(c["status"]),
+            origin=str(c["origin"]),
+        )
+        proposals.append(Proposal(concept, dict(p["fires_on"]), dict(p["not_on"])))
+    return Links(
+        bindings={k: list(v) for k, v in data["bindings"].items()},
+        states=list(data["states"]),
+        proposals=proposals,
+        rejected=list(data["rejected"]),
+        model=str(data["model"]),
+        kinds=list(data["kinds"]),
+    )

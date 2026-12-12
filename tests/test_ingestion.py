@@ -8,9 +8,10 @@ import uuid
 from pathlib import Path
 
 import pytest
+from archive_seed import import_snapshot
 
 from anamnema.archive_models import digest
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.ingest_config import archive_settings
 from anamnema.setup_config import SetupError
 from anamnema.substrates.base import SubstrateAdapter

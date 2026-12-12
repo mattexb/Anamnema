@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from service_fixtures import remote
 from test_graph import note
 
 from anamnema.delivery_log import ACTION_CHANNEL, PROMPT_CHANNEL, record_delivery
 from anamnema.fit_cli import run_fit
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
-from anamnema.turn_cli import run_turn
 
 
 def _args(tmp_path: Path, owner: str, *, state_dir: Path | None, back: int = 0) -> Any:
@@ -23,7 +23,14 @@ def _args(tmp_path: Path, owner: str, *, state_dir: Path | None, back: int = 0) 
         ).model_dump_json(),
         encoding="utf-8",
     )
-    return argparse.Namespace(instance=owner, session="s1", deployment=deployment, back=back)
+    return argparse.Namespace(
+        command="turn", instance=owner, session="s1", deployment=deployment, back=back
+    )
+
+
+def run_turn(args: argparse.Namespace, graph: Any) -> dict[str, Any]:
+    """``anamnema turn`` as the command line runs it: the note texts come through the service."""
+    return remote(graph, args)
 
 
 def test_a_deployment_without_a_state_folder_cannot_show_a_turn(graph: Any, tmp_path: Path) -> None:

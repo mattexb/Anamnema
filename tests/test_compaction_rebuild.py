@@ -40,6 +40,7 @@ def _nightly(tmp_path: Path, owner: str) -> Any:
         briefing_root=tmp_path / "briefings",
         stack_root=_held(tmp_path, owner, "s1", ["b1", "b2"]),
         judge_config=tmp_path / "judge.json",
+        service_config=tmp_path / "service.json",
         max_rebuilds=5,
     )
     return _config(tmp_path, owner, briefings=briefings)
@@ -136,19 +137,14 @@ def test_the_job_records_what_became_of_each_member(
     config_path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
 
-    class Graph:
-        def close(self) -> None:
-            pass
-
     changes = {"b1": Change("2 added", 2, 100), "b2": Change("", 0, 100)}
-    _job(monkeypatch, Graph, changes, [])
+    _job(monkeypatch, changes, [])
     args = argparse.Namespace(
         finish_config=config_path,
         session="s1",
         generation="100",
         config=None,
         archive_config=None,
-        memory_config=None,
     )
     compaction_rebuild_cli.run_rebuild_session(args)
     record = read_record(
@@ -163,19 +159,16 @@ def test_the_job_records_what_became_of_each_member(
 
 
 def _job(
-    monkeypatch: pytest.MonkeyPatch,
-    graph: type,
-    changes: dict[str, Change],
-    built: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch, changes: dict[str, Change], built: list[dict[str, Any]]
 ) -> None:
-    """The job's store, profiles and builds replaced; b2 narrows b1; the lookup cannot run."""
+    """The job's service and builds replaced; b2 narrows b1; the lookup cannot run."""
 
     def member(_files: Any, _instance: str, name: str) -> Member:
         origins = ({"subject": f"subject {name}", "selectors": [f"note:{name}"]},)
         return Member(name, f"subject {name}", "b1" if name == "b2" else "", origins, {})
 
     def no_lookup(*_a: Any) -> Any:
-        raise SetupError("encoder unreachable")
+        raise SetupError("memory service unreachable")
 
     def brief(_self: Any, _name: str, request: Path) -> dict[str, Any]:
         built.append(json.loads(request.read_text(encoding="utf-8")))
@@ -183,15 +176,10 @@ def _job(
         summary = {"briefing": "merged", "status": "ready", "metadata": {"cited": cited}}
         return {"exit": 0, "summary": summary}
 
-    monkeypatch.setattr(compaction_rebuild_cli, "connect_graph", lambda *_a: graph())
-    monkeypatch.setattr(compaction_rebuild_cli, "load_config", lambda _p: None)
-    monkeypatch.setattr(compaction_rebuild_cli, "archive_settings", lambda _p: None)
-    monkeypatch.setattr(compaction_rebuild_cli, "load_memory", lambda _p: None)
+    monkeypatch.setattr(compaction_rebuild_cli, "client_for", lambda _a: None)
     monkeypatch.setattr(compaction_rebuild_cli, "member_of", member)
-    monkeypatch.setattr(compaction_rebuild_cli, "resolver_for", no_lookup)
-    monkeypatch.setattr(
-        compaction_rebuild_cli, "change_of", lambda _g, _i, m, _p: changes[m.identity]
-    )
+    monkeypatch.setattr(compaction_rebuild_cli, "resolved_subject", no_lookup)
+    monkeypatch.setattr(compaction_rebuild_cli, "change_of", lambda _n, m, _p: changes[m.identity])
     monkeypatch.setattr(compaction_rebuild_cli.Nightly, "brief_stage", brief)
 
 
@@ -203,19 +191,14 @@ def test_a_moved_group_is_merged_and_published_for_its_session_only(
     config_path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
 
-    class Graph:
-        def close(self) -> None:
-            pass
-
     built: list[dict[str, Any]] = []
-    _job(monkeypatch, Graph, {"b1": Change("9 added", 9, 10), "b2": Change("", 0, 10)}, built)
+    _job(monkeypatch, {"b1": Change("9 added", 9, 10), "b2": Change("", 0, 10)}, built)
     args = argparse.Namespace(
         finish_config=config_path,
         session="s1",
         generation="100",
         config=None,
         archive_config=None,
-        memory_config=None,
     )
     compaction_rebuild_cli.run_rebuild_session(args)
     assert len(built) == 1

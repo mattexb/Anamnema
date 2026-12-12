@@ -13,7 +13,7 @@ from anamnema.concepts import load_vocabulary
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
-from anamnema.lesson_merge import Merger, MergeServices, lesson_merge_policy, merge_lessons
+from anamnema.lesson_merge import Merger, MergeServices, lesson_merge_policy
 from anamnema.local_model import local_model
 from anamnema.memory_sources import SourceLookup
 from anamnema.model_choice import runs_locally
@@ -77,29 +77,19 @@ def merge_services(
     return MergeServices(store, encoder, merger, rows)
 
 
-def run_merge_lessons(
-    args: argparse.Namespace,
-    config: tuple[SetupConfig, ArchiveSettings],
-    store: GraphStore,
-    encoder: CPUEncoder,
-    sources: SourceLookup,
-) -> dict[str, Any]:
-    """Merge the lessons that are one lesson, judged with their notes and source rows."""
-    if args.lesson_model_file is None and runs_locally("lesson-merge"):
-        raise SetupError("merge-lessons needs --lesson-model-file, the lesson model")
-    if args.limit is not None and args.limit < 1:
-        raise SetupError("merge-lessons --limit must be at least 1")
-    setup, archive = config
-    policy = lesson_merge_policy(args.lesson_merge_config)
+def lesson_merger(
+    args: argparse.Namespace, setup: SetupConfig, archive: ArchiveSettings, model: Path | None
+) -> Merger | None:
+    """The lesson merge judge on ``model``, or None when lesson merging runs on the installed
+    local model and no model file was given."""
+    if model is None and runs_locally("lesson-merge"):
+        return None
     provider = local_model(
         setup,
         archive,
         extraction_config(getattr(args, "extraction_config", None)),
-        args.lesson_model_file,
+        model,
         "lesson-merge",
     )
-    merger = Merger(provider, policy, load_vocabulary())
-    services = merge_services((store, encoder, sources), merger, args.instance)
-    groups = [list(group) for group in args.group] or None
-    result = merge_lessons(services, args.instance, args.limit, groups, write=not args.dry_run)
-    return {"instance": args.instance, **result}
+    policy = lesson_merge_policy(getattr(args, "lesson_merge_config", None))
+    return Merger(provider, policy, load_vocabulary())

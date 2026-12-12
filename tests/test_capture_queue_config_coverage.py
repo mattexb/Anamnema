@@ -110,3 +110,8 @@ def test_unreadable_policy_and_deployment_files_are_refused(tmp_path, content):
         capture_queue_policy(path)
     with pytest.raises(SetupError, match="invalid capture deployment"):
         capture_deployment(path)
+
+
+def test_a_capture_deployment_naming_a_local_lesson_model_is_refused(tmp_path):
+    with pytest.raises(ValidationError, match="lesson_model_file"):
+        deployment(tmp_path, lesson_model_file=tmp_path / "model.json")

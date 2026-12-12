@@ -234,7 +234,9 @@ def test_concurrent_submissions_with_one_id_store_one_note(sites: Any) -> None:
         start.wait()
         try:
             results.append(run(manual, owner, request))
-        except RequestInProgress as exc:
+        except (RequestInProgress, StoreUnavailable) as exc:
+            # A contender is told the id is in progress, or, when the store does not answer in
+            # time under load, that it is unavailable and safe to resume: never a second note.
             refused.append(exc)
 
     threads = [threading.Thread(target=send) for _ in range(4)]
@@ -378,7 +380,8 @@ def test_decide_goes_through_the_service_as_one_decision_note(sites: Any) -> Non
     kept = manual.store.read(
         "MATCH (r:AnamnemaReceipt {instance:$owner}) RETURN r.result AS result", owner=owner
     )
-    assert json.loads(kept[0]["result"]) == done
+    shown = {key: value for key, value in done.items() if key != "request_id"}
+    assert json.loads(kept[0]["result"]) == shown  # the client adds its request id
 
 
 def test_the_command_line_finishes_by_id_and_refuses_what_cannot_travel(sites: Any) -> None:

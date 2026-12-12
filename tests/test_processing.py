@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from archive_seed import import_snapshot
 
 from anamnema import archive_access, process_start
 from anamnema.archive_models import Record
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.cli import main
 from anamnema.ingest_config import archive_settings
 from anamnema.processing import prepare

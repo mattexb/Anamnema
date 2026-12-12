@@ -4,7 +4,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from search_fixtures import SearchHTTP
@@ -16,7 +16,6 @@ from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
 from anamnema.cli import main
 from anamnema.ingest_config import archive_settings
-from anamnema.lesson_cli import place_notes
 from anamnema.lesson_policy import lesson_policy
 from anamnema.manual_memory import Entry, remember
 from anamnema.memory_sources import SourceLookup
@@ -150,28 +149,6 @@ class _Builder:
         return {"status": "success", "lessons": [{"id": "l1"}], "unresolved": []}
 
 
-def test_a_remembered_failure_is_placed_in_a_lesson_at_once(manual: Any) -> None:
-    """a hand-written failure or principle joins a lesson right away."""
-    instance, graph, services = manual
-    entry = Entry("failure", "A gate run in the foreground blocked the session.", "owner")
-    note = str(remember(services, speech_policy(), instance, entry)["note"])
-    builder = _Builder()
-    placed = place_notes(cast(Any, builder), graph, instance, (note,))
-    assert builder.calls == [(note,)]
-    assert placed == {"notes": 1, "placed": True, "lessons": 1, "unresolved": 0}
-
-
-def test_a_lesson_step_that_cannot_run_keeps_the_note_and_says_why(manual: Any) -> None:
-    instance, graph, _ = manual
-    refused = place_notes(cast(Any, _Builder(fail=True)), graph, instance, ("n1",))
-    assert refused == {"notes": 1, "placed": False, "reason": "lesson model unreachable"}
-    assert place_notes(None, graph, instance, ("n1",)) == {
-        "notes": 1,
-        "placed": False,
-        "reason": "no lesson model given",
-    }
-
-
 def test_remember_takes_the_lesson_model_file() -> None:
     from anamnema.cli import _parser
 
@@ -184,7 +161,7 @@ def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
     memory_workflow: Any, tmp_path: Any, capsys: Any
 ) -> None:
     """A model file is refused before anything is sent, so nothing is stored and the same
-    entry sent without it makes one note; its lesson placement is left to the chain."""
+    entry sent without it makes one note; its lesson placement is asked of the service."""
     instance, _original, engine, server, _, _, _, archive = memory_workflow
     options = _cli_options(instance, engine, server, archive, tmp_path, typed=True)
     missing = tmp_path / "no-such-model.json"
@@ -203,11 +180,11 @@ def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
     assert manual == 0
     # The same entry without the bad file is stored once: the counts above can see one.
     assert main([*argv, *options]) == 0
-    assert json.loads(capsys.readouterr().out)["lesson_step"] == {
-        "notes": 1,
-        "placed": False,
-        "reason": "left to the finishing chain",
-    }
+    # Placement is asked of the service, which has no lesson model here: the note stays
+    # stored and the step says how to finish it.
+    step = json.loads(capsys.readouterr().out)["lesson_step"]
+    assert step["done"] is False and "no model" in step["reason"]
+    assert step["next"].endswith("--finish") and step["state"] == "not_accepted"
     assert (
         engine.store.read(
             f"MATCH (n:{engine.store.settings.note_label} {{instance:$instance}}) "

@@ -1,18 +1,15 @@
 """Lesson merging: the judge's answer checked, batching, the policy file and the command."""
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from extraction_fixtures import completion
 from test_lesson_graph import lessons as lessons
 from test_lesson_merge import Encoder, Provider, _merge, _services
 from test_lesson_merge import two as two
 
 from anamnema.concepts import load_vocabulary
-from anamnema.ingest_config import archive_settings
 from anamnema.lesson_merge import (
     MERGED,
     Merger,
@@ -20,8 +17,8 @@ from anamnema.lesson_merge import (
     merge_born,
     merge_lessons,
 )
-from anamnema.lesson_merge_cli import add_merge_lessons_arguments, run_merge_lessons, source_rows
-from anamnema.setup_config import SetupError, load_config
+from anamnema.lesson_merge_cli import add_merge_lessons_arguments, source_rows
+from anamnema.setup_config import SetupError
 
 
 def _group(*lessons: tuple[str, str]) -> list[dict[str, Any]]:
@@ -147,56 +144,6 @@ def _args(instance: str, model_file: Path | None, *argv: str) -> argparse.Namesp
     parser.add_argument("--instance", default=instance)
     extra = [] if model_file is None else ["--lesson-model-file", str(model_file)]
     return parser.parse_args([*extra, *argv])
-
-
-def test_the_command_needs_the_lesson_model_and_a_sensible_limit(two: Any, tmp_path: Path) -> None:
-    owner, graph = two
-    config = (load_config(), archive_settings())
-    sources = Sources({"rows": rows_of(1)})
-    no_model_args = _args(owner, None)
-    encoder = Encoder()
-    with pytest.raises(SetupError, match="needs --lesson-model-file"):
-        run_merge_lessons(no_model_args, config, graph.store, encoder, sources)
-    model = tmp_path / "model.gguf"
-    zero_limit_args = _args(owner, model, "--limit", "0")
-    limit_encoder = Encoder()
-    with pytest.raises(SetupError, match="--limit must be at least 1"):
-        run_merge_lessons(zero_limit_args, config, graph.store, limit_encoder, sources)
-
-
-def test_the_command_judges_the_named_group_and_a_dry_run_changes_nothing(
-    two: Any, model_service: Any
-) -> None:
-    owner, graph = two
-    setup = load_config()
-    setup = setup.model_copy(
-        update={
-            "services": setup.services.model_copy(
-                update={
-                    "notes": setup.services.notes.model_copy(update={"port": model_service.port})
-                }
-            )
-        }
-    )
-    model_service.chat_replies.append(completion(json.dumps({"merges": [_merge()]})))
-    args = _args(
-        owner,
-        model_service.model_file,
-        "--group",
-        "lesson-one",
-        "lesson-two",
-        "--dry-run",
-        "--limit",
-        "1",
-    )
-    sources = Sources({"rows": rows_of(2)})
-    result = run_merge_lessons(args, (setup, archive_settings()), graph.store, Encoder(), sources)
-    assert result["instance"] == owner
-    assert result["groups_judged"] == 1
-    assert result["calls"][0]["merges"][0]["kept"] == "lesson-one"
-    assert not result["calls"][0]["written"]
-    assert "owner: row 0" in model_service.calls[0]["messages"][0]["content"]
-    assert graph.get(owner, "lesson-two")["status"] != "merged"
 
 
 def test_two_lessons_resting_on_one_note_show_it_once_under_one_label() -> None:

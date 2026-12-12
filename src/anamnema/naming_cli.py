@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 from pathlib import Path
-from typing import Any
 
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
@@ -15,7 +14,7 @@ from anamnema.naming_builder import NamingBuilder
 from anamnema.naming_policy import naming_policy
 from anamnema.naming_writer import NamingWriter
 from anamnema.search_services import CPUEncoder
-from anamnema.setup_config import SetupConfig, SetupError
+from anamnema.setup_config import SetupConfig
 
 
 def add_naming_arguments(parser: argparse.ArgumentParser) -> None:
@@ -33,30 +32,27 @@ def add_naming_arguments(parser: argparse.ArgumentParser) -> None:
     mode.add_argument("--dry-run", action="store_true")
 
 
-def run_naming(
+def naming_builder(
     args: argparse.Namespace,
-    setup: SetupConfig,
-    archive: ArchiveSettings,
-    graph: GraphStore,
-    encoder: CPUEncoder,
-    sources: SourceLookup,
-) -> dict[str, Any]:
-    """Only apply reaches here; use the exact same guarded builder as local batch jobs."""
-    if args.model_file is None and runs_locally("naming"):
-        raise SetupError("naming apply requires --model-file")
-    policy = naming_policy(args.naming_config)
+    config: tuple[SetupConfig, ArchiveSettings],
+    reach: tuple[GraphStore, CPUEncoder, SourceLookup],
+    model: Path | None,
+) -> NamingBuilder | None:
+    """The naming builder on ``model``, or None when naming runs on the installed local model
+    and no model file was given."""
+    if model is None and runs_locally("naming"):
+        return None
+    setup, archive = config
+    graph, encoder, sources = reach
+    policy = naming_policy(getattr(args, "naming_config", None))
     provider = local_model(
         setup,
         archive,
         extraction_config(getattr(args, "extraction_config", None)),
-        args.model_file,
+        model,
         "naming",
     )
-    builder = NamingBuilder(graph, NamingWriter(provider, policy), encoder, sources)
-    graph.ensure_schema()
-    seeded = builder.graph.seed(args.instance)
-    selected = tuple(args.note or _pending(builder, args, policy.batch))
-    return {**builder.build(args.instance, selected), "seeded": seeded}
+    return NamingBuilder(graph, NamingWriter(provider, policy), encoder, sources)
 
 
 def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:
@@ -69,11 +65,12 @@ def sample_ids(ids: list[str], size: int, seed: int) -> list[str]:
     return sorted(ranked[:size])
 
 
-def _pending(builder: NamingBuilder, args: argparse.Namespace, batch: int) -> list[str]:
-    """One bounded pending batch, or a seeded random draw from every pending note."""
-    if args.sample is None:
-        return [note["id"] for note in builder.graph.pending(args.instance, batch)]
-    if args.sample <= 0:
-        raise SetupError("--sample must be positive")
-    every = builder.graph.pending(args.instance, builder.graph.store.settings.max_items)
-    return sample_ids([note["id"] for note in every], args.sample, args.seed)[:batch]
+def pending_ids(builder: NamingBuilder, instance: str, draw: tuple[int | None, int]) -> list[str]:
+    """One bounded pending batch, or a seeded random draw (``draw``: sample size and seed) from
+    every pending note; the request model keeps the sample positive."""
+    sample, seed = draw
+    batch = builder.writer.policy.batch
+    if sample is None:
+        return [note["id"] for note in builder.graph.pending(instance, batch)]
+    every = builder.graph.pending(instance, builder.graph.store.settings.max_items)
+    return sample_ids([note["id"] for note in every], sample, seed)[:batch]

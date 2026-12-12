@@ -12,7 +12,6 @@ and the rest waits for the next start."""
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import subprocess
@@ -23,6 +22,7 @@ from typing import Any
 from pydantic import Field
 
 from anamnema import process_start
+from anamnema.file_lock import posix_lock
 from anamnema.local_model import keyring_lookup
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.speech_policy import speech_policy
@@ -137,6 +137,7 @@ def _locked(
     descriptor = os.open(web_dir / policy.worker_lock, os.O_WRONLY | os.O_CREAT, capture.file_mode)
     try:
         try:
+            fcntl = posix_lock("the web capture chain")
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"running": True}

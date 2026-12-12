@@ -1,5 +1,6 @@
 """Source-verified naming batches with explicit writes and correction-safe persistence."""
 
+import json
 from typing import Any
 
 from anamnema.graph_store import GraphStore
@@ -40,7 +41,14 @@ class NamingBuilder:
         calls: list[dict[str, Any]] = []
         for start in range(0, len(notes), self.writer.policy.batch):
             batch = notes[start : start + self.writer.policy.batch]
-            calls.append(self._batch(instance, batch))
+            # Marked first: a batch whose model call fails rotates behind untouched notes.
+            self.graph.attempted(instance, batch)
+            calls.append(self.write(instance, batch, self.draft(instance, batch)))
+        return self.report(calls)
+
+    @staticmethod
+    def report(calls: list[dict[str, Any]]) -> dict[str, Any]:
+        """The run's answer from each batch's own."""
         return {
             "mode": "apply",
             "status": "partial"
@@ -68,8 +76,10 @@ class NamingBuilder:
             for row in selected[: self.writer.policy.source_rows]
         ]
 
-    def _batch(self, instance: str, notes: list[dict[str, Any]]) -> dict[str, Any]:
-        self.graph.attempted(instance, notes)
+    def draft(self, instance: str, notes: list[dict[str, Any]]) -> dict[str, Any]:
+        """The model's subjects for one batch, embedded, as JSON ready to write; nothing is
+        written. Each proposal binds the text and sources it was judged on, so the write skips
+        a note that changed since."""
         sources: dict[str, list[str]] = {}
         eligible: list[dict[str, Any]] = []
         problems: list[str] = []
@@ -96,7 +106,7 @@ class NamingBuilder:
             else ()
         )
         vector_of = {item.note: vector for item, vector in zip(named, vectors, strict=True)}
-        proposals = tuple(
+        proposals = [
             SubjectWrite(
                 note=item.note,
                 text=str(by_id[item.note]["text"]),
@@ -106,17 +116,37 @@ class NamingBuilder:
                 model=judgement.model,
                 version=self.writer.policy.version,
                 vector=vector_of.get(item.note),
-            )
+            ).model_dump(mode="json")
             for item in judgement.subjects
-        )
-        stored = self.graph.write(instance, proposals)
+        ]
         return {
-            "notes": len(notes),
+            "proposals": proposals,
             "named": len(named),
-            "unknown": len(judgement.subjects) - len(named),
-            "left_pending": len(notes) - len(judgement.subjects),
-            "stored": stored,
-            "stale_or_absent": len(proposals) - stored,
             "model": judgement.model,
             "problems": problems + list(judgement.problems),
+        }
+
+    def write(
+        self,
+        instance: str,
+        notes: list[dict[str, Any]],
+        draft: dict[str, Any],
+        graph: NamingGraph | None = None,
+    ) -> dict[str, Any]:
+        """Write a batch's drafted subjects; a note whose text or sources changed since the
+        draft is skipped and counted. ``graph`` is this builder's graph bound to a transaction
+        the caller holds."""
+        proposals = tuple(
+            SubjectWrite.model_validate_json(json.dumps(item)) for item in draft["proposals"]
+        )
+        stored = (graph or self.graph).write(instance, proposals)
+        return {
+            "notes": len(notes),
+            "named": draft["named"],
+            "unknown": len(proposals) - draft["named"],
+            "left_pending": len(notes) - len(proposals),
+            "stored": stored,
+            "stale_or_absent": len(proposals) - stored,
+            "model": draft["model"],
+            "problems": draft["problems"],
         }

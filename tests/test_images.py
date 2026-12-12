@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image_driver import rekind, run_image
 from search_fixtures import SearchHTTP
 
 from anamnema.archive_mongo import MongoArchive
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
-from anamnema.image_cli import run_image
 from anamnema.image_policy import ImagePolicy, image_policy, recognise
 from anamnema.images import CURRENT, DISCARDED, REPLACED, ImageRecords
 from anamnema.images_capture import PasteCapture, stop_line
@@ -93,7 +93,7 @@ def test_identity_is_never_replaced_and_a_replaced_picture_points_on(pictures: A
     face = records.add(instance, PNG, "identity", "my face", "added by hand")
     with pytest.raises(SetupError, match="never replaced"):
         records.discard(instance, face["id"], "no")
-    moved = records.rekind(instance, face["id"], "reference", "a sketch, not identity")
+    moved = rekind(records, instance, face["id"], "reference", "a sketch, not identity")
     assert moved["kind"] == "reference"
     assert moved["kinds_before"] == ["identity: a sketch, not identity"]
     assert not (records.policy.root / face["path"]).exists()

@@ -6,13 +6,13 @@ from importlib.resources import files
 
 import pytest
 from fastapi.testclient import TestClient
+from service_fixtures import remote
 from test_action_lessons import Encoder as ActionEncoder
 from test_action_lessons import Engine
 from test_lesson_graph import document, tokens
 from test_lesson_graph import lessons as lessons
 
 from anamnema.graph_store import MemoryDenied
-from anamnema.lesson_cli import run_retire, run_reword, run_settle
 from anamnema.lesson_models import LessonRoute
 from anamnema.lesson_policy import lesson_policy
 from anamnema.lesson_reword import HAND, retire_lesson, reword_routes, settle_lesson
@@ -42,6 +42,23 @@ class Encoder(CPUEncoder):
         assert passage
         self.texts += texts
         return tuple((0.0, 1.0, 0.0, 0.0) for _ in texts)
+
+
+def through_service(command: str, args: Namespace, store, encoder) -> dict:
+    """A lesson hand write as the command line runs it: through the service."""
+    return remote(store, Namespace(**{**vars(args), "command": command}), encoder)
+
+
+def run_reword(args: Namespace, store, encoder) -> dict:
+    return through_service("reword-lesson", args, store, encoder)
+
+
+def run_retire(args: Namespace, store, encoder) -> dict:
+    return through_service("retire-lesson", args, store, encoder)
+
+
+def run_settle(args: Namespace, store, encoder) -> dict:
+    return through_service("settle-lesson", args, store, encoder)
 
 
 def test_a_reword_is_a_new_version_with_the_old_routes_in_history(lessons):

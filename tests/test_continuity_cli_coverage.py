@@ -2,7 +2,6 @@
 
 import io
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -10,43 +9,9 @@ import pytest
 from test_continuity import continuity as continuity
 from test_snapshot_producer import cleaned, transcript
 from test_snapshot_producer import producer as producer
-from test_snapshot_sync import queued
 from test_snapshot_sync import snapshots as snapshots
 
 from anamnema.cli import main
-from anamnema.setup_config import load_config
-from anamnema.snapshot_archive import MongoSnapshots
-
-
-def test_sync_apply_uploads_the_spooled_snapshot_through_the_keyring_uri(
-    continuity: Any, snapshots: MongoSnapshots, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    target = queued(continuity)
-    client = snapshots.archive.database.client
-    uri = f"mongodb://127.0.0.1:{client.address[1]}"
-    fixture = tmp_path / "fixture-keyring"
-    fixture.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({uri!r})\n", encoding="utf-8"
-    )
-    fixture.chmod(0o700)
-    setup = load_config().model_dump(mode="json")
-    setup["keyring"]["executable"] = str(fixture)
-    setup["services"]["archive"]["port"] = client.address[1]
-    setup_file = tmp_path / "setup.json"
-    setup_file.write_text(json.dumps(setup), encoding="utf-8")
-    config = tmp_path / "continuity.json"
-    config.write_text(continuity.config.model_dump_json(), encoding="utf-8")
-    archive = tmp_path / "archive.json"
-    settings = snapshots.archive.settings.model_copy(
-        update={"database": snapshots.archive.database.name}
-    )
-    archive.write_text(settings.model_dump_json(), encoding="utf-8")
-    command = ["continuity", "sync", "--session", "session-one", "--continuity-config", str(config)]
-    command += ["--archive-config", str(archive), "--config", str(setup_file), "--apply"]
-    assert main(command) == 0
-    assert json.loads(capsys.readouterr().out)["removed"] == 1
-    assert not target.exists()
-    assert snapshots.archive.database[snapshots.policy.collection].count_documents({}) == 1
 
 
 def _worker_file(producer: Any, tmp_path: Path) -> Path:

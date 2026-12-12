@@ -4,7 +4,8 @@ from typing import Any
 
 import pytest
 from extraction_fixtures import completion
-from test_extraction import components, imported
+from test_extraction import SESSION, components, imported
+from test_extraction import memory_workflow as memory_workflow
 from test_extraction import workflow as workflow
 
 from anamnema.extractor import Extractor, SlowChunk
@@ -53,7 +54,7 @@ def test_a_slow_call_that_succeeded_is_kept_and_then_stops_the_run(workflow: Any
     extractor = Extractor(provider, store)
     with pytest.raises(SlowChunk, match="slow-call limit"):
         extractor.run(prepared)
-    assert workflow["db"].notes_chunks.count_documents({}) == 1
+    assert workflow["db"].notes_chunks.count_documents(SESSION) == 1
     attempt = workflow["db"].extraction_attempts.find_one({"_id": extractor.attempt_id})
     assert attempt["error_category"] == "SlowChunk"
 
@@ -68,7 +69,7 @@ def test_a_slow_call_that_failed_stops_the_run_instead_of_retrying(workflow: Any
     with pytest.raises(SlowChunk, match="slow-call limit"):
         slow_extractor.run(prepared)
     assert len(workflow["model"].calls) == 1
-    assert workflow["db"].notes_chunks.count_documents({}) == 0
+    assert workflow["db"].notes_chunks.count_documents(SESSION) == 0
 
 
 def test_notes_removed_by_someone_else_before_they_are_counted_are_refused(
@@ -87,4 +88,4 @@ def test_notes_removed_by_someone_else_before_they_are_counted_are_refused(
     losing_extractor = Extractor(provider, store)
     with pytest.raises(SetupError, match="notes disappeared before progress could be counted"):
         losing_extractor.run(prepared)
-    assert workflow["db"].notes_chunks.count_documents({}) == 0
+    assert workflow["db"].notes_chunks.count_documents(SESSION) == 0

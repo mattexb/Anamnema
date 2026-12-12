@@ -12,7 +12,7 @@ from test_continuity import continuity as continuity
 from test_graph import note
 
 from anamnema.briefing_change import Change, rebuild_policy
-from anamnema.briefing_cli import add_brief_arguments, brief_request, run_brief
+from anamnema.briefing_cli import add_brief_arguments, brief_request
 from anamnema.briefing_delivery_cli import add_briefing_delivery, run_briefing_delivery
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_inputs import prepare_briefing
@@ -28,6 +28,7 @@ from anamnema.briefing_refresh import (
     refresh_session,
 )
 from anamnema.briefing_render import RenderedBrief
+from anamnema.briefing_select import brief_selector, select_briefing
 from anamnema.briefing_stack import stack_policy
 from anamnema.compaction_merge import Member, Plan, change_of, member_of, rebuild_groups
 from anamnema.setup_config import SetupError
@@ -110,22 +111,6 @@ def test_a_request_file_needs_a_real_subject_and_at_least_one_selector(tmp_path:
         brief_request(absent_request_args)
 
 
-def test_a_brief_needs_a_judge_configuration_that_can_be_read(tmp_path: Path) -> None:
-    request = tmp_path / "request.json"
-    request.write_text(
-        '{"subject": "retention", "selectors": [{"kind": "note", "value": "n1"}]}',
-        encoding="utf-8",
-    )
-    no_judge_args = _args(tmp_path, "--request", str(request))
-    with pytest.raises(SetupError, match="requires --judge-config"):
-        run_brief(no_judge_args, NOTHING, NOTHING)
-    broken = tmp_path / "judge.json"
-    broken.write_text("{}", encoding="utf-8")
-    args = _args(tmp_path, "--request", str(request), "--judge-config", str(broken))
-    with pytest.raises(SetupError, match="native judge configuration cannot be read"):
-        run_brief(args, NOTHING, NOTHING)
-
-
 def test_a_held_bundle_gives_its_subject_parent_and_first_asks(tmp_path: Path) -> None:
     files = _files(tmp_path)
     plain = _saved(files, {"subject": "retention", "selectors": ["note:n1"]})
@@ -159,9 +144,18 @@ def test_how_far_a_subject_moved_is_read_from_the_notes_it_holds_now(graph: Any)
     graph.put(owner, (note(owner, "note-one"),))
     metadata = {"started": "2020-01-01T00:00:00+00:00", "selected": []}
     member = Member("b1", "retention", "", (), metadata)
-    moved = change_of(graph, owner, member, Plan(["note:note-one"], []))
+    asked: list[list[str]] = []
+
+    def notes_of(keys: list[str]) -> list[dict[str, Any]]:
+        asked.append(keys)
+        limit = graph.settings.max_items
+        chosen = tuple(brief_selector(key) for key in keys)
+        return select_briefing(graph, owner, chosen, limit).notes
+
+    moved = change_of(notes_of, member, Plan(["note:note-one"], []))
     assert moved == Change("1 added", 1, 0)
-    empty = change_of(graph, owner, member, Plan([], []))
+    empty = change_of(notes_of, member, Plan([], []))
+    assert asked == [["note:note-one"]]  # a plan with no keys asks nothing
     assert empty.unknown
     assert "does not say" in empty.reason
 

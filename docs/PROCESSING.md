@@ -186,8 +186,8 @@ invent a compaction boundary: retain exact source IDs and report cited-only,
 partial context. Source display must retain genuine marked lines in that case.
 Dry-run and empty capture make no secret, model or store calls. Explicit apply
 archives/verifies source, embeds without a notes-model call, stores and places.
-A capture's own advice notes are placed in lessons right after it, when the capture
-deployment names `lesson_model_file`; other lessons and cards are built by the finishing
+A capture's own advice notes are placed in lessons right after it, on the memory service's
+lesson model, when the capture deployment names `service_config`; other lessons and cards are built by the finishing
 chain every three hours ([OPERATIONS.md](OPERATIONS.md));
 the installed Stop hook queues turn-end capture (`capture-events`).
 
