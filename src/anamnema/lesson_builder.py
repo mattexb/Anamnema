@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from anamnema.concept_store import ConceptStore
 from anamnema.concepts import concept_of
@@ -72,14 +72,18 @@ class LessonBuilder:
         *,
         rejudge: bool = False,
         tokens: dict[str, str] | None = None,
+        page: list[tuple[str, int]] | None = None,
     ) -> dict[str, Any]:
         """The model's judgement of a batch, as JSON ready to commit; nothing is written. The
         judgement carries the revisions and source tokens it was made from, so the commit
         refuses it once a lesson or a source changed. With ``tokens``, the notes read for the
         judge must carry exactly those tokens, checked on that same read before the model runs.
+        With ``page`` (lesson ids and the revisions a plan pinned), the notes meet exactly those
+        lessons instead of the nearest found now.
 
         Raises:
-            MemoryConflict: When a note read differs from its token in ``tokens``.
+            MemoryConflict: When a note read differs from its token in ``tokens``, or a lesson of
+                ``page`` moved since the plan.
         """
         if type(rejudge) is not bool:
             raise SetupError("lesson rejudge must be a boolean")
@@ -101,17 +105,15 @@ class LessonBuilder:
             raise SetupError("lesson batch has no eligible evidence; nothing generated")
         if tokens is not None and any(tokens.get(n["note"]) != n["token"] for n in notes):
             raise MemoryConflict("a note changed since the build was asked; nothing applied")
-        count = self.writer.policy.candidates
-        vectors = self.encoder.encode([note["text"] for note in notes], passage=False)
-        ranked = [self.search.candidates(instance, vector, count) for vector in vectors]
-        existing = {key: self.graph.get(instance, key) for key in nearest_lessons(ranked, count)}
-        on_activity, left_out = self._on_activity(instance, notes)
-        for key in on_activity:
-            if key not in existing:
-                existing[key] = self.graph.get(instance, key)
-        if left_out:
-            LOGGER.info("lessons on a ruling's broad activities left out: %d", left_out)
-        judged = self._judged(instance, notes, list(existing.values()))
+        if page is None:
+            existing = self._candidates(instance, notes)
+        else:
+            existing = [self.graph.get(instance, key) for key, _ in page]
+            if [int(item["revision"]) for item in existing] != [rev for _, rev in page]:
+                raise MemoryConflict(
+                    "a lesson changed since the build was planned; nothing applied"
+                )
+        judged = self._judged(instance, notes, existing)
         # A note whose lesson was refused stays pending, to be judged again next time.
         waiting = set(judged.retry)
         settled = [note for note in notes if str(note["note"]) not in waiting]
@@ -126,6 +128,131 @@ class LessonBuilder:
             "problems": judged.problems,
             **self._proposal_report(judged),
             "held_back": held,
+        }
+
+    def _candidates(self, instance: str, notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The lessons the policy offers these notes: the nearest ``candidates``, then those on a
+        ruling's activities; nearest first. Not the whole store."""
+        count = self.writer.policy.candidates
+        vectors = self.encoder.encode([note["text"] for note in notes], passage=False)
+        ranked = [self.search.candidates(instance, vector, count) for vector in vectors]
+        existing = {key: self.graph.get(instance, key) for key in nearest_lessons(ranked, count)}
+        on_activity, left_out = self._on_activity(instance, notes)
+        for key in on_activity:
+            if key not in existing:
+                existing[key] = self.graph.get(instance, key)
+        if left_out:
+            LOGGER.info("lessons on a ruling's broad activities left out: %d", left_out)
+        return list(existing.values())
+
+    def plan(
+        self,
+        instance: str,
+        identities: tuple[str, ...],
+        *,
+        rejudge: bool = False,
+        tokens: dict[str, str] | None = None,
+    ) -> list[list[tuple[str, int]]]:
+        """The pages a build of these notes is judged in: the policy's candidate lessons with
+        their revisions, cut so each page's prompt fits the budget. One empty page when no note
+        is owed a judgement or no lesson is a candidate. With ``tokens``, the notes read for the
+        plan must carry exactly those tokens.
+
+        Raises:
+            MemoryConflict: When a note read differs from its token in ``tokens``.
+        """
+        selected = identities if rejudge else self.graph.pending(instance, identities)
+        if not selected:
+            return [[]]
+        notes, _ = self._inputs(instance, selected)
+        if not notes:
+            return [[]]
+        if tokens is not None and any(tokens.get(n["note"]) != n["token"] for n in notes):
+            raise MemoryConflict("a note changed while the build was planned; nothing applied")
+        existing = self._candidates(instance, notes)
+        live = [concept_of(row) for row in self.concepts.proposed(instance)]
+        groups = self.writer.page_groups(notes, existing, live)
+        return [
+            [(str(existing[i]["lesson_id"]), int(existing[i]["revision"])) for i in group]
+            for group in groups
+        ]
+
+    @staticmethod
+    def owed_again(output: dict[str, Any], moved: int) -> dict[str, Any]:
+        """A draft that decides nothing: every note it judged waits to be judged again, because
+        ``moved`` planned lessons changed since the plan."""
+        judgement: dict[str, Any] = output.get("judgement") or {}
+        judged = {str(n) for n in cast(dict[str, str], judgement.get("source_tokens", {}))}
+        owed = judged | {str(n) for n in output.get("judge_again", [])}
+        return {
+            **output,
+            "judgement": None,
+            "new": [],
+            "unresolved": [],
+            "judge_again": sorted(owed),
+            "stale_lessons": moved,
+        }
+
+    @staticmethod
+    def merge_pages(drafts: list[dict[str, Any]]) -> dict[str, Any]:
+        """One draft from the drafts of every page of a planned build.
+
+        Every candidate lesson has been shown by the time this runs, so the merged decision rests
+        on all of them. A note goes into every existing lesson any page placed it in. A note no
+        page placed in an existing lesson takes the first page's decision (its candidates are
+        the nearest): the new lesson made there, kept only when none of its notes went into an
+        existing lesson elsewhere, or unresolved. New lessons of later pages are dropped, so no
+        two pages can each make one. A note of a dropped new lesson, or one any page left to
+        judge again, waits to be judged again.
+        """
+        first = drafts[0]
+        judged = [d["judgement"] for d in drafts if d.get("judgement")]
+        if not judged:
+            return {**first, "pages": len(drafts)}
+
+        def notes_of(write: dict[str, Any]) -> set[str]:
+            return {str(e["note"]) for e in write["lesson"]["episodes"]}
+
+        writes: list[dict[str, Any]] = [w for j in judged for w in j["lessons"]]
+        existing = [w for w in writes if int(w["revision"]) > 0]
+        attached = {note for w in existing for note in notes_of(w)}
+        nearest: dict[str, Any] = first.get("judgement") or {}
+        fresh: list[dict[str, Any]] = []
+        dropped: set[str] = set()
+        for write in cast(list[dict[str, Any]], nearest.get("lessons", [])):
+            if int(write["revision"]) > 0:
+                continue
+            if notes_of(write) & attached:
+                dropped |= notes_of(write) - attached
+            else:
+                fresh.append(write)
+        placed = attached | {note for w in fresh for note in notes_of(w)}
+        again = {str(n) for d in drafts for n in d.get("judge_again", [])} | dropped
+        again -= placed
+        unresolved = sorted(
+            str(n)
+            for n in cast(list[object], nearest.get("unresolved", []))
+            if str(n) not in placed and str(n) not in again
+        )
+        tokens: dict[str, str] = {}
+        for judgement in judged:
+            tokens |= cast(dict[str, str], judgement["source_tokens"])
+        decided = placed | set(unresolved)
+        merged: dict[str, Any] = {
+            "lessons": [*existing, *fresh],
+            "unresolved": unresolved,
+            "source_tokens": {n: t for n, t in tokens.items() if n in decided},
+            "model": judged[0]["model"],
+            "pending_only": judged[0].get("pending_only", False),
+        }
+        return {
+            **first,
+            "judgement": merged if decided else None,
+            "new": [w["lesson"]["id"] for w in fresh],
+            "unresolved": unresolved,
+            "judge_again": sorted(again),
+            "problems": [p for d in drafts for p in d.get("problems", [])],
+            "pages": len(drafts),
         }
 
     def commit(
@@ -341,6 +468,7 @@ class LessonBuilder:
                 model=self.writer.identity,
                 embedding=vector,
                 episodes=item.episodes,
+                kept=item.kept,
             )
             for item, vector in zip(proposed, vectors, strict=True)
         ]

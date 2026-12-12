@@ -45,7 +45,7 @@ def test_a_body_without_one_message_and_a_schema_is_refused(judge, body):
 def test_a_failed_envelope_is_a_setup_error(judge):
     reply(judge, success(is_error=True))
     provider = ClaudeProvider(judge.config, judge.policy)
-    with pytest.raises(SetupError, match="invalid structured success envelope"):
+    with pytest.raises(SetupError, match="no structured success envelope"):
         structured(provider, "synthetic evidence", Answer, ({}, 64), "test")
 
 

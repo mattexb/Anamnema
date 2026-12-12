@@ -835,7 +835,7 @@ def _cut_short(
         f"--request-id {base} --finish, which sends only the parts with no receipt, while the "
         "file still matches the batch's manifest"
     )
-    return Unresolved(message) if isinstance(failure, Unresolved) else SetupError(message)
+    return Unresolved(message, base) if isinstance(failure, Unresolved) else SetupError(message)
 
 
 def _parts(rows: list[dict[str, Any]], bound: int) -> list[list[dict[str, Any]]]:

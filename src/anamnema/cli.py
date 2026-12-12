@@ -26,6 +26,7 @@ from anamnema.install_cli import add_install, run_install
 from anamnema.installed import complete
 from anamnema.keyring_cli import add_keyring, run_keyring
 from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
+from anamnema.native_judge import safe_details
 from anamnema.nightly import add_nightly, run_nightly
 from anamnema.oddities import (
     add_oddities_arguments,
@@ -394,5 +395,5 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 130
     except SetupError as exc:
-        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        print(json.dumps({"error": str(exc), "details": safe_details(exc)}), file=sys.stderr)
         return 2
