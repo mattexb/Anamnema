@@ -1,8 +1,10 @@
 """Structured multi-lesson aggregation with strict label and source provenance."""
 
+import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from pydantic import JsonValue, ValidationError, WithJsonSchema, field_validator
 
@@ -19,6 +21,7 @@ from anamnema.lesson_models import LessonContent, LessonEpisode, LessonRoute, va
 from anamnema.lesson_policy import LessonPolicy
 from anamnema.llama_provider import structured
 from anamnema.model_provider import Provider
+from anamnema.native_judge import JudgePromptError
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
 from anamnema.speech import scrub
 from anamnema.speech_policy import SpeechPolicy, speech_policy
@@ -113,6 +116,8 @@ class JudgedLesson:
     revision: int
     content: LessonContent
     episodes: tuple[LessonEpisode, ...]
+    # The joined lesson's stored evidence its kept routes cite; empty for a new lesson.
+    kept: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,12 @@ class LessonWriter:
         speech: SpeechPolicy | None = None,
     ) -> None:
         self.provider, self.policy = provider, policy
+        limit = getattr(provider, "max_input_bytes", None)
+        if isinstance(limit, int) and policy.max_prompt_bytes > limit:
+            raise SetupError(
+                f"lesson prompt budget {policy.max_prompt_bytes} is over the judge's input limit "
+                f"of {limit}"
+            )
         self.speech = speech or speech_policy()
         self.identity = digest(
             {
@@ -166,10 +177,28 @@ class LessonWriter:
         a merged name becomes its target and a dropped one is left off (``closed``)."""
         if not 1 <= len(notes) <= self.policy.batch or len(existing) > self.policy.candidates:
             raise SetupError("lesson generation input exceeds configured batch/candidate bound")
-        offered = {
-            **{c.id: f"{c.definition} (proposed, {c.status})" for c in live},
-            **self.policy.concepts,
-        }
+        offered, prompt = self._rendered(notes, existing, live)
+        size, budget = len(prompt.encode("utf-8")), self.policy.max_prompt_bytes
+        if size > budget:
+            raise JudgePromptError(
+                f"lesson prompt is {size} bytes, over the budget of {budget}; a build pages its "
+                "candidate lessons to fit (page_groups)",
+                {"bytes": size, "limit": budget},
+            )
+        answer = structured(
+            self.provider,
+            prompt,
+            LessonAnswer,
+            (self.policy.model_options, self.policy.answer_tokens),
+            "lesson writer",
+            schema=answer_schema(self.policy),
+        )
+        return self._answered(instance, (answer, notes, existing), offered, closed, prompt)
+
+    def _payload(
+        self, notes: list[dict[str, Any]], existing: list[dict[str, Any]], offered: dict[str, str]
+    ) -> str:
+        """The prompt for these notes, existing lessons and concepts."""
         payload: dict[str, JsonValue] = {
             "concepts": dict(offered),
             "notes": [
@@ -204,18 +233,68 @@ class LessonWriter:
                 for i, item in enumerate(existing, 1)
             ],
         }
-        answer = structured(
-            self.provider,
-            (
-                self.policy.instructions
-                + "\n"
-                + scrub(canonical(payload).decode("utf-8"), self.speech)[0]
-            ),
-            LessonAnswer,
-            (self.policy.model_options, self.policy.answer_tokens),
-            "lesson writer",
-            schema=answer_schema(self.policy),
+        return (
+            self.policy.instructions
+            + "\n"
+            + scrub(canonical(payload).decode("utf-8"), self.speech)[0]
         )
+
+    def _rendered(
+        self, notes: list[dict[str, Any]], shown: list[dict[str, Any]], live: list[Concept]
+    ) -> tuple[dict[str, str], str]:
+        """The concepts offered and the prompt for these notes and these existing lessons: the
+        configured concepts and every live proposal, as before paging; when that passes the
+        budget, only the proposals a shown lesson or a note's text names. The page cut sizes
+        exactly this prompt, so the judge is sent what was sized."""
+
+        def offer(concepts: list[Concept]) -> dict[str, str]:
+            return {
+                **{c.id: f"{c.definition} (proposed, {c.status})" for c in concepts},
+                **self.policy.concepts,
+            }
+
+        offered = offer(live)
+        prompt = self._payload(notes, shown, offered)
+        if len(prompt.encode("utf-8")) <= self.policy.max_prompt_bytes:
+            return offered, prompt
+        texts = " ".join(str(note["text"]).lower() for note in notes)
+        named: set[str] = set()
+        for item in shown:
+            listed: object = item.get("concepts")
+            if isinstance(listed, (list, tuple)):
+                named |= {str(c) for c in cast(list[object], listed)}
+        offered = offer([c for c in live if c.id in named or c.id.lower() in texts])
+        return offered, self._payload(notes, shown, offered)
+
+    def page_groups(
+        self, notes: list[dict[str, Any]], existing: list[dict[str, Any]], live: list[Concept]
+    ) -> list[list[int]]:
+        """The candidate lessons (by position, nearest first) cut into pages whose rendered
+        prompts each fit the budget, with the concepts that page and the notes name; one page
+        when they all fit, or when there are none.
+
+        Raises:
+            JudgePromptError: When the notes with no lesson, or with one lesson alone, pass the
+                budget: such a page can never fit.
+        """
+        budget = self.policy.max_prompt_bytes
+
+        def size(page: list[int]) -> int:
+            prompt = self._rendered(notes, [existing[i] for i in page], live)[1]
+            return len(prompt.encode("utf-8"))
+
+        return fitting_pages(len(existing), size, budget, ("lesson", "existing lesson"))
+
+    def _answered(
+        self,
+        instance: str,
+        call: tuple[LessonAnswer, list[dict[str, Any]], list[dict[str, Any]]],
+        offered: dict[str, str],
+        closed: dict[str, str] | None,
+        payload: str,
+    ) -> Judgement:
+        """The answer checked against what the call was shown."""
+        answer, notes, existing = call
         decided = closed or {}
         # Only the note-to-concept linker proposes a concept, as in it reads every
         # advice note, where the lesson writer sees one batch. A name the writer makes up is
@@ -395,13 +474,25 @@ class LessonWriter:
         if (content.status == "conflict") != bool(content.conflict.strip()):
             raise SetupError("lesson conflict status and explanation disagree")
         supported = {episode.note for episode in episodes}
+        # A route of a joined lesson may still cite that lesson's own stored evidence, read with
+        # the lesson itself (``previous``), never an episode the answer names; a new lesson cites
+        # only this batch.
+        stored = _stored_notes(previous) - supported
         routes: list[LessonRoute] = []
+        kept: set[str] = set()
         for route in content.routes:
-            if any(note not in ids or ids[note] not in supported for note in route.notes):
-                raise SetupError("lesson route cites unknown or unrelated evidence")
-            routes.append(route.model_copy(update={"notes": tuple(ids[n] for n in route.notes)}))
+            notes: list[str] = []
+            for note in route.notes:
+                if note in ids and ids[note] in supported:
+                    notes.append(ids[note])
+                elif note not in ids and note in stored:
+                    notes.append(note)
+                    kept.add(note)
+                else:
+                    raise SetupError("lesson route cites unknown or unrelated evidence")
+            routes.append(route.model_copy(update={"notes": tuple(notes)}))
         try:
-            validate_support(tuple(episodes), tuple(routes))
+            validate_support(tuple(episodes), tuple(routes), tuple(sorted(kept)))
         except ValueError as exc:
             raise SetupError(f"invalid lesson evidence: {exc}") from exc
 
@@ -426,7 +517,11 @@ class LessonWriter:
         )
         stored = LessonContent.model_validate(mapped.model_dump(exclude={"nearest", "differs"}))
         return JudgedLesson(
-            key, int(previous["revision"]) if previous else 0, stored, tuple(episodes)
+            key,
+            int(previous["revision"]) if previous else 0,
+            stored,
+            tuple(episodes),
+            tuple(sorted(kept)),
         )
 
 
@@ -466,3 +561,60 @@ def checked_proposals(
         accepted.append(Proposal(concept, fires_on, not_on))
         working = working.with_proposed([concept])
     return accepted, rejected
+
+
+def fitting_pages(
+    count: int, size: Callable[[list[int]], int], budget: int, what: tuple[str, str]
+) -> list[list[int]]:
+    """Items ``0..count-1`` cut into consecutive pages, each as full as its rendered prompt
+    allows: ``size`` renders a page and gives its UTF-8 bytes, which only grow as items are
+    added, so each page's fill is found by halving (a few renders, not one per item). ``what``
+    names the prompt and the item for the error.
+
+    Raises:
+        JudgePromptError: When the prompt with no item, or with one item alone, passes the
+            budget: such a page can never fit.
+    """
+    prompt, item = what
+    everything = list(range(count))
+    if size(everything) <= budget:
+        return [everything]
+    empty = size([])
+    if empty > budget:
+        raise JudgePromptError(
+            f"{prompt} prompt is {empty} bytes before any {item}, over the budget of {budget}; "
+            "smaller batches are needed",
+            {"bytes": empty, "limit": budget},
+        )
+    pages: list[list[int]] = []
+    start = 0
+    while start < count:
+        low, high = 0, count - start
+        while low < high:
+            middle = (low + high + 1) // 2
+            if size(list(range(start, start + middle))) <= budget:
+                low = middle
+            else:
+                high = middle - 1
+        if low == 0:
+            alone = size([start])
+            raise JudgePromptError(
+                f"{prompt} prompt with one {item} alone is {alone} bytes, over the budget of "
+                f"{budget}",
+                {"bytes": alone, "limit": budget},
+            )
+        pages.append(list(range(start, start + low)))
+        start += low
+    return pages
+
+
+def _stored_notes(lesson: dict[str, Any] | None) -> set[str]:
+    """The notes of a stored lesson's own episodes, as its read gives them (parsed or JSON)."""
+    found: set[str] = set()
+    for episode in cast(list[object], (lesson or {}).get("episodes") or []):
+        item: object = json.loads(episode) if isinstance(episode, str) else episode
+        if isinstance(item, dict):
+            note = cast(dict[str, object], item).get("note")
+            if isinstance(note, str) and note:
+                found.add(note)
+    return found

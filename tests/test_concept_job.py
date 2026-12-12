@@ -278,6 +278,7 @@ def test_a_judge_that_fails_on_a_batch_is_recorded_as_its_error(
     done = apply(graph, judge, owner, "link10")
     assert done["status"] == "partial"
     assert done["calls"][0]["error"] == "the linking model gave no valid answer"
+    assert done["calls"][0]["error_details"] == {"kind": "SetupError"}
 
 
 def test_a_concept_list_changed_since_the_request_applies_nothing(

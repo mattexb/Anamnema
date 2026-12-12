@@ -1,13 +1,12 @@
 """Capture worker: files passed to the lesson step, deadlines, a vanished transcript, a drain."""
 
-import json
 import time
 from pathlib import Path
 
 import pytest
 from test_capture_events import event_queue as event_queue
 from test_capture_events import payload, write_record
-from test_capture_lesson_step import _capture_report, _with_lessons
+from test_capture_lesson_step import LINKED, _capture_report, _with_lessons, done_with
 
 from anamnema import capture_worker
 from anamnema.capture_events import request_from_event
@@ -32,13 +31,13 @@ def test_the_lesson_step_gets_each_configuration_file_the_deployment_names(
     deployment = queue.deployment.model_copy(update=named)
     commands: list[list[str]] = []
 
-    def worker(command: list[str], *_: object) -> str:
+    def step(command: list[str], *_: object):
         commands.append(command)
-        return json.dumps({"status": "success", "lessons": [], "unresolved": []})
+        return done_with({"status": "success", "lessons": [], "unresolved": []})
 
-    monkeypatch.setattr("anamnema.capture_worker.run_worker", worker)
+    monkeypatch.setattr("anamnema.capture_worker.run_command", step)
     report = chain_lessons(("n1",), deployment, queue.policy, time.monotonic() + 30)
-    assert report["placed"] is True
+    assert report["build"] == "done"
     assert len(commands) == 2
     for command in commands:
         for field, path in named.items():
@@ -52,14 +51,14 @@ def test_a_link_step_that_uses_up_the_time_leaves_no_time_to_place(
     queue = _with_lessons(event_queue, tmp_path)
     verbs: list[str] = []
 
-    def slow(command: list[str], *_: object) -> str:
+    def slow(command: list[str], *_: object):
         verbs.append(command[3])
         time.sleep(0.2)
-        return "{}"
+        return done_with(LINKED)
 
-    monkeypatch.setattr("anamnema.capture_worker.run_worker", slow)
+    monkeypatch.setattr("anamnema.capture_worker.run_command", slow)
     report = chain_lessons(("n1",), queue.deployment, queue.policy, time.monotonic() + 0.1)
-    assert report == {"notes": 1, "linked": True, "placed": False, "reason": "no time left"}
+    assert report == {"notes": 1, "link": "done", "build": "skipped", "reason": "no time left"}
     assert verbs == ["link-concepts"]
 
 

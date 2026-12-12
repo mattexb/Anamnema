@@ -20,6 +20,11 @@ class ClaudeProvider:
         self._judge = NativeJudge(config, policy)
         self.identity: dict[str, JsonValue] = {"alias": config.chosen_model, "kind": "claude"}
 
+    @property
+    def max_input_bytes(self) -> int:
+        """The most prompt bytes the judge accepts."""
+        return self._judge.policy.max_input_bytes
+
     def verify_model(self) -> None:
         """A Claude model has no local file to check; its name is its identity."""
 

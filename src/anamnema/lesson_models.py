@@ -72,11 +72,16 @@ class LessonDocument(LessonContent):
     model: Nonempty
     embedding: tuple[Annotated[float, Field(allow_inf_nan=False)], ...]
     episodes: tuple[LessonEpisode, ...]
+    # The joined lesson's own stored evidence its kept routes still cite: notes of that exact
+    # lesson, never a new episode; the save checks each against the stored episodes under its
+    # lock. Empty for a new lesson.
+    kept: tuple[Nonempty, ...] = ()
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
-        """A route must cite supplied evidence; repeated episode identities are ambiguous."""
-        validate_support(self.episodes, self.routes)
+        """A route must cite supplied evidence or the lesson's own kept evidence; repeated
+        episode identities are ambiguous."""
+        validate_support(self.episodes, self.routes, self.kept)
         return self
 
 
@@ -111,9 +116,20 @@ class LessonJudgement(StrictModel):
         return self
 
 
-def validate_support(episodes: tuple[LessonEpisode, ...], routes: tuple[LessonRoute, ...]) -> None:
-    """Apply the same support rules before embedding a judgement and before graph persistence."""
+def validate_support(
+    episodes: tuple[LessonEpisode, ...],
+    routes: tuple[LessonRoute, ...],
+    kept: tuple[str, ...] = (),
+) -> None:
+    """Apply the same support rules before embedding a judgement and before graph persistence.
+    ``kept`` is a joined lesson's own stored evidence its routes still cite: each must be cited,
+    none may be a new episode."""
     ids = [episode.note for episode in episodes]
+    if len(set(kept)) != len(kept) or set(kept) & set(ids):
+        raise ValueError("kept evidence repeats a note or names a new episode")
+    cited = {note for route in routes for note in route.notes}
+    if not set(kept) <= cited:
+        raise ValueError("kept evidence must be cited by a route")
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("lesson requires distinct evidence notes")
     if any(not episode.records for episode in episodes):
@@ -122,5 +138,5 @@ def validate_support(episodes: tuple[LessonEpisode, ...], routes: tuple[LessonRo
         members = [episode for episode in episodes if episode.event == event]
         if len(members) > 1 and any(not episode.event_reason.strip() for episode in members):
             raise ValueError("a shared judged event needs reasons for every member")
-    if any(not route.notes or not set(route.notes) <= set(ids) for route in routes):
+    if any(not route.notes or not set(route.notes) <= set(ids) | set(kept) for route in routes):
         raise ValueError("lesson routes must cite supplied episode notes")

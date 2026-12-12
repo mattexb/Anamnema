@@ -27,7 +27,7 @@ import argparse
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Self, cast
 
 from neo4j import ManagedTransaction
 from pydantic import Field, JsonValue, model_validator
@@ -83,6 +83,7 @@ from anamnema.memory_sources import SourceLookup
 from anamnema.naming_builder import NamingBuilder
 from anamnema.naming_cli import pending_ids
 from anamnema.naming_graph import NamingGraph
+from anamnema.native_judge import safe_details
 from anamnema.note_clean import CleanPair, Plan, live, mark
 from anamnema.note_clean_graph import CleanGraph
 from anamnema.receipts import (
@@ -275,24 +276,45 @@ def lesson_job(builder: LessonBuilder, instance: str, request: LessonBuildComman
     def pin() -> dict[str, Any]:
         if request.lesson is not None:
             return {"revision": int(graph.get(instance, request.lesson, current=False)["revision"])}
-        return {"tokens": _tokens(graph, instance, request.notes)}
+        # The candidate lessons and their revisions are fixed here and cut into pages, each one
+        # saved part: a finish drafts only the pages not saved, and never meets other lessons.
+        # The tokens are read first and the plan's own read of the notes must match them, so the
+        # plan and the tokens rest on one state of the notes.
+        tokens = _tokens(graph, instance, request.notes)
+        plan = builder.plan(instance, request.notes, rejudge=request.rejudge, tokens=tokens)
+        return {
+            "tokens": tokens,
+            "pages": [[[key, revision] for key, revision in page] for page in plan],
+        }
 
-    def draft(pinned: dict[str, Any], _: int) -> dict[str, Any]:
+    def draft(pinned: dict[str, Any], part: int) -> dict[str, Any]:
         if request.lesson is not None:
             return builder.draft_rebuild(instance, request.lesson, int(pinned["revision"]))
+        # A request accepted before plans were pinned has tokens and no pages: it is drafted
+        # as it was then, one part meeting the lessons nearest now.
+        pages = pinned.get("pages")
+        page = None if pages is None else [(str(k), int(r)) for k, r in pages[part]]
         return builder.draft_build(
-            instance, request.notes, rejudge=request.rejudge, tokens=pinned["tokens"]
+            instance, request.notes, rejudge=request.rejudge, tokens=pinned["tokens"], page=page
         )
 
     def commit(
-        bound: GraphStore, _: dict[str, Any], drafts: list[dict[str, Any]]
+        bound: GraphStore, pinned: dict[str, Any], drafts: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        output = drafts[0]
+        output = drafts[0] if len(drafts) == 1 else builder.merge_pages(drafts)
         # The judgement carries the revisions and source tokens it was made from, and the write
         # refuses any that moved since.
         held = LessonGraph(bound)
         if request.lesson is not None:
             return builder.rebuild(instance, request.lesson, output, held)
+        # A note left out of a lesson was left out against that lesson as it was planned: when
+        # any planned lesson moved since, under this transaction's locks, nothing is decided and
+        # every note stays owed, to be judged again against the lessons as they are.
+        pages = cast(list[list[list[Any]]], pinned.get("pages", []))
+        planned = [(str(k), int(r)) for page in pages for k, r in page]
+        moved = held.moved(instance, planned)
+        if moved:
+            output = builder.owed_again(output, moved)
         result = builder.commit(instance, output, held)
         # The twin merge of the lessons born here is its own model work; it is never run after
         # this commit, where a crash would lose it, but left to ``merge-lessons``, which judges
@@ -300,7 +322,10 @@ def lesson_job(builder: LessonBuilder, instance: str, request: LessonBuildComman
         twins = {"state": "deferred", "by": "merge-lessons", "lessons": result["new"]}
         return {**result, "twin_merge": twins}
 
-    return ModelJob(builder.writer.identity, pin, draft, commit)
+    def parts(pinned: dict[str, Any]) -> int:
+        return 1 if request.lesson is not None else len(pinned.get("pages", [None]))
+
+    return ModelJob(builder.writer.identity, pin, draft, commit, parts)
 
 
 def _tokens(graph: LessonGraph, instance: str, notes: tuple[str, ...]) -> dict[str, str]:
@@ -662,7 +687,13 @@ def concept_job(
         except StoreUnavailable:
             raise  # the store failing is not this batch's answer: the request stays resumable
         except SetupError as exc:
-            return {"links": None, "texts": {}, "error": str(exc), "changed_since_asked": moved}
+            return {
+                "links": None,
+                "texts": {},
+                "error": str(exc),
+                "error_details": safe_details(exc),
+                "changed_since_asked": moved,
+            }
         return {
             "links": links_json(judged),
             "texts": {str(n["id"]): str(n["text"]) for n in kept},
@@ -679,7 +710,8 @@ def concept_job(
         for output in parts:
             moved = {"changed_since_asked": output["changed_since_asked"]}
             if output["links"] is None:
-                calls.append({**moved, **({"error": output["error"]} if "error" in output else {})})
+                failure = {k: output[k] for k in ("error", "error_details") if k in output}
+                calls.append({**moved, **failure})
                 continue
             judged = links_of(output["links"])
             notes = [{"id": i, "text": text} for i, text in output["texts"].items()]

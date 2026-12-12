@@ -43,7 +43,12 @@ class NotSent(SetupError):
 
 
 class Unresolved(SetupError):
-    """A write was sent and no authoritative answer came back; it may or may not be applied."""
+    """A write was sent and no authoritative answer came back; it may or may not be applied.
+    ``request`` is the id it was sent under, when it had one: the id a lookup asks after."""
+
+    def __init__(self, message: str, request: str | None = None) -> None:
+        super().__init__(message)
+        self.request = request
 
 
 class NoRecord(Unresolved):
@@ -167,9 +172,13 @@ class MemoryClient:
             # A lookup that finds nothing proves nothing about the write it asks after.
             return Unresolved(
                 f"lookup of request {write.request_id} gave no outcome ({why}); this does not "
-                f"show the write failed or applied. Read the current state, or {how}"
+                f"show the write failed or applied. Read the current state, or {how}",
+                write.request_id,
             )
-        return Unresolved(f"outcome unknown ({why}): the write may or may not be applied; {how}")
+        return Unresolved(
+            f"outcome unknown ({why}): the write may or may not be applied; {how}",
+            write.request_id,
+        )
 
     def _post(
         self, path: str, body: dict[str, Any], headers: dict[str, str]

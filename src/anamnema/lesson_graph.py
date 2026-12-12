@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from neo4j import ManagedTransaction
 from pydantic import JsonValue
@@ -77,6 +77,26 @@ class LessonGraph:
 
     def __init__(self, store: GraphStore) -> None:
         self.store = store
+
+    def moved(self, instance: str, planned: list[tuple[str, int]]) -> int:
+        """How many of these lessons are no longer at their planned revision (gone counts as
+        moved). Each found lesson is write-locked, so under a transaction none can move between
+        this check and its commit."""
+        if not planned:
+            return 0
+        keys = {digest([instance, identity]): revision for identity, revision in planned}
+        rows = self.store.write(
+            lambda tx: query(
+                tx,
+                f"MATCH (l:{self.store.settings.lesson_label}) "
+                "WHERE l.id IN $keys AND l.instance = $instance "
+                "SET l.revision = l.revision RETURN l.id AS key, l.revision AS revision",
+                keys=list(keys),
+                instance=instance,
+            )
+        )
+        found = {str(row["key"]): int(row["revision"]) for row in rows}
+        return sum(1 for key, revision in keys.items() if found.get(key) != revision)
 
     def get(self, instance: str, identity: str, *, current: bool = True) -> dict[str, Any]:
         """Read one owned lesson; explicitly historical reads may inspect a pending rebuild."""
@@ -212,7 +232,17 @@ class LessonGraph:
             raise SetupError(f"lesson {lesson.id} is retired")
         if previous["revision"] != item.revision:
             raise MemoryConflict("lesson inputs changed during generation; rebuild pending")
-        content = lesson.model_dump(mode="json", exclude={"embedding", "episodes", "concepts"})
+        # Kept routes cite this lesson's own stored evidence: checked here, under the lock and
+        # at the revision the judge was shown, never taken from the judgement's word.
+        episodes = cast(list[str], previous.get("episodes") or [])
+        stored = {str(json.loads(e)["note"]) for e in episodes}
+        if not set(lesson.kept) <= stored:
+            raise MemoryConflict(
+                "a kept route cites evidence this lesson does not hold; nothing applied"
+            )
+        content = lesson.model_dump(
+            mode="json", exclude={"embedding", "episodes", "concepts", "kept"}
+        )
         content["routes"] = canonical(content["routes"]).decode("utf-8")
         changed = previous["version"] > 0 and any(
             previous.get(field) != content[field] for field in CONTENT_FIELDS

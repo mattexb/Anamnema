@@ -42,6 +42,11 @@ class LessonPolicy(StrictModel):
     # A lesson just made that has a twin at the merge similarity goes to the merge judge with it
     # in the same run; optional, so an older operator file still loads.
     merge_at_birth: bool = True
+    # The most UTF-8 bytes one lesson prompt may take. Existing lessons go in nearest first and
+    # the farthest are left out to stay within it, counted; a judgement made without them never
+    # creates a lesson or calls a note unresolved (see ``LessonWriter.judged``). It may not
+    # pass the judge's own input limit. Optional, so an older operator file still loads.
+    max_prompt_bytes: Annotated[int, Field(gt=0)] = 60000
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
