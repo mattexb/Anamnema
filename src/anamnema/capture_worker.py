@@ -2,7 +2,6 @@
 
 import sys
 import time
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -54,12 +53,12 @@ class LessonChainReport(BaseModel):
 
 
 def _lesson_command(
-    notes: tuple[str, ...], deployment: CaptureDeployment, model: Path, verb: str = "build-lessons"
+    notes: tuple[str, ...],
+    deployment: CaptureDeployment,
+    verb: str = "build-lessons",
 ) -> list[str]:
     """``build-lessons`` (or ``link-concepts``) for the capture's own advice notes, with the
-    capture's own files; both run on the deployment's lesson ``model``, which the caller has
-    already found deployed."""
-    flag = "--lesson-model-file" if verb == "build-lessons" else "--model-file"
+    capture's own files; both run on the memory service's own models."""
     command = [
         sys.executable,
         "-m",
@@ -69,8 +68,6 @@ def _lesson_command(
         deployment.instance,
         "--config",
         str(deployment.config),
-        flag,
-        str(model),
     ]
     if verb == "link-concepts":
         return [*command, *_files(deployment), "--apply", "--notes", *notes]
@@ -87,6 +84,7 @@ def _files(deployment: CaptureDeployment) -> list[str]:
         "speech_config",
         "extraction_config",
         "lessons_config",
+        "service_config",
     ):
         value = getattr(deployment, field)
         if value is not None:
@@ -107,9 +105,8 @@ def chain_lessons(
     """
     if not notes:
         return {"notes": 0, "placed": False, "reason": "no advice note owed a lesson"}
-    model = deployment.lesson_model_file
-    if model is None:
-        return {"notes": len(notes), "placed": False, "reason": "no lesson model deployed"}
+    if deployment.service_config is None:
+        return {"notes": len(notes), "placed": False, "reason": "no memory service deployed"}
     remaining = min(policy.lesson_chain_seconds, deadline - time.monotonic())
     if remaining <= 0:
         return {"notes": len(notes), "placed": False, "reason": "worker deadline reached"}
@@ -119,7 +116,7 @@ def chain_lessons(
     # leaves them owed a link, and placing still runs.
     linked: JsonValue
     try:
-        command = _lesson_command(notes, deployment, model, "link-concepts")
+        command = _lesson_command(notes, deployment, "link-concepts")
         run_worker(command, deployment, bounds, "link step")
         linked = True
     except (OSError, ValueError) as exc:
@@ -129,9 +126,7 @@ def chain_lessons(
         return {"notes": len(notes), "linked": linked, "placed": False, "reason": "no time left"}
     bounds = policy.model_copy(update={"job_timeout_seconds": left})
     try:
-        output = run_worker(
-            _lesson_command(notes, deployment, model), deployment, bounds, "lesson step"
-        )
+        output = run_worker(_lesson_command(notes, deployment), deployment, bounds, "lesson step")
         report = LessonChainReport.model_validate_json(output)
     except (OSError, ValueError) as exc:
         return {
@@ -187,6 +182,10 @@ def _command(job: CaptureJob, deployment: CaptureDeployment) -> list[str]:
         str(deployment.config),
     ]
     command.extend(["--selection", job.selection.model_dump_json()])
+    command.extend(["--journal-dir", str(deployment.state_root / "journal")])
+    if job.attempts:
+        # A retry looks every part up first, finishes an accepted one and sends the rest.
+        command.append("--finish")
     for field in (
         "archive_config",
         "memory_config",
@@ -196,6 +195,7 @@ def _command(job: CaptureJob, deployment: CaptureDeployment) -> list[str]:
         "growth_judge_config",
         "growth_config",
         "cards_config",
+        "service_config",
     ):
         value = getattr(deployment, field)
         if value is not None:

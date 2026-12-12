@@ -2,7 +2,6 @@
 
 import argparse
 from pathlib import Path
-from typing import Any
 
 from pydantic import ValidationError
 
@@ -42,8 +41,11 @@ def add_brief_arguments(parser: argparse.ArgumentParser) -> None:
     selected = parser.add_mutually_exclusive_group(required=True)
     selected.add_argument("--request", type=Path)
     selected.add_argument("--rebuild", help="prior bundle identity to refresh the same focus")
-    parser.add_argument("--judge-config", type=Path)
-    parser.add_argument("--judge-policy", type=Path)
+    selected.add_argument(
+        "--materialize",
+        metavar="REQUEST_ID",
+        help="save here the briefing the memory service composed under this request id",
+    )
     parser.add_argument("--briefing-config", type=Path)
     parser.add_argument("--briefing-root", type=Path, required=True)
     parser.add_argument("--briefing-files-config", type=Path)
@@ -79,33 +81,28 @@ def brief_request(args: argparse.Namespace) -> BriefRequest:
     return request
 
 
-def run_brief(args: argparse.Namespace, graph: GraphStore, sources: SourceLookup) -> dict[str, Any]:
-    """No configured/default native runner is discovered from the user's existing session."""
-    request = brief_request(args)
-    if args.judge_config is None:
-        raise SetupError("brief --apply requires --judge-config")
-    policy = judge_policy(args.judge_policy)
+def briefing_builder(
+    args: argparse.Namespace,
+    reach: tuple[GraphStore, SourceLookup],
+    judge_config: Path | None,
+    files: BriefFiles | None,
+) -> BriefBuilder | None:
+    """The briefing builder on the native judge ``judge_config`` names, or None without one;
+    with no ``files`` it composes only, as the memory service does."""
+    if judge_config is None:
+        return None
+    policy = judge_policy(getattr(args, "judge_policy", None))
     deployment = judge_deployment(
-        args.judge_config,
+        judge_config,
         policy.max_input_bytes,
         "native judge configuration cannot be read or validated",
     )
-    builder = BriefBuilder(
+    graph, sources = reach
+    return BriefBuilder(
         graph,
         sources,
         judge_for("briefing", lambda: NativeJudge(deployment, policy), keyring_lookup(args)),
-        briefing_policy(args.briefing_config),
-        speech_policy(args.speech_config),
-        BriefFiles(args.briefing_root, brief_file_policy(args.briefing_files_config)),
-    )
-    return (
-        builder.rebuild(args.instance, args.rebuild)
-        if args.rebuild
-        else builder.build(
-            args.instance,
-            request.subject,
-            request.selectors,
-            request.parent,
-            tuple(origin.model_dump(mode="json") for origin in request.origins),
-        )
+        briefing_policy(getattr(args, "briefing_config", None)),
+        speech_policy(getattr(args, "speech_config", None)),
+        files,
     )

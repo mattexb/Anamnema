@@ -18,6 +18,7 @@ from anamnema.lesson_merge import (
     groups_of,
     lesson_merge_policy,
     merge_lessons,
+    survivor_of,
 )
 from anamnema.lesson_models import LessonEpisode, LessonRoute
 from anamnema.llama_provider import LlamaProvider
@@ -199,3 +200,20 @@ def test_a_dry_run_and_a_bad_answer_change_nothing(two: Any) -> None:
     assert not result["calls"][0]["merges"]
     assert graph.get(owner, "lesson-two", current=False)["status"] != MERGED
     assert graph.get(owner, "lesson-one")["routes"] == before["routes"]
+
+
+@pytest.mark.parametrize(
+    ("older", "newer"),
+    [
+        ("2026-12-10T19:44:34.12Z", "2026-12-10T19:44:34.123Z"),
+        ("2026-12-10T19:44:34Z", "2026-12-10T19:44:34.5Z"),
+        ("2026-12-10T19:44:34.999999999Z", "2026-12-10T19:44:35Z"),
+    ],
+)
+def test_the_survivor_is_the_older_lesson_by_time_not_by_text(older: str, newer: str) -> None:
+    """The graph writes ``created_at`` without trailing fractional zeros, so its text order is
+    not its time order; the survivor of an episode tie is the older lesson in time."""
+    first = {"lesson_id": "zz-older", "episodes": ["e"], "created_at": older}
+    second = {"lesson_id": "aa-newer", "episodes": ["e"], "created_at": newer}
+    assert survivor_of([second, first]) == "zz-older"
+    assert survivor_of([first, second]) == "zz-older"

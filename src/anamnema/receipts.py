@@ -185,10 +185,13 @@ def reserve(store: GraphStore, receipt: Receipt, held: dict[str, Any]) -> dict[s
 
     try:
         return store.write(work)
-    except StoreUnavailable as exc:
-        if not isinstance(exc.__cause__, ConstraintError):
+    except StoreUnavailable:
+        # A twin's receipt created first fails this create; the driver reports that conflict
+        # in more than one shape, so the receipt itself is read rather than the error.
+        found = store.write(lambda tx: staged(tx, label, receipt))
+        if found is None:
             raise
-    return store.write(lambda tx: staged(tx, label, receipt))
+        return found
 
 
 def locked(tx: ManagedTransaction, label: str, receipt: Receipt) -> dict[str, Any]:
@@ -224,3 +227,28 @@ def look_up(store: GraphStore, receipt: Receipt) -> dict[str, Any]:
             "Read the current state, then send a new request if the change is still wanted"
         )
     return _staged(rows[0], receipt)
+
+
+def kept(
+    store: GraphStore, instance: str, request_id: str, operation: str
+) -> dict[str, Any] | None:
+    """The stored result of one request id of ``instance`` for ``operation``; None when the id
+    has no receipt. Read only, inside the store's transaction when it is bound to one.
+
+    Raises:
+        MemoryConflict: When the id holds another operation's receipt, or one not yet stored.
+    """
+    key = Receipt(instance, request_id, operation, "").key
+    rows = store.read(
+        f"MATCH (r:{store.settings.receipt_label} {{id:$id}}) "
+        "RETURN r.operation AS operation, r.state AS state, r.result AS result",
+        id=key,
+    )
+    if not rows:
+        return None
+    if rows[0]["operation"] != operation:
+        raise MemoryConflict(f"request id {request_id} holds another operation's receipt")
+    if (rows[0]["state"] or STORED) != STORED:
+        raise MemoryConflict(f"request id {request_id} is accepted and not yet stored")
+    found: dict[str, Any] = json.loads(rows[0]["result"])
+    return found

@@ -7,21 +7,18 @@ import time
 from pathlib import Path
 from typing import Any, TextIO
 
-from anamnema.archive_access import connect, keyring_uri
-from anamnema.archive_mongo import MongoArchive
 from anamnema.capture_archive import (
-    MongoCaptureFailures,
+    RemoteFailures,
     archive_capture_failure,
-    capture_archive_policy,
     validate_archive_request,
 )
 from anamnema.capture_events import configuration_digest, request_from_event
 from anamnema.capture_queue import CaptureQueue
 from anamnema.capture_queue_config import capture_deployment, capture_queue_policy
 from anamnema.capture_worker import drain_capture
-from anamnema.ingest_config import archive_settings
 from anamnema.private_files import PrivateStateBusy
-from anamnema.setup_config import SetupError, load_config
+from anamnema.remote_cli import client_for
+from anamnema.setup_config import SetupError
 
 
 def add_capture_events(parser: argparse.ArgumentParser) -> None:
@@ -40,8 +37,6 @@ def add_capture_events(parser: argparse.ArgumentParser) -> None:
         if action in ("retry", "archive-failure"):
             command.add_argument("--job", required=True)
             command.add_argument("--reason", required=True)
-        if action == "archive-failure":
-            command.add_argument("--archive-policy", type=Path)
         if action == "retry":
             command.add_argument("--accept-config-change", action="store_true")
         if action != "status":
@@ -114,23 +109,25 @@ def _drain(args: argparse.Namespace, queue: CaptureQueue) -> dict[str, Any]:
 
 
 def _archive_failure(args: argparse.Namespace, queue: CaptureQueue) -> dict[str, Any]:
-    """Default preview opens no network or secrets; apply retains input until Mongo verifies it."""
+    """Default preview opens no network or secrets; apply keeps the failure on the memory
+    service and retains the local request until the service answers with its exact copy. With
+    the service down the request stays queued and nothing else is queued about it."""
     validate_archive_request(args.job, args.reason, queue.policy.max_reason_characters)
     if not args.apply:
         selected = [job for job in queue.inspect().failed if job.id == args.job]
         return {"mode": "dry-run", "terminal_requests": len(selected), "archived": False}
     deployment = queue.deployment
-    setup = load_config(deployment.config)
-    settings = archive_settings(deployment.archive_config)
-    policy = capture_archive_policy(args.archive_policy)
-    if policy.collection in settings.collections.values():
-        raise SetupError("capture failure collection overlaps a native archive collection")
-    client = connect(keyring_uri(setup, settings), settings, setup.services.archive)
-    try:
-        archive = MongoCaptureFailures(MongoArchive(client[settings.database], settings), policy)
-        return archive_capture_failure(queue, archive, args.job, args.reason)
-    finally:
-        client.close()
+    if deployment.service_config is None:
+        raise SetupError("archiving a capture failure needs the deployment's memory service")
+    client = client_for(
+        argparse.Namespace(
+            instance=deployment.instance,
+            service_config=deployment.service_config,
+            config=deployment.config,
+            archive_config=deployment.archive_config,
+        )
+    )
+    return archive_capture_failure(queue, RemoteFailures(client), args.job, args.reason)
 
 
 def _retry(args: argparse.Namespace, queue: CaptureQueue) -> dict[str, Any]:

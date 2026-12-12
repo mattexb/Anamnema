@@ -6,8 +6,6 @@ import sys
 from pathlib import Path
 from typing import Any, TextIO, cast
 
-from anamnema.archive_access import connect, keyring_uri
-from anamnema.archive_mongo import MongoArchive
 from anamnema.continuity import Continuity
 from anamnema.continuity_config import (
     NATIVE_INPUT_CEILING_BYTES,
@@ -17,9 +15,9 @@ from anamnema.continuity_config import (
     continuity_policy,
 )
 from anamnema.continuity_state import source_text
-from anamnema.ingest_config import archive_settings
-from anamnema.setup_config import SetupError, load_config
-from anamnema.snapshot_archive import MongoSnapshots, snapshot_archive_policy
+from anamnema.remote_cli import client_for
+from anamnema.setup_config import SetupError
+from anamnema.snapshot_archive import RemoteSnapshots, snapshot_archive_policy
 from anamnema.snapshot_policy import producer_policy, worker_config
 from anamnema.snapshot_producer import SnapshotProducer
 from anamnema.snapshot_sync import SnapshotSync
@@ -61,6 +59,7 @@ def add_continuity(parser: argparse.ArgumentParser) -> None:
             command.add_argument("--config", type=Path)
             command.add_argument("--archive-config", type=Path)
             command.add_argument("--snapshot-archive-policy", type=Path)
+            command.add_argument("--service-config", type=Path, help="the memory service")
             mode = command.add_mutually_exclusive_group()
             mode.add_argument("--apply", action="store_true")
             mode.add_argument("--dry-run", action="store_true")
@@ -73,9 +72,14 @@ def _sync(
     sync = SnapshotSync(config, policy, args.session, settings)
     if not args.apply:
         return sync.preview()
-    setup, archive = load_config(args.config), archive_settings(args.archive_config)
-    with connect(keyring_uri(setup, archive), archive, setup.services.archive) as client:
-        return sync.apply(MongoSnapshots(MongoArchive(client[archive.database], archive), settings))
+    # The snapshots are kept and read back on the memory service; the spool stays here.
+    asked = argparse.Namespace(
+        instance=config.instance,
+        service_config=args.service_config,
+        config=args.config,
+        archive_config=args.archive_config,
+    )
+    return sync.apply(RemoteSnapshots(client_for(asked), settings))
 
 
 def _payload(stream: TextIO, limit: int) -> object:

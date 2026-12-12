@@ -6,44 +6,45 @@ import argparse
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 import uvicorn
 
 from anamnema.archive_access import connect, keyring_secret, keyring_uri
 from anamnema.archive_mongo import MongoArchive
-from anamnema.binding import bindings
 from anamnema.brief_ask_cli import (
     add_brief_ask_arguments,
     run_brief_ask,
     run_subject_report,
 )
-from anamnema.briefing_cli import add_brief_arguments, brief_request, run_brief
+from anamnema.briefing_cli import (
+    add_brief_arguments,
+    brief_request,
+    briefing_builder,
+)
 from anamnema.capture_cli import (
     CaptureInput,
     add_capture_arguments,
-    grow_capture,
+    card_grower,
     prepare_capture,
-    store_capture,
 )
-from anamnema.card_cli import CARD_COMMANDS, add_card_arguments, run_cards, selected_builder
+from anamnema.card_cli import CARD_COMMANDS, add_card_arguments, selected_builder
 from anamnema.card_policy import card_policy
-from anamnema.chunks import chunks
-from anamnema.clean_cli import add_clean_arguments, run_clean
+from anamnema.clean_cli import add_clean_arguments, clean_services
 from anamnema.concept_cli import add_concept_arguments
 from anamnema.concept_link_cli import (
     add_link_concepts_arguments,
     concept_linker_for,
-    run_link_concepts,
 )
 from anamnema.condition_judge import ConditionCheck, condition_check, condition_policy
 from anamnema.decide_cli import add_decide_arguments
+from anamnema.entity_link_policy import entity_link_policy
+from anamnema.entity_link_writer import EntityLinkWriter
 from anamnema.extraction_config import extraction_config
-from anamnema.extraction_store import ExtractionStore
-from anamnema.fit_cli import add_fit_arguments, add_rating_arguments, run_fit, run_rating
+from anamnema.fit_cli import add_fit_arguments, add_rating_arguments
 from anamnema.graph_store import GraphStore, connect_graph
-from anamnema.identity_store import add_identity_arguments, run_identity
-from anamnema.image_cli import add_image_arguments, run_image
+from anamnema.identity_store import add_identity_arguments
+from anamnema.image_cli import add_image_arguments
 from anamnema.image_policy import image_policy
 from anamnema.ingest_config import ArchiveSettings, archive_settings
 from anamnema.installed import needs
@@ -51,39 +52,31 @@ from anamnema.judge_config import judge_deployment
 from anamnema.lesson_cli import (
     LESSON_COMMANDS,
     add_lesson_arguments,
-    run_against,
-    run_lessons,
-    run_lessons_stopped,
-    run_retire,
-    run_reword,
-    run_rules,
-    run_settle,
     selected_lessons,
 )
-from anamnema.lesson_graph import LessonGraph
-from anamnema.lesson_merge_cli import add_merge_lessons_arguments, run_merge_lessons
+from anamnema.lesson_merge_cli import (
+    add_merge_lessons_arguments,
+    lesson_merger,
+)
 from anamnema.lesson_policy import lesson_policy
-from anamnema.lesson_read import LessonReader
 from anamnema.local_model import local_model
-from anamnema.loop_cli import add_loop_arguments, run_loop_check
+from anamnema.loop_cli import add_loop_arguments
 from anamnema.manual_memory import MANUAL_KINDS
-from anamnema.memory_audit import add_audit_arguments, run_audit
+from anamnema.marked_capture import capture_policy
+from anamnema.memory_audit import add_audit_arguments
 from anamnema.memory_config import load_memory
 from anamnema.memory_engine import MemoryEngine
-from anamnema.memory_loader import MemoryLoader
 from anamnema.memory_service import create_memory_app
 from anamnema.memory_sources import SourceLookup
 from anamnema.merge_judge import MergeJudge
 from anamnema.merge_policy import merge_policy
 from anamnema.model_choice import runs_locally
-from anamnema.naming_cli import add_naming_arguments, run_naming
-from anamnema.nightly import lesson_notes
-from anamnema.note_echo import NoteEcho
+from anamnema.naming_cli import add_naming_arguments, naming_builder
 from anamnema.notes_policy import notes_policy
 from anamnema.onnx_ranker import ONNXRanker, load_onnx
 from anamnema.processing import prepare
-from anamnema.project_cli import add_project_arguments, run_project
-from anamnema.remote_cli import REMOTE_COMMANDS, run_remote
+from anamnema.project_cli import add_project_arguments
+from anamnema.remote_cli import client_for, run_remote, through_service
 from anamnema.repeat_merge import RepeatMerger
 from anamnema.reranker_service import create_reranker_app
 from anamnema.retrieval import Retriever
@@ -102,8 +95,9 @@ from anamnema.source_policy import source_policy
 from anamnema.speech_policy import speech_policy
 from anamnema.substrates.claude import ClaudeAdapter
 from anamnema.substrates.claude_speech import ClaudeSpeechReader
-from anamnema.turn_cli import add_turn_arguments, run_turn
-from anamnema.web_store import WebRepeatMerger, WebServices, WebStorer, web_store_policy
+from anamnema.transcript_jobs import TranscriptPolicies, checked_policies
+from anamnema.turn_cli import add_turn_arguments
+from anamnema.web_store import web_store_policy
 from anamnema.window_store import WindowStore
 
 COMMANDS = (
@@ -254,6 +248,19 @@ _TOPIC_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
 def _add_model_arguments(name: str, command: argparse.ArgumentParser) -> None:
     """The judge deployment of ``serve`` and the lesson model file of the commands that place."""
     if name == "serve":
+        # The judge and policies a cleanup pass applies with, as ``clean`` takes them.
+        command.add_argument("--merge-config", type=Path)
+        command.add_argument("--merge-model-file", type=Path)
+        command.add_argument("--clean-config", type=Path)
+        command.add_argument("--naming-model-file", type=Path)
+        command.add_argument("--concept-links-model-file", type=Path)
+        command.add_argument("--entity-links-model-file", type=Path)
+        command.add_argument("--lesson-merge-model-file", type=Path)
+        command.add_argument("--briefing-judge-config", type=Path)
+        command.add_argument("--growth-judge-config", type=Path)
+        command.add_argument("--notes-config", type=Path)
+        command.add_argument("--capture-config", type=Path)
+        command.add_argument("--web-store-config", type=Path)
         command.add_argument(
             "--condition-judge-config",
             type=Path,
@@ -327,18 +334,58 @@ def _add_self_notes_arguments(name: str, command: argparse.ArgumentParser) -> No
         command.add_argument("--extraction-config", type=Path)
 
 
+# The commands whose writes run once per request id; ``--request-id`` looks one up.
+REQUEST_ID_COMMANDS = (
+    "unmerge",
+    "reword",
+    "remember",
+    "decide",
+    "fit",
+    "project",
+    "reword-lesson",
+    "retire-lesson",
+    "settle-lesson",
+    "lesson-rules",
+    "lesson-against",
+    "identity",
+    "clean",
+    "audit",
+    "image",
+    "entities",
+    "card",
+    "build-cards",
+    "build-lessons",
+    "name-notes",
+    "link-concepts",
+    "merge-lessons",
+    "brief",
+)
+
+
 def _add_note_arguments(name: str, command: argparse.ArgumentParser) -> None:
     """The note a command points at, and what it does with it."""
     if name in ("source", "history", "unmerge", "reword"):
         command.add_argument("--note", required=True)
     if name in ("unmerge", "reword"):
         command.add_argument("--reason", required=True)
-    if name in ("unmerge", "reword", "remember", "decide"):
+    if name in REQUEST_ID_COMMANDS:
         command.add_argument(
             "--request-id",
             help=f"look up the outcome of a {name} whose answer was lost; it is never sent again",
         )
-    if name in ("remember", "decide"):
+    if name in (
+        "remember",
+        "decide",
+        "audit",
+        "build-cards",
+        "build-lessons",
+        "clean",
+        "name-notes",
+        "link-concepts",
+        "merge-lessons",
+        "brief",
+        "image",
+    ):
         command.add_argument(
             "--finish",
             action="store_true",
@@ -383,6 +430,11 @@ def _add_web_store_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--extraction-config", type=Path)
     command.add_argument("--facts-dir", type=Path, required=True)
     command.add_argument("--limit", type=int, default=1, help="facts files to store")
+    command.add_argument(
+        "--finish",
+        action="store_true",
+        help="look up every file sent before, finish the accepted ones and send the rest",
+    )
 
 
 def _add_store_arguments(command: argparse.ArgumentParser) -> None:
@@ -408,6 +460,17 @@ def _add_store_arguments(command: argparse.ArgumentParser) -> None:
     mode.add_argument(
         "--apply", action="store_true", help="verify saved chunks/sources and insert memory"
     )
+    command.add_argument(
+        "--finish",
+        action="store_true",
+        help="with --apply: look up every part sent before, finish the accepted ones and send "
+        "the rest",
+    )
+    command.add_argument(
+        "--journal-dir",
+        type=Path,
+        help="where this machine keeps its submission journal (default: the user state folder)",
+    )
 
 
 _OPERATION_ADDERS: dict[str, Callable[[argparse.ArgumentParser], None]] = {
@@ -428,10 +491,10 @@ def _add_operation_arguments(name: str, command: argparse.ArgumentParser) -> Non
 
 def _brief_preview(args: argparse.Namespace) -> dict[str, Any] | None:
     """The dry-run report of ``brief``; none when ``--apply`` goes on to the services."""
+    if args.materialize:
+        return None  # a stored briefing is fetched from the service, never previewed
     request = brief_request(args)
-    if args.apply and args.judge_config is None:
-        raise SetupError("brief --apply requires --judge-config")
-    if args.apply:
+    if args.apply:  # without --judge-config it goes to the memory service's judge
         return None
     return {
         "mode": "dry-run",
@@ -446,8 +509,6 @@ def _name_notes_preview(args: argparse.Namespace) -> dict[str, Any] | None:
     """The dry-run report of ``name-notes``; none when ``--apply`` goes on."""
     if args.sample is not None and not args.pending:
         raise SetupError("--sample draws from the pending notes: give it with --pending")
-    if args.apply and args.model_file is None and runs_locally("naming"):
-        raise SetupError("naming apply requires --model-file")
     if args.apply:
         return None
     return {
@@ -514,102 +575,6 @@ def _serve_reranker(
     return {"status": "success", "service": "reranker-stopped"}
 
 
-def _source_command(
-    args: argparse.Namespace,
-    setup: SetupConfig,
-    archive: ArchiveSettings,
-    graph: GraphStore,
-    sources: SourceLookup,
-) -> dict[str, Any] | None:
-    """The commands that need the sources but no encoder; none for any other command."""
-    if args.command == "lesson-against":
-        return run_against(args, graph, sources)
-    if args.command == "brief":
-        return run_brief(args, graph, sources)
-    if args.command == "lesson-rules":
-        return run_rules(args, graph)
-    if args.command == "identity":
-        graph.ensure_schema()
-        return run_identity(args, graph)
-    if args.command == "link-concepts":
-        graph.ensure_schema()
-        linker = None if args.status else concept_linker_for(args, setup, archive)
-        return run_link_concepts(args, graph, sources, linker)
-    return None
-
-
-def _run_capture(
-    args: argparse.Namespace,
-    capture: CaptureInput,
-    original: MongoArchive,
-    graph: GraphStore,
-    sources: SourceLookup,
-    encoder: CPUEncoder,
-) -> dict[str, Any]:
-    """Store the marked self-notes, then place the advice notes they made."""
-    graph.ensure_schema()
-    done = store_capture(capture, original, graph, sources, encoder)
-    ids: object = done.get("note_ids") or []
-    stored = [str(n) for n in cast(list[object], ids)] if isinstance(ids, list) else []
-    # The capture's own advice notes no lesson has judged: the capture worker places
-    # them at once, so a marked mistake never waits for a run.
-    p = capture.policy
-    owed = (
-        lesson_notes(
-            graph,
-            args.instance,
-            (*p.failure_kinds, *p.principle_kinds),
-            p.chain_limit,
-            stored,
-        )
-        if stored
-        else []
-    )
-    return {
-        **done,
-        "lesson_notes": owed,
-        "card_growth": grow_capture(args, capture, graph, stored),
-    }
-
-
-def _encoder_command(
-    args: argparse.Namespace,
-    configs: tuple[SetupConfig, ArchiveSettings],
-    stores: tuple[GraphStore, MongoArchive, SourceLookup],
-    encoder: CPUEncoder,
-    capture: CaptureInput | None,
-) -> dict[str, Any] | None:
-    """The commands that need the encoder but no retrieval engine; none for any other."""
-    setup, archive = configs
-    graph, original, sources = stores
-    if args.command == "store":
-        graph.ensure_schema()
-        return _store(args, original, graph, sources, encoder)
-    if args.command == "web-store":
-        graph.ensure_schema()
-        return _web_store(args, original, graph, encoder)
-    if args.command == "image":
-        images = (image_policy(args.images_config), speech_policy(args.speech_config))
-        return run_image(args, graph, encoder, images)
-    if capture is not None:
-        return _run_capture(args, capture, original, graph, sources, encoder)
-    if args.command == "name-notes":
-        return run_naming(args, setup, archive, graph, encoder, sources)
-    if args.command == "brief-ask":
-        graph.ensure_schema()
-        return run_brief_ask(args, graph, encoder, sources)
-    if args.command == "merge-lessons":
-        graph.ensure_schema()
-        return run_merge_lessons(args, (setup, archive), graph, encoder, sources)
-    if args.command == "reword-lesson":
-        return run_reword(args, graph, encoder)
-    if args.command == "retire-lesson":
-        return run_retire(args, graph, encoder)
-    if args.command == "settle-lesson":
-        return run_settle(args, graph, encoder)
-    return None
-
-
 def _reranker_for(
     setup: SetupConfig,
     archive: ArchiveSettings,
@@ -627,12 +592,21 @@ def _reranker_for(
 
 def run_memory(args: argparse.Namespace) -> dict[str, Any]:
     """Open only the resources the selected operation needs; close every owned connection."""
-    capture, preview = _local_preview(args)
+    _, preview = _local_preview(args)
     if preview is not None:
         return preview
-    if args.command in REMOTE_COMMANDS:
+    if through_service(args):
         # A typed command reaches the memory only through the service; it opens no store.
         return run_remote(args)
+    if args.command == "subject-report":
+        # Counted from the session's own subject log; no store is opened.
+        return run_subject_report(args)
+    if args.command == "brief-ask":
+        # Resolved and composed on the service; the session's files stay here.
+        return run_brief_ask(args, client_for(args))
+    if args.command not in ("serve", "serve-reranker"):
+        # Only the service opens the stores; a command with no road to it is refused here.
+        raise SetupError(f"{args.command} has no road to the memory here; nothing was opened")
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     policy = load_search_services(args.search_config)
     service = load_service(args.service_config)
@@ -642,33 +616,19 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
     with ExitStack() as resources:
         graph = connect_graph(setup, archive, memory)
         resources.callback(graph.close)
-        if args.command == "serve":
-            # The receipts' unique constraint must exist before any typed write is accepted.
-            graph.ensure_schema()
-        inspected = _graph_command(args, setup, archive, graph)
-        if inspected is not None:
-            return inspected
+        # The receipts' unique constraint must exist before any typed write is accepted.
+        graph.ensure_schema()
         mongo = connect(keyring_uri(setup, archive), archive, setup.services.archive)
         resources.callback(mongo.close)
         original = MongoArchive(mongo[archive.database], archive)
         windows = WindowStore(original, source_policy(args.source_config))
         display = SourceDisplay(windows, ClaudeSpeechReader(speech_policy(args.speech_config)))
         sources = SourceLookup(original, memory.max_items, memory.max_source_bytes, display)
-        sourced = _source_command(args, setup, archive, graph, sources)
-        if sourced is not None:
-            return sourced
         token = keyring_secret(setup, archive, policy.encoder_keyring_entry, policy.token_field)
         encoder = CPUEncoder(
             LocalJSON(setup.services.encoder, policy, token, policy.timeout_seconds)
         )
-        encoded = _encoder_command(
-            args, (setup, archive), (graph, original, sources), encoder, capture
-        )
-        if encoded is not None:
-            return encoded
         lessons = selected_lessons(args, setup, archive, graph, encoder, sources)
-        if args.command == "build-lessons":
-            return run_lessons(args, lessons, graph)
         retrieval = load_retrieval(args.retrieval_config)
         reranker = _reranker_for(setup, archive, policy, retrieval)
         cards = selected_builder(args, setup, archive, graph)
@@ -682,43 +642,45 @@ def run_memory(args: argparse.Namespace) -> dict[str, Any]:
             lessons,
             lesson_policy(args.lessons_config),
             image_policy(args.images_config),
+            clean_services(args, setup, archive),
+            naming_builder(
+                args, (setup, archive), (graph, encoder, sources), args.naming_model_file
+            ),
+            concept_linker_for(args, setup, archive, args.concept_links_model_file),
+            EntityLinkWriter(
+                local_model(
+                    setup,
+                    archive,
+                    extraction_config(getattr(args, "extraction_config", None)),
+                    args.entity_links_model_file,
+                    "entity-links",
+                ),
+                entity_link_policy(getattr(args, "entity_config", None)),
+                speech_policy(getattr(args, "speech_config", None)),
+            )
+            if not (args.entity_links_model_file is None and runs_locally("entity-links"))
+            else None,
+            lesson_merger(args, setup, archive, args.lesson_merge_model_file),
+            briefing_builder(args, (graph, sources), args.briefing_judge_config, None),
+            card_grower(args, args.growth_judge_config),
+            checked_policies(
+                TranscriptPolicies(
+                    capture_policy(args.capture_config),
+                    speech_policy(args.speech_config),
+                    notes_policy(args.notes_config),
+                    extraction_config(args.extraction_config),
+                    source_policy(args.source_config),
+                    web_store_policy(args.web_store_config),
+                ),
+                archive,
+            ),
+            _merger(args, graph),
         )
-        tokens = _tokens(setup, archive, service) if args.command == "serve" else {}
+        tokens = _tokens(setup, archive, service)
         speech = speech_policy(args.speech_config)
         app = create_memory_app(engine, service, tokens, _condition_check(args), speech)
         uvicorn.run(app, host=service.bind.host, port=service.bind.port, access_log=False)
         return {"status": "success", "service": "memory-stopped"}
-
-
-def _graph_command(
-    args: argparse.Namespace, setup: SetupConfig, archive: ArchiveSettings, graph: GraphStore
-) -> dict[str, Any] | None:
-    if args.command == "lesson":
-        return LessonReader(LessonGraph(graph), lesson_policy(args.lessons_config)).read(
-            args.instance, args.lesson, historical=args.historical, cwd=args.cwd
-        )
-    if args.command in CARD_COMMANDS:
-        return run_cards(args, setup, archive, graph)
-    if args.command == "lessons-stopped":
-        return run_lessons_stopped(args, graph)
-    if args.command == "subject-report":
-        return run_subject_report(args)
-    if args.command == "fit":
-        return run_fit(args, graph)
-    if args.command == "project":
-        return run_project(args, graph)
-    if args.command == "audit":
-        return run_audit(args, graph)
-    if args.command == "rating":
-        return run_rating(args, graph)
-    if args.command == "turn":
-        return run_turn(args, graph)
-    if args.command == "loop-check":
-        return run_loop_check(args, graph)
-    if args.command == "clean":
-        graph.ensure_schema()
-        return run_clean(args, graph, load_retrieval(args.retrieval_config).characters_per_token)
-    return None
 
 
 def _tokens(
@@ -744,51 +706,7 @@ def _condition_check(args: argparse.Namespace) -> ConditionCheck | None:
     return condition_check(deployment, policy)
 
 
-def _store(
-    args: argparse.Namespace,
-    archive: MongoArchive,
-    graph: GraphStore,
-    sources: SourceLookup,
-    encoder: CPUEncoder,
-) -> dict[str, Any]:
-    notes, speech = notes_policy(args.notes_config), speech_policy(args.speech_config)
-    snapshot = ClaudeAdapter(archive.settings).read(
-        args.file, args.instance, args.session, closed=args.closed
-    )
-    archive.verify(list({record.identity: record for record in snapshot.records}.values()))
-    prepared = prepare(snapshot)
-    if not prepared.windows:
-        raise SetupError("no closed stretches to store; an open tail is not a completed input")
-    extraction = ExtractionStore(
-        archive.database, extraction_config(getattr(args, "extraction_config", None)), notes, speech
-    )
-    hook_state = getattr(args, "hook_state_dir", None)
-    echo = NoteEcho(archive, hook_state) if hook_state is not None else None
-    loader = MemoryLoader(graph, sources, extraction, encoder, _merger(args, graph, echo))
-    reader = ClaudeSpeechReader(speech)
-    results: list[dict[str, int]] = []
-    for window in prepared.windows:
-        rows = reader.read(window).rows
-        parts = chunks(rows, bindings(rows, notes), notes)
-        results.append(loader.window(window, parts, args.run))
-    return {"mode": "apply", "windows": results}
-
-
-def _web_store(
-    args: argparse.Namespace, archive: MongoArchive, graph: GraphStore, encoder: CPUEncoder
-) -> dict[str, Any]:
-    """Store up to ``--limit`` facts files; the merge judge runs when the merge is enabled."""
-    merger = _merger(args, graph)
-    web = WebRepeatMerger(graph, merger.policy, merger.judge) if merger else None
-    storer = WebStorer(
-        WebServices(graph, archive, encoder, web), web_store_policy(), args.instance, args.facts_dir
-    )
-    return storer.run(args.limit)
-
-
-def _merger(
-    args: argparse.Namespace, graph: GraphStore, echo: NoteEcho | None = None
-) -> RepeatMerger | None:
+def _merger(args: argparse.Namespace, graph: GraphStore) -> RepeatMerger | None:
     policy = merge_policy(args.merge_config)
     if not policy.enabled:
         return None
@@ -797,4 +715,4 @@ def _merger(
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     config = extraction_config(args.extraction_config)
     provider = local_model(setup, archive, config, args.merge_model_file, "merge")
-    return RepeatMerger(graph, policy, MergeJudge(provider, policy), echo)
+    return RepeatMerger(graph, policy, MergeJudge(provider, policy))

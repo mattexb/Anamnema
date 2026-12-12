@@ -320,15 +320,22 @@ class CardGrowth:
             return outcomes
         judged = self.judge.judge(prompt(self.policy, turn, claims), GrowthAnswer)
         model = ",".join(judged.models) or judged.identity
+        return outcomes + self.settle(turn, claims, judged.answer, model)
+
+    def settle(
+        self, turn: Turn, claims: list[Claim], answer: GrowthAnswer, model: str
+    ) -> list[dict[str, Any]]:
+        """The answer of the judge applied to the claims it was given, line by line."""
         verdicts = {
             int(m.mark[1:]) - 1: m
-            for m in judged.answer.marks
+            for m in answer.marks
             if m.mark.startswith("m") and m.mark[1:].isdigit()
         }
         counted: set[str] = set()
-        for index, claim in enumerate(claims):
-            outcomes.append(self._apply_claim(claim, verdicts.get(index), turn, model, counted))
-        return outcomes
+        return [
+            self._apply_claim(claim, verdicts.get(index), turn, model, counted)
+            for index, claim in enumerate(claims)
+        ]
 
     def _apply_claim(
         self,

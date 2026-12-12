@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from service_fixtures import remote
 from test_graph import note
 
-from anamnema.loop_cli import add_loop_arguments, run_loop_check
+from anamnema.loop_cli import add_loop_arguments
 from anamnema.loop_start import start_loop_check
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
@@ -28,8 +29,13 @@ def _deployment_file(tmp_path: Path, owner: str, **changes: Any) -> Path:
 
 
 def _args(**values: Any) -> argparse.Namespace:
-    base: dict[str, Any] = {"day": None, "session": None, "transcript": None}
-    return argparse.Namespace(**{**base, **values})
+    base: dict[str, Any] = {"command": "loop-check", "day": None, "session": None}
+    return argparse.Namespace(**{**base, "transcript": None, **values})
+
+
+def run_loop_check(args: argparse.Namespace, graph: Any) -> dict[str, Any]:
+    """``anamnema loop-check`` as the command line runs it: its reads go through the service."""
+    return remote(graph, args)
 
 
 def test_arguments_require_the_deployment_and_the_reports_folder() -> None:

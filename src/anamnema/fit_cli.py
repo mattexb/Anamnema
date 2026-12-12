@@ -63,10 +63,14 @@ def run_fit(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
         return query(
             tx,
             f"MATCH (n:{s.note_label} {{note_id:$note, instance:$instance}}){target}"
+            # The same verdict sent again, by its check id, changes nothing.
+            "WITH r, (r.fit_check = $fit.check AND r.fit = $fit.fit) AS kept "
+            "FOREACH (_ IN CASE WHEN kept THEN [] ELSE [1] END | "
             "SET r.fit_history = coalesce(r.fit_history, []) + "
             "CASE WHEN r.fit IS NULL THEN [] ELSE [r.fit + ' ' + coalesce(r.fit_check, '')] END, "
             "r.fit = $fit.fit, r.fit_check = $fit.check, r.fit_reason = $fit.reason, "
-            "r.fit_by = $fit.by, r.fit_at = datetime() RETURN count(r) AS judged",
+            "r.fit_by = $fit.by, r.fit_at = datetime()) "
+            "RETURN count(r) AS judged, sum(CASE WHEN kept THEN 1 ELSE 0 END) AS repeated",
             note=args.note,
             instance=args.instance,
             group=name,
@@ -76,7 +80,8 @@ def run_fit(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
     rows = store.write(work)
     if not rows or not rows[0]["judged"]:
         raise SetupError(f"note {args.note} has no link to {args.subject}")
-    return {"note": args.note, "subject": args.subject, **fit, "judged": int(rows[0]["judged"])}
+    judged = {"judged": int(rows[0]["judged"]), "repeated": int(rows[0]["repeated"])}
+    return {"note": args.note, "subject": args.subject, **fit, **judged}
 
 
 def add_rating_arguments(parser: argparse.ArgumentParser) -> None:

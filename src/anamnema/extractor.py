@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pydantic import JsonValue
 
 from anamnema.chunks import Chunk
-from anamnema.extraction_store import AttemptState, ExtractionStore
+from anamnema.extraction_store import AttemptState, ResultStore, selector_of
 from anamnema.model_provider import Provider
 from anamnema.notes_request import render, request_body, run_identity
 from anamnema.notes_response import Response, validate_response
@@ -29,7 +29,7 @@ class SlowChunk(SetupError):
 class Extractor:
     """Reuse only checked results; no in-memory success without persisted read-back."""
 
-    def __init__(self, provider: Provider, store: ExtractionStore) -> None:
+    def __init__(self, provider: Provider, store: ResultStore) -> None:
         self.provider = provider
         self.store = store
         self.run_key = run_identity(provider.identity, store.notes, store.speech)
@@ -145,7 +145,7 @@ class Extractor:
     def _chunk(self, window: Window, chunk: Chunk) -> None:
         self.provider.verify_model()
         elapsed = 0.0
-        selector = self.store.selector(window, chunk, self.run_key)
+        selector = selector_of(self.store.config, window, chunk, self.run_key)
         stored = self.store.load(selector, chunk)
         if stored is not None:
             self.reused += 1

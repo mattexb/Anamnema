@@ -10,7 +10,7 @@ import json
 import socket
 import threading
 import time
-from typing import Any
+from typing import Any, cast
 
 import uvicorn
 
@@ -95,3 +95,99 @@ def serve_cli(argv: list[str], port: int) -> None:
         if time.monotonic() > deadline:
             raise RuntimeError("anamnema serve did not bind")
         time.sleep(0.02)
+
+
+def graph_commands(
+    store: Any,
+    instance: str,
+    encoder: Any = None,
+    pictures: Any = None,
+    builders: tuple[Any, Any] = (None, None),
+    clean: Any = None,
+    limits: dict[str, Any] | None = None,
+    naming: Any = None,
+    linker: Any = None,
+    entity_writer: Any = None,
+    briefer: Any = None,
+) -> Any:
+    """A client of the graph command routes, registered as the memory service registers them,
+    over ``store`` for ``instance``; ``encoder`` serves the lesson hand writes, and
+    ``builders`` (cards, lessons) the builds on the service's model."""
+    import uuid
+    from types import SimpleNamespace
+
+    from anamnema.card_graph import CardGraph
+    from anamnema.card_operations import CardRequest, card_operation
+    from anamnema.card_policy import card_policy
+    from anamnema.entity_questions import EntityQuestions
+    from anamnema.lesson_policy import lesson_policy
+    from anamnema.memory_client import MemoryClient
+    from anamnema.memory_service import (
+        NotesBatchRequest,
+        QuestionsRequest,
+        graph_command_routes,
+        notes_batch,
+    )
+    from anamnema.retrieval_config import load_retrieval
+    from anamnema.service_http import JsonService
+
+    port = free_port()
+    settings = service_settings(instance, port, **(limits or {}))
+    bearer = f"bearer-{uuid.uuid4().hex}"
+    service = JsonService(settings, {instance: bearer}, "graph commands")
+    engine = SimpleNamespace(
+        store=store,
+        encoder=encoder,
+        lesson_settings=lesson_policy(),
+        card_graph=CardGraph(store, card_policy()),
+        sources=None,
+        retriever=SimpleNamespace(settings=load_retrieval()),
+        pictures=pictures,
+        cards=builders[0],
+        lessons=builders[1],
+        clean=clean,
+        naming=naming,
+        linker=linker,
+        entity_writer=entity_writer,
+        briefer=briefer,
+    )
+    graph_command_routes(service, settings, cast(Any, engine))
+    service.post(
+        settings.notes_batch_path,
+        NotesBatchRequest,
+        lambda owner, body: notes_batch(store, owner, body),
+        "notes",
+    )
+    cards = CardGraph(store, card_policy())
+    service.post(
+        settings.card_path,
+        CardRequest,
+        lambda owner, body: card_operation(cards, owner, body),
+        "cards",
+    )
+    service.post(
+        settings.entity_questions_path,
+        QuestionsRequest,
+        lambda owner, body: EntityQuestions(store).questions(owner, body.limit),
+        "questions",
+    )
+    serve_app(service.app, port)
+    return MemoryClient(settings, bearer)
+
+
+def remote(store: Any, args: Any, encoder: Any = None) -> dict[str, Any]:
+    """One graph command through the service, as the command line runs it."""
+    from anamnema.remote_cli import run_remote
+
+    return run_remote(args, graph_commands(store, args.instance, encoder))
+
+
+def typed(bearer: str, request_id: str | None = None, **more: str) -> dict[str, str]:
+    """The headers of a typed command: the bearer, the API version and, for a write, its
+    request id."""
+    from anamnema.service_protocol import API_HEADER, API_VERSION, REQUEST_HEADER
+
+    headers = {"Authorization": f"Bearer {bearer}", API_HEADER: str(API_VERSION), **more}
+    if request_id is not None:
+        headers[REQUEST_HEADER] = request_id
+    return headers

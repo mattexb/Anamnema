@@ -33,6 +33,7 @@ def briefings(tmp_path: Path, **changes: Any) -> NightlyBriefings:
         "briefing_root": tmp_path / "bundles",
         "stack_root": tmp_path / "stacks",
         "judge_config": tmp_path / "judge.json",
+        "service_config": tmp_path / "service.json",
         "max_rebuilds": 5,
     }
     return NightlyBriefings(**{**values, **changes})
@@ -89,8 +90,19 @@ def test_a_briefing_stage_builds_one_request_and_needs_a_stage_to_do_it(
     command = recorder.commands[0]
     assert command[1] == "brief"
     assert command[command.index("--request") + 1] == str(request)
-    assert command[command.index("--judge-config") + 1] == str(tmp_path / "judge.json")
+    assert command[command.index("--service-config") + 1] == str(tmp_path / "service.json")
+    assert "--judge-config" not in command  # the service judges; no local judge is named
     assert command[command.index("--briefing-root") + 1] == str(tmp_path / "bundles")
+    unserved = _config(tmp_path, owner, briefings=briefings(tmp_path, service_config=None))
+    with pytest.raises(SetupError, match="needs the memory service"):
+        Nightly(unserved, graph, Recorder()).brief_stage("window", request)
+
+
+def test_a_chain_opened_without_its_graph_refuses_the_stages_that_read_it(
+    tmp_path: Path, owner: str
+) -> None:
+    with pytest.raises(SetupError, match="opened without the graph"):
+        _ = Nightly(_config(tmp_path, owner), None, Recorder()).graph
 
 
 def test_the_command_runs_the_chain_with_real_child_processes(

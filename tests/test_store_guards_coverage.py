@@ -6,13 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from archive_seed import import_snapshot
 from pydantic import ValidationError
 from pymongo.errors import OperationFailure
 from test_card_graph import cards as cards
 from test_graph import note
 
 from anamnema.archive_models import Record, Snapshot, digest
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.card_moves import CardMoves
 from anamnema.concept_store import ConceptStore
 from anamnema.ingest_config import archive_settings

@@ -4,11 +4,10 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
-from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph
 from anamnema.card_moves import CardMoves
 from anamnema.entity_questions import EntityQuestions
-from anamnema.setup_config import Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Nonempty, StrictModel
 
 
 class EntityRequest(StrictModel):
@@ -101,11 +100,9 @@ def entity_operation(graph: CardGraph, instance: str, request: EntityRequest) ->
     return result
 
 
-def card_operation(
-    graph: CardGraph, builder: CardBuilder | None, instance: str, request: CardRequest
-) -> dict[str, Any]:
-    """Both service and CLI refuse stale output and missing generation credentials explicitly."""
-    rebuilt = None
+def card_operation(graph: CardGraph, instance: str, request: CardRequest) -> dict[str, Any]:
+    """A card read, or one move of a card line; a rebuild goes by ``build-cards``, on the
+    service's own card model, and the route refuses one before this runs."""
     if request.operation != "read":
         moves = CardMoves(graph)
         if request.operation == "forget":
@@ -119,11 +116,4 @@ def card_operation(
             request.reason or "",
             request.operation == "promote",
         )
-    if request.rebuild:
-        if builder is None:
-            raise SetupError("card rebuild requires an explicitly selected card model")
-        rebuilt = builder.rebuild(instance, request.name)
-    result = graph.card(instance, request.name, request.page)
-    if rebuilt:
-        result["rebuild"] = rebuilt
-    return result
+    return graph.card(instance, request.name, request.page)

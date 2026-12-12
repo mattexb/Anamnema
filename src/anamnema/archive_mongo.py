@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
 from typing import Any
 
 from pydantic import JsonValue
@@ -125,20 +124,127 @@ class MongoArchive:
             raise SetupError("archive restore is incomplete or belongs to another assistant")
         return tuple(found[identity] for identity in identities)
 
-    def complete(self, snapshot: Snapshot, records: list[Record]) -> None:
-        """A deterministic receipt exists only after all imported records verify."""
+    def named_lines(
+        self, instance: str, session: tuple[str, str], identities: tuple[str, ...]
+    ) -> dict[str, int]:
+        """The source line of each record named that this archive holds for ``instance`` in
+        that session (its substrate and id); one not held is absent.
+
+        Raises:
+            SetupError: When the archive cannot be read.
+        """
+        substrate, name = session
+        found: dict[str, int] = {}
+        try:
+            for kind in ("conversation", "summary", "closing"):
+                documents = self.database[self.settings.collections[kind]].find(
+                    {
+                        "_id": {"$in": list(identities)},
+                        "instance": instance,
+                        "substrate": substrate,
+                        "session": name,
+                    },
+                    {"source_line": 1},
+                )
+                for document in documents:
+                    line = document.get("source_line")
+                    if type(line) is int:
+                        found[str(document["_id"])] = line
+        except PyMongoError as exc:
+            raise SetupError(f"archive read failed ({type(exc).__name__})") from exc
+        return found
+
+    def stage_part(self, part: dict[str, JsonValue], identities: list[str], last: int) -> None:
+        """Keep one part of a snapshot's ordered membership (``part`` names its owner, session,
+        manifest and index), set on insert and read back, so staging it again changes nothing.
+
+        Raises:
+            SetupError: When it cannot be written, or a different part is kept under its key.
+        """
+        document: dict[str, JsonValue] = {
+            "_id": digest(["manifest-part", part]),
+            "manifest_part": part,
+            "identities": list[JsonValue](identities),
+            "last_line": last,
+        }
+        try:
+            collection = self.database[self.settings.collections["receipt"]]
+            collection.update_one({"_id": document["_id"]}, {"$setOnInsert": document}, upsert=True)
+            if canonical(collection.find_one({"_id": document["_id"]})) != canonical(document):
+                raise SetupError("a different manifest part is kept under this key")
+        except PyMongoError as exc:
+            raise SetupError(f"manifest part failed ({type(exc).__name__}); safe to rerun") from exc
+
+    def staged_parts(self, part: dict[str, JsonValue], count: int) -> list[dict[str, Any]]:
+        """The kept parts 0 to ``count - 1`` of one manifest (``part`` names it, without an
+        index), in order; a missing one is absent.
+
+        Raises:
+            SetupError: When the archive cannot be read.
+        """
+        keys = [digest(["manifest-part", {**part, "part": index}]) for index in range(count)]
+        try:
+            collection = self.database[self.settings.collections["receipt"]]
+            found = {doc["_id"]: doc for doc in collection.find({"_id": {"$in": keys}})}
+        except PyMongoError as exc:
+            raise SetupError(f"archive read failed ({type(exc).__name__})") from exc
+        return [found[key] for key in keys if key in found]
+
+    def session_records(
+        self, instance: str, session: tuple[str, str], limit: int
+    ) -> tuple[Record, ...]:
+        """Every archived record of one session of ``instance`` (its substrate and id), in the
+        order the transcript holds them: by source line. More than ``limit`` is refused.
+
+        Raises:
+            SetupError: When the archive cannot be read or the session is over ``limit``.
+        """
+        substrate, name = session
+        found: list[Record] = []
+        try:
+            # Every kind has its collection: the settings refuse a missing one.
+            for kind in ("conversation", "summary", "closing"):
+                documents = self.database[self.settings.collections[kind]].find(
+                    {"instance": instance, "substrate": substrate, "session": name}
+                )
+                for document in documents:
+                    found.append(recover_record(document, self.settings))
+                    if len(found) > limit:
+                        raise SetupError(f"the session holds over {limit} records; refused")
+        except PyMongoError as exc:
+            raise SetupError(f"archive session read failed ({type(exc).__name__})") from exc
+        # A closing record shares the line of the record it closes and comes after it.
+        return tuple(
+            sorted(
+                found,
+                key=lambda record: (record.source_line, record.kind == "closing", record.identity),
+            )
+        )
+
+    def complete(self, snapshot: Snapshot, records: list[Record]) -> str | None:
+        """A deterministic receipt exists only after all imported records verify; its id."""
         if not records:
-            return
+            return None
         first = records[0]
+        owner = (first.instance, first.substrate, first.session)
+        source = (snapshot.sha256, snapshot.closed)
+        return self.completed(owner, source, [row.identity for row in records])
+
+    def completed(
+        self, owner: tuple[str, str, str], source: tuple[str, bool], identities: list[str]
+    ) -> str:
+        """The snapshot's receipt, for the records named in order, once they are verified: who
+        and which session it is (``owner``), the source digest and whether it was closed."""
+        instance, substrate, session = owner
         body: dict[str, JsonValue] = {
             "schema_version": self.settings.schema_version,
-            "instance": first.instance,
-            "session": first.session,
-            "substrate": first.substrate,
-            "source_sha256": snapshot.sha256,
-            "closed": snapshot.closed,
-            "records": len(records),
-            "records_digest": digest([row.identity for row in records]),
+            "instance": instance,
+            "session": session,
+            "substrate": substrate,
+            "source_sha256": source[0],
+            "closed": source[1],
+            "records": len(identities),
+            "records_digest": digest(list[JsonValue](identities)),
         }
         receipt: dict[str, JsonValue] = {"_id": digest(body), **body}
         try:
@@ -150,31 +256,4 @@ class MongoArchive:
             raise SetupError(
                 f"archive receipt failed ({type(exc).__name__}); safe to rerun"
             ) from exc
-
-
-def import_snapshot(snapshot: Snapshot, archive: MongoArchive) -> dict[str, object]:
-    """Use the source's write/read-back method; partial imports are safely replayed."""
-    unique: dict[str, Record] = {}
-    for row in snapshot.records:
-        unique.setdefault(row.identity, row)
-    records = list(unique.values())
-    inserted = 0
-    for batch in chunks(records, archive.settings.batch_size):
-        new_ids = archive.write(batch)
-        inserted += len(new_ids)
-        archive.verify(batch, new_ids)
-    archive.complete(snapshot, records)
-    return {
-        **snapshot.summary(),
-        "mode": "apply",
-        "verified": True,
-        "inserted": inserted,
-        "already_present": len(records) - inserted,
-        "exact_source_repeats": len(snapshot.records) - len(records),
-    }
-
-
-def chunks(records: list[Record], size: int) -> Iterable[list[Record]]:
-    """Bound write and independent read-back requests with the configured batch size."""
-    for start in range(0, len(records), size):
-        yield records[start : start + size]
+        return str(receipt["_id"])

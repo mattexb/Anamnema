@@ -13,14 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from anamnema.archive_access import keyring_secret
 from anamnema.archive_models import digest
 from anamnema.briefing_change import rebuild_policy
 from anamnema.briefing_files import BriefFiles, brief_file_policy
 from anamnema.briefing_refresh import record_replacements, record_session_replacements
 from anamnema.compaction_merge import (
     Member,
-    Resolver,
     change_of,
     member_of,
     plan_of,
@@ -37,14 +35,9 @@ from anamnema.compaction_rebuild import (
     session_bundles,
     update,
 )
-from anamnema.graph_store import GraphStore, connect_graph
-from anamnema.ingest_config import ArchiveSettings, archive_settings
-from anamnema.memory_config import load_memory
 from anamnema.nightly import Nightly, NightlyConfig, nightly_config
-from anamnema.search_services import CPUEncoder, LocalJSON, load_search_services
-from anamnema.setup_config import SetupConfig, SetupError, load_config
-from anamnema.subject_log import subject_policy
-from anamnema.subjects import Resolved, resolve
+from anamnema.remote_cli import client_for, resolved_subject, selected_notes
+from anamnema.setup_config import SetupError
 
 ERROR_CHARACTERS = 300
 
@@ -60,22 +53,6 @@ def add_rebuild_session(parser: argparse.ArgumentParser) -> None:
         parser.add_argument(f"--{option}", type=Path)
 
 
-def resolver_for(
-    setup: SetupConfig, archive: ArchiveSettings, config: NightlyConfig, store: GraphStore
-) -> Resolver:
-    """A subject looked up in the store now, through the installed encoder and subject policy."""
-    policy = load_search_services(config.search_config)
-    token = keyring_secret(setup, archive, policy.encoder_keyring_entry, policy.token_field)
-    encoder = CPUEncoder(LocalJSON(setup.services.encoder, policy, token, policy.timeout_seconds))
-    subjects = subject_policy()
-
-    def found(subject: str) -> Resolved:
-        vector = encoder.encode([subject], passage=False)[0]
-        return resolve(store, vector, config.instance, subjects)
-
-    return found
-
-
 def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
     """Rebuild the recorded members by groups, recording what became of each."""
     config = nightly_config(args.finish_config)
@@ -83,12 +60,7 @@ def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
     record = update(path, pid=os.getpid())
     names = [str(m) for m in cast(list[object], record.get("members") or [])]
     try:
-        setup, archive = load_config(args.config), archive_settings(args.archive_config)
-        graph = connect_graph(setup, archive, load_memory(args.memory_config))
-        try:
-            outcome = _rebuild(config, graph, (setup, archive), args, names, path)
-        finally:
-            graph.close()
+        outcome = _rebuild(config, args, names, path)
     except (SetupError, OSError) as exc:
         update(path, status=FAILED, error=str(exc)[:ERROR_CHARACTERS])
         raise
@@ -112,31 +84,43 @@ def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _rebuild(
-    config: NightlyConfig,
-    graph: GraphStore,
-    profiles: tuple[SetupConfig, ArchiveSettings],
-    args: argparse.Namespace,
-    names: list[str],
-    path: Path,
+    config: NightlyConfig, args: argparse.Namespace, names: list[str], path: Path
 ) -> dict[str, Any]:
+    """The subjects are looked up and the briefings composed on the memory service, for the
+    bearer; the records, requests and bundle files stay in this machine's folders."""
     b = config.briefings
     if b is None:
         raise SetupError("the finishing chain has no briefing stage")
-    nightly = Nightly(config, graph)
+    if b.service_config is None:
+        raise SetupError("the briefing stage needs the memory service's configuration")
+    client = client_for(
+        argparse.Namespace(
+            instance=config.instance,
+            service_config=b.service_config,
+            config=args.config,
+            archive_config=args.archive_config,
+        )
+    )
+    nightly = Nightly(config, None)
     files = BriefFiles(b.briefing_root, brief_file_policy())
     policy = rebuild_policy()
     with nightly.locked():
         members: dict[str, Member] = {n: member_of(files, config.instance, n) for n in names}
         try:
-            resolver: Resolver | None = resolver_for(*profiles, config, graph)
-            plans = {n: plan_of(m, resolver) for n, m in members.items()}
+            plans = {
+                n: plan_of(m, lambda subject: resolved_subject(client, subject))
+                for n, m in members.items()
+            }
             resolved = True
         except SetupError:
             # The store cannot be searched by meaning now: each subject is rebuilt from its
             # first selectors alone, and the record says the lookup was skipped.
             plans = {n: plan_of(m, None) for n, m in members.items()}
             resolved = False
-        changes = {n: change_of(graph, config.instance, members[n], plans[n]) for n in members}
+        changes = {
+            n: change_of(lambda keys: selected_notes(client, keys), members[n], plans[n])
+            for n in members
+        }
         requests = records(config.state_directory) / f"{digest([config.instance, args.session])}"
         counter = iter(range(len(members) * 2 + 1))
 

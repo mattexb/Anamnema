@@ -10,13 +10,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from anamnema.graph_store import GraphStore
-from anamnema.image_policy import ImagePolicy
 from anamnema.images import ENTITY_ROLES, ImageRecords
-from anamnema.images_capture import PasteCapture
-from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
-from anamnema.speech_policy import SpeechPolicy
 
 LOGGER = logging.getLogger(__name__)
 ACTIONS = (
@@ -69,61 +64,14 @@ def _required(args: argparse.Namespace, *names: str) -> None:
         raise SetupError(f"image {args.action} needs {', '.join(missing)}")
 
 
-def _read(path: Path) -> bytes:
-    try:
-        return path.read_bytes()
-    except OSError as exc:
-        raise SetupError(f"image: reading {path}: {exc}") from exc
-
-
-def run_image(
-    args: argparse.Namespace,
-    store: GraphStore,
-    encoder: CPUEncoder,
-    policies: tuple[ImagePolicy, SpeechPolicy],
-) -> dict[str, Any]:
-    """Run one image action for this instance and say what it did; ``policies`` are the
-    picture policy and the speech policy whose secret check every description passes."""
-    instance = str(args.instance)
-    records = ImageRecords(store, policies[0], encoder, policies[1])
-    if args.action in PASTE_ACTIONS:
-        result = _paste(args, records, instance)
-        LOGGER.info("image %s %s: %s", args.action, instance, args.pending)
-        return result
-    records.ensure_schema()
-    result = _act(args, records, instance)
-    LOGGER.info("image %s %s: %s", args.action, instance, result.get("id"))
-    return result
-
-
-def _paste(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict[str, Any]:
-    """List, keep or drop the pasted pictures waiting for a decision."""
-    capture = PasteCapture(records.policy)
-    if args.action == "pending":
-        return {
-            "pending": [
-                {"sha256": p.sha256, "file": str(p.path), "session": p.session, "at": p.at}
-                for p in capture.pending()
-            ]
-        }
-    _required(args, "pending")
-    item, picture = capture.take(args.pending)
-    if args.action == "drop":
-        _required(args, "reason")
-        capture.decide(item)
-        return {"sha256": item.sha256, "dropped": True, "reason": args.reason}
-    _required(args, "kind", "description")
-    records.ensure_schema()
-    kept = records.add(
-        instance, picture.data, args.kind, args.description, "pasted by the owner", item.session
-    )
-    capture.decide(item)
-    return kept
-
-
-def _act(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict[str, Any]:
-    if args.action in ("add", "list", "find"):
-        return _gather(args, records, instance)
+def image_action(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict[str, Any]:
+    """One picture record read, link, unlink or description, on the service; pictures are
+    published, moved and let go elsewhere (``_publish``, ``_change_file``)."""
+    if args.action == "list":
+        return {"images": records.images(instance, args.kind)}
+    if args.action == "find":
+        _required(args, "query")
+        return {"images": records.find(instance, args.query)}
     _required(args, "id")
     if args.action == "show":
         image, data = records.get(instance, args.id)
@@ -133,33 +81,7 @@ def _act(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict
         return image
     if args.action in ("link", "unlink", "describe"):
         return _relate(args, records, instance)
-    if args.action == "replace":
-        _required(args, "file")
-        return records.replace(instance, args.id, _read(args.file), args.description, args.origin)
-    _required(args, "reason")
-    if args.action == "rekind":
-        _required(args, "kind")
-        return records.rekind(instance, args.id, args.kind, args.reason)
-    return records.discard(instance, args.id, args.reason)
-
-
-def _gather(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict[str, Any]:
-    if args.action == "add":
-        _required(args, "file", "kind")
-        others = tuple(name.strip().lower() for name in args.shared_with.split(",") if name.strip())
-        return records.add(
-            instance,
-            _read(args.file),
-            args.kind,
-            args.description,
-            args.origin,
-            args.session,
-            others,
-        )
-    if args.action == "list":
-        return {"images": records.images(instance, args.kind)}
-    _required(args, "query")
-    return {"images": records.find(instance, args.query)}
+    raise SetupError(f"image {args.action} is not a record read or link on the service")
 
 
 def _relate(args: argparse.Namespace, records: ImageRecords, instance: str) -> dict[str, Any]:

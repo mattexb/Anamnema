@@ -571,8 +571,9 @@ def test_cli_apply_captures_and_replays_with_real_isolated_services(
     )
     assert second_run.returncode == 0, second_run.stderr
     replay = json.loads(second_run.stdout)
-    assert replay["already_present"] == 1
-    assert replay["graph_written"] is False
+    # The second run is the same request: the service answers with what it stored the first
+    # time, and nothing is written or embedded again.
+    assert replay["note_ids"] == first["note_ids"] and replay["graph_written"] is False
     assert len(server.calls) == calls
     assert path.read_text(encoding="utf-8") == raw + "\n"
     assert capture_notes_server.calls == []

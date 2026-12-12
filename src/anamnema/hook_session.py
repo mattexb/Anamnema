@@ -5,7 +5,6 @@ The state is one small JSON file per session under the deployment's state folder
 written whole through a temporary file, so a hook killed mid-write leaves the previous state.
 """
 
-import fcntl
 import math
 import os
 import re
@@ -16,6 +15,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
+from anamnema.file_lock import posix_lock
 from anamnema.setup_config import SetupError, StrictModel
 
 SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -114,6 +114,7 @@ def _locked(path: Path) -> Generator[None]:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor = os.open(path.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        fcntl = posix_lock("the hook session state")
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             yield

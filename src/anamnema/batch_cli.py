@@ -4,12 +4,12 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from anamnema.batch_config import window_batch_config
+from anamnema.batch_config import WindowBatchConfig, window_batch_config
 from anamnema.batch_journal import BatchJournal
-from anamnema.batch_models import BatchState, batch_policy
+from anamnema.batch_models import BatchPolicy, BatchState, batch_policy
 from anamnema.batch_prepare import PreparedInputs, preparation_policy
 from anamnema.batch_runner import BatchRunner
-from anamnema.batch_runtime import window_runtime
+from anamnema.batch_service import ServiceStages, service_stages
 from anamnema.ingest_config import archive_settings
 from anamnema.processing import prepare
 from anamnema.setup_config import SetupError
@@ -68,14 +68,26 @@ def run_window_batch(args: argparse.Namespace) -> dict[str, Any]:
             "infrastructure_accessed": False,
             "finish_complete": False,
         }
-    with window_runtime(config, args.input) as core:
-        journal = BatchJournal(config.jobs_root, core.plan(), policy, identity=args.resume)
-        try:
-            result = BatchRunner(journal, core.operations()).run()
-        except SetupError as exc:
-            raise SetupError(f"window batch {journal.plan.identity} failed: {exc}") from exc
-        retired = core.archive.retire_payload(journal)
-        return {**_report(result), "raw_payload_removed": retired}
+    if config.service_config is None:
+        # Archiving, keeping chunk results and storing go through the memory service only.
+        raise SetupError("batch-window run needs the deployment's service_config; nothing ran")
+    return _run(service_stages(config, args.input), config, (policy, args.resume))
+
+
+def _run(
+    core: ServiceStages,
+    config: WindowBatchConfig,
+    journaling: tuple[BatchPolicy, str | None],
+) -> dict[str, Any]:
+    """Run the stages under the job's journal, then retire the payload when that is proven."""
+    policy, resume = journaling
+    journal = BatchJournal(config.jobs_root, core.plan(), policy, identity=resume)
+    try:
+        result = BatchRunner(journal, core.operations()).run()
+    except SetupError as exc:
+        raise SetupError(f"window batch {journal.plan.identity} failed: {exc}") from exc
+    retired = core.archive.retire_payload(journal)
+    return {**_report(result), "raw_payload_removed": retired}
 
 
 def _report(state: BatchState) -> dict[str, Any]:

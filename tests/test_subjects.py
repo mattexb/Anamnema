@@ -17,7 +17,6 @@ from anamnema import brief_ask_cli
 from anamnema.briefing_select import brief_selector
 from anamnema.graph_store import query
 from anamnema.hook_session import SessionState, save_session, state_path
-from anamnema.memory_sources import SourceLookup
 from anamnema.recall_hook import RecallDeployment
 from anamnema.search_services import CPUEncoder
 from anamnema.subject_log import (
@@ -33,7 +32,7 @@ from anamnema.subject_log import (
     on_page,
     subject_policy,
 )
-from anamnema.subjects import resolve
+from anamnema.subjects import Resolved, resolve
 
 NEAR = (1.0, 0.0, 0.0, 0.0)
 FAR = (0.0, 0.0, 1.0, 0.0)
@@ -135,13 +134,32 @@ def _ask(tmp_path: Path, owner: str, **changes: Any) -> argparse.Namespace:
         "under": "",
         "refocus": False,
         "deployment": deployment,
-        "subject_config": None,
-        "speech_config": None,
-        "briefing_config": None,
-        "judge_config": None,
-        "judge_policy": None,
     }
     return argparse.Namespace(**{**values, **changes})
+
+
+def serve_ask(
+    monkeypatch: pytest.MonkeyPatch,
+    graph: Any,
+    owner: str,
+    vector: tuple[float, ...],
+    composed: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """The memory service's side of brief-ask, in process: the subject resolved by meaning
+    against ``graph`` for ``owner`` with the packaged subject policy, and each compose request
+    recorded and answered with ``composed``."""
+    bodies: list[dict[str, Any]] = []
+
+    def resolved(_client: Any, _subject: str) -> Resolved:
+        return resolve(graph, vector, owner, subject_policy())
+
+    def compose(_client: Any, _held: Any, body: dict[str, Any], _sent: Any) -> dict[str, Any]:
+        bodies.append(body)
+        return composed or {"briefing": "b2", "status": "failed"}
+
+    monkeypatch.setattr(brief_ask_cli, "resolved_subject", resolved)
+    monkeypatch.setattr(brief_ask_cli, "compose_brief", compose)
+    return bodies
 
 
 class Encoder(CPUEncoder):
@@ -154,13 +172,6 @@ class Encoder(CPUEncoder):
         return tuple(self.vector for _ in texts)
 
 
-class NoSources(SourceLookup):
-    """A lookup over no archive: the brief-ask path under test never opens a source."""
-
-    def __init__(self) -> None:
-        pass
-
-
 def test_brief_ask_says_nothing_stored_or_already_covered(
     graph: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -170,19 +181,21 @@ def test_brief_ask_says_nothing_stored_or_already_covered(
     assert path is not None
     save_session(path, SessionState(messages=6))
     args = _ask(tmp_path, owner)
-    nothing = brief_ask_cli.run_brief_ask(args, graph, Encoder(FAR), NoSources())
+    serve_ask(monkeypatch, graph, owner, FAR)
+    nothing = brief_ask_cli.run_brief_ask(args, None)
     assert nothing["status"] == NOTHING_STORED
+    serve_ask(monkeypatch, graph, owner, NEAR)
     monkeypatch.setattr(brief_ask_cli, "stack_of", lambda _args: (None, None))
     monkeypatch.setattr(
         brief_ask_cli, "held_briefings", lambda *_a: [_held(cited=("a",), pages=())]
     )
-    covered = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), NoSources())
+    covered = brief_ask_cli.run_brief_ask(args, None)
     assert covered["status"] == COVERED
     assert covered["covered_by"] == "b1"
     monkeypatch.setattr(
         brief_ask_cli, "held_briefings", lambda *_a: [_held(cited=("z",), pages=(("a",),))]
     )
-    paged = brief_ask_cli.run_brief_ask(args, graph, Encoder(NEAR), NoSources())
+    paged = brief_ask_cli.run_brief_ask(args, None)
     assert paged["status"] == ON_PAGE
     assert paged["page"] == 2
     report = brief_ask_cli.run_subject_report(args)
@@ -288,28 +301,14 @@ def test_brief_ask_builds_the_tail_under_its_holder(
     path = state_path(tmp_path / "s", "s1")
     assert path is not None
     save_session(path, SessionState(messages=3))
-    built: list[tuple[str, tuple[str, ...], str]] = []
-
-    class Builder:
-        def __init__(self, *_args: Any) -> None:
-            pass
-
-        def build(self, _instance: str, subject: str, selectors: Any, parent: str) -> Any:
-            built.append((subject, tuple(s.key for s in selectors), parent))
-            return {"briefing": "b2", "status": "failed"}
-
     holder = _held(cited=("n1",), tail=("t1",), selected=("n1", "t1"), question="retention")
     monkeypatch.setattr(brief_ask_cli, "stack_of", lambda _args: (None, None))
     monkeypatch.setattr(brief_ask_cli, "held_briefings", lambda *_a: [holder])
-    monkeypatch.setattr(brief_ask_cli, "BriefBuilder", Builder)
-    monkeypatch.setattr(brief_ask_cli, "_judge", lambda _args: None)
-    answer = brief_ask_cli.run_brief_ask(
-        _ask(tmp_path, owner, subject="retention"),
-        graph,
-        Encoder(NEAR),
-        NoSources(),
-    )
-    assert built == [("retention", ("note:t1",), "b1")]
+    bodies = serve_ask(monkeypatch, graph, owner, NEAR)
+    answer = brief_ask_cli.run_brief_ask(_ask(tmp_path, owner, subject="retention"), None)
+    assert [(b["subject"], b["selectors"], b["parent"]) for b in bodies] == [
+        ("retention", ["note:t1"], "b1")
+    ]
     assert answer["continues"] == "b1"
     assert counts(tmp_path / "s" / "s1.subjects.jsonl")["requests_continued"] == 1
 

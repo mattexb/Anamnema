@@ -5,10 +5,9 @@ import json
 import pytest
 from extraction_fixtures import completion
 from fastapi.testclient import TestClient
-from test_memory_workflow import _cli_options
+from service_fixtures import typed
 from test_memory_workflow import memory_workflow as memory_workflow
 
-from anamnema.cli import main
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_corrections import correct, history
 from anamnema.graph_store import MemoryConflict, MemoryDenied
@@ -239,12 +238,16 @@ def test_http_lesson_generation_read_and_bearer_ownership(lesson_workflow):
     )
     own = {"Authorization": "Bearer own-token"}
     other = {"Authorization": "Bearer other-token", "X-Assistant": owner}
-    request = {"operation": "build", "notes": [root]}
-    assert client.post(settings.lesson_path, json=request).status_code == 401
-    assert client.post(settings.lesson_path, json=request, headers=other).status_code == 403
+    request = {"notes": [root]}
+    route = settings.lesson_build_path
+    assert client.post(route, json=request).status_code == 401
+    intruder = typed("other-token", "build1", **{"X-Assistant": owner})
+    assert client.post(route, json=request, headers=intruder).status_code == 403
+    old = client.post(settings.lesson_path, json={"operation": "build", **request}, headers=own)
+    assert old.status_code == 422 and "build-lessons" in old.text
     assert not model.calls
     answer(model)
-    built = client.post(settings.lesson_path, json=request, headers=own)
+    built = client.post(route, json=request, headers=typed("own-token", "build1"))
     assert built.status_code == 200, built.text
     identity = built.json()["lessons"][0]["lesson"]
     read = {"operation": "read", "lesson": identity}
@@ -275,115 +278,6 @@ def test_http_lesson_generation_read_and_bearer_ownership(lesson_workflow):
         == 422
     )
     engine.lessons = None
-    assert (
-        client.post(
-            settings.lesson_path, json={"operation": "rebuild", "lesson": identity}, headers=own
-        ).status_code
-        == 503
-    )
+    refused = client.post(route, json={"lesson": identity}, headers=typed("own-token", "rebuild1"))
+    assert refused.status_code == 422 and "no model" in refused.text
     assert builder.graph.get(owner, identity)["version"] == 1
-
-
-def test_finishing_chain_build_model_failure_raises_to_cli_and_exits_two(
-    memory_workflow, model_service, tmp_path, capsys
-):
-    owner, _, engine, encoder, _, _, _, archive = memory_workflow
-    root = engine.search(owner, "retention")["notes"][0]["id"]
-    policy = lesson_policy()
-    model_service.context = policy.answer_tokens + model_service.token_count
-    options = _cli_options(
-        owner, engine, encoder, archive, tmp_path, model_service.port, typed=True
-    )
-    model_service.chat_replies.append(completion("not json"))
-    assert (
-        main(
-            [
-                "build-lessons",
-                "--note",
-                root,
-                "--lesson-model-file",
-                str(model_service.model_file),
-                *options,
-            ]
-        )
-        == 2
-    )
-    output = capsys.readouterr()
-    assert output.out == ""
-    assert json.loads(output.err)["error"] == "lesson writer returned an invalid structured answer"
-    assert not model_service.chat_replies
-    assert LessonGraph(engine.store).pending(owner, (root,)) == (root,)
-
-
-def test_actual_cli_lesson_build_read_and_correction_refresh(
-    memory_workflow, model_service, tmp_path, capsys
-):
-    owner, original, engine, encoder, _, _, _, archive = memory_workflow
-    root = engine.search(owner, "retention")["notes"][0]["id"]
-    policy = lesson_policy()
-    model_service.context = policy.answer_tokens + model_service.token_count
-    options = _cli_options(
-        owner,
-        engine,
-        encoder,
-        archive,
-        tmp_path,
-        model_service.port,
-        typed=True,
-        serve_args=("--lesson-model-file", str(model_service.model_file)),
-    )
-    answer(model_service)
-    assert (
-        main(
-            [
-                "build-lessons",
-                "--note",
-                root,
-                "--lesson-model-file",
-                str(model_service.model_file),
-                *options,
-            ]
-        )
-        == 0
-    )
-    identity = json.loads(capsys.readouterr().out)["lessons"][0]["lesson"]
-    assert main(["lesson", "--lesson", identity, *options]) == 0
-    assert json.loads(capsys.readouterr().out)["version"] == 1
-    assert (
-        main(
-            [
-                "lesson-against",
-                "--lesson",
-                identity,
-                "--note",
-                root,
-                "--condition",
-                "same conditions",
-                "--reason",
-                "No narrower route fits",
-                *options,
-            ]
-        )
-        == 0
-    )
-    assert json.loads(capsys.readouterr().out)["vote"]["stopped"] is True
-    answer(model_service, "E1", "Verify fourteen days against the source.")
-    path = tmp_path / "lesson-correction.json"
-    path.write_text(rewrite(original, root).model_dump_json(), encoding="utf-8")
-    assert (
-        main(
-            [
-                "check",
-                "--file",
-                str(path),
-                *options,
-            ]
-        )
-        == 0
-    )
-    assert json.loads(capsys.readouterr().out)["lessons"][0]["status"] == "success"
-    assert main(["lesson", "--lesson", identity, *options]) == 0
-    updated = json.loads(capsys.readouterr().out)
-    assert updated["version"] == 2
-    assert updated["against"][0]["held_back"]
-    assert updated["vote"] == {"support": 1, "against": 0, "stopped": False}

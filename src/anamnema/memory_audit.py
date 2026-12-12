@@ -21,6 +21,7 @@ Every change carries the batch name, and undoing a batch puts all of it back.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -61,15 +62,25 @@ def corrections(path: Path) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         row = json.loads(line)
-        ruled = (row.get("retire_lesson") or row.get("wrong_lesson")) and row.get("reason")
-        scoped = row.get("scope_lesson") and row.get("scope") in SCOPES
-        changed = any(row.get(k) for k in NOTE_KEYS) or (
-            row.get("kind") in KINDS and row.get("was")
-        )
-        if not (ruled or scoped or (row.get("id") and row.get("reason") and changed)):
+        if not makes_a_correction(row):
             raise SetupError(f"{path}:{number}: not a correction this command can make")
         rows.append(row)
     return rows
+
+
+def makes_a_correction(row: dict[str, Any]) -> bool:
+    """Whether one row names a correction the audit can make, with what that one needs."""
+    ruled = (row.get("retire_lesson") or row.get("wrong_lesson")) and row.get("reason")
+    scoped = row.get("scope_lesson") and row.get("scope") in SCOPES
+    changed = any(row.get(k) for k in NOTE_KEYS) or (row.get("kind") in KINDS and row.get("was"))
+    return bool(ruled or scoped or (row.get("id") and row.get("reason") and changed))
+
+
+def counted(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """How many corrections of each kind the rows hold."""
+    counts = {key: sum(1 for r in rows if r.get(key)) for key in (*NOTE_KEYS, *LESSON_KEYS)}
+    counts["kind"] = sum(1 for r in rows if r.get("was"))
+    return counts
 
 
 class MemoryAudit:
@@ -233,22 +244,16 @@ class MemoryAudit:
 
 
 def add_audit_arguments(parser: argparse.ArgumentParser) -> None:
-    """``anamnema audit --file F --batch NAME [--apply]`` or ``--undo --batch NAME [--apply]``."""
-    action = parser.add_mutually_exclusive_group(required=True)
+    """``anamnema audit --file F --batch NAME [--apply]`` or ``--undo --batch NAME [--apply]``;
+    a lookup by ``--request-id`` needs neither."""
+    action = parser.add_mutually_exclusive_group()
     action.add_argument("--file", type=Path, help="corrections, one JSON line each")
     action.add_argument("--undo", action="store_true", help="put the whole batch back")
     parser.add_argument("--batch", required=True, help="the name every change is kept under")
     parser.add_argument("--apply", action="store_true", help="do it; without, only count")
 
 
-def run_audit(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
-    """Count, apply or undo one batch of audit corrections for this instance."""
-    audit = MemoryAudit(store)
-    if args.undo:
-        undone = audit.undo(args.instance, args.batch) if args.apply else None
-        return {"batch": args.batch, "undone": undone, "applied": args.apply}
-    rows = corrections(args.file)
-    counts = {key: sum(1 for r in rows if r.get(key)) for key in (*NOTE_KEYS, *LESSON_KEYS)}
-    counts["kind"] = sum(1 for r in rows if r.get("was"))
-    written = audit.apply(args.instance, rows, args.batch) if args.apply else {}
-    return {"batch": args.batch, "corrections": counts, "written": written, "applied": args.apply}
+def part_digest(rows: list[dict[str, Any]]) -> str:
+    """One audit part's digest: its rows in order, normalized, so the manifest can hold it."""
+    normal = json.dumps(rows, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(normal.encode()).hexdigest()

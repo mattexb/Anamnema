@@ -22,7 +22,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from anamnema.delivery_log import logged
 from anamnema.graph_store import GraphStore
@@ -102,11 +102,25 @@ def deliveries(state_dir: Path, span: Span) -> tuple[list[dict[str, Any]], int]:
     return found, len(logs)
 
 
+class LoopReads(Protocol):
+    """The three reads a loop check makes, from the store or through the service."""
+
+    def span_rows(self, read: str, span: Span) -> list[dict[str, Any]]:
+        """``checks``: the checks recorded in the span; ``added``: the lesson-kind notes added."""
+        ...
+
+    def notes(self, ids: list[str]) -> dict[str, dict[str, Any]]: ...
+
+
 class LoopGraph:
     """The store reads of the loop check, one assistant's own."""
 
     def __init__(self, store: GraphStore, instance: str) -> None:
         self.store, self.instance = store, instance
+
+    def span_rows(self, read: str, span: Span) -> list[dict[str, Any]]:
+        """The span's checks (``checks``) or its added lesson-kind notes (any other read)."""
+        return self.checks(span) if read == "checks" else self.added(span)
 
     def checks(self, span: Span) -> list[dict[str, Any]]:
         s = self.store.settings
@@ -154,7 +168,7 @@ class LoopGraph:
         return {str(r["id"]): dict(r) for r in rows}
 
 
-def record(graph: LoopGraph, state_dir: Path, span: Span) -> dict[str, Any]:
+def record(graph: LoopReads, state_dir: Path, span: Span) -> dict[str, Any]:
     """The span's record of the three links, with its plain line."""
     corrections = [
         {
@@ -167,7 +181,7 @@ def record(graph: LoopGraph, state_dir: Path, span: Span) -> dict[str, Any]:
             "at": c.get("at"),
             "handwritten_flagged": bool(c.get("handwritten")),
         }
-        for c in graph.checks(span)
+        for c in graph.span_rows("checks", span)
     ]
     added = [
         {
@@ -177,7 +191,7 @@ def record(graph: LoopGraph, state_dir: Path, span: Span) -> dict[str, Any]:
             "handwritten": bool(n.get("handwritten")),
             "has_source": bool(n.get("records")),
         }
-        for n in graph.added(span)
+        for n in graph.span_rows("added", span)
     ]
     delivered, logs = deliveries(state_dir, span)
     came_back, misleading = _came_back(graph, delivered)
@@ -226,7 +240,7 @@ def _trace_of(found: dict[str, Any], at: datetime, where: dict[str, Any]) -> dic
 
 
 def _came_back(
-    graph: LoopGraph, delivered: list[dict[str, Any]]
+    graph: LoopReads, delivered: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     ids = sorted({str(n) for row in delivered for n in cast(list[object], row.get("notes") or [])})
     notes = graph.notes(ids)

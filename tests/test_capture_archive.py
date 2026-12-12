@@ -2,7 +2,6 @@
 
 import io
 import json
-import sys
 
 import pytest
 from pymongo.errors import OperationFailure
@@ -10,7 +9,6 @@ from test_capture_queue import job
 from test_capture_queue import queue as queue
 from test_ingestion import make_archive
 
-from anamnema import process_start
 from anamnema.capture_archive import (
     FailedCapture,
     MongoCaptureFailures,
@@ -18,7 +16,7 @@ from anamnema.capture_archive import (
     capture_archive_policy,
 )
 from anamnema.cli import main
-from anamnema.setup_config import SetupError, load_config
+from anamnema.setup_config import SetupError
 
 
 @pytest.fixture
@@ -136,55 +134,6 @@ def test_retry_and_new_terminal_failure_during_archive_keep_both_failure_version
     assert archive.archive.database[archive.policy.collection].count_documents({}) == 2
 
 
-def test_actual_apply_cli_uses_only_fixture_keyring_and_disposable_mongo(queue, archive, tmp_path):
-    request = failed(queue)
-    port = archive.archive.database.client.address[1]
-    keyring = tmp_path / "fixture-keyring"
-    keyring.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write('mongodb://127.0.0.1:{port}')\n",
-        encoding="utf-8",
-    )
-    keyring.chmod(0o700)
-    setup = load_config().model_dump(mode="json")
-    setup["keyring"]["executable"] = str(keyring)
-    setup["services"]["archive"]["port"] = port
-    queue.deployment.config.write_text(json.dumps(setup), encoding="utf-8")
-    archive_path = tmp_path / "archive.json"
-    settings = archive.archive.settings.model_copy(
-        update={"database": archive.archive.database.name}
-    )
-    archive_path.write_text(settings.model_dump_json(), encoding="utf-8")
-    deployment = queue.deployment.model_copy(update={"archive_config": archive_path})
-    deployment_path = tmp_path / "deployment.json"
-    deployment_path.write_text(deployment.model_dump_json(), encoding="utf-8")
-    result = process_start.run(
-        [
-            sys.executable,
-            "-m",
-            "anamnema",
-            "capture-events",
-            "archive-failure",
-            "--deployment",
-            str(deployment_path),
-            "--job",
-            request.id,
-            "--reason",
-            "Investigate exact terminal evidence",
-            "--apply",
-        ],
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["retired"] is True
-    assert not queue.inspect().failed
-    assert archive.get("fixture", request.id).job == request
-
-
 def test_cli_default_preview_opens_no_secrets_or_stores(queue, tmp_path, capsys, monkeypatch):
     deployment = tmp_path / "deployment.json"
     deployment.write_text(queue.deployment.model_dump_json(), encoding="utf-8")
@@ -237,8 +186,7 @@ def test_invalid_cli_archival_input_fails_before_secret_or_network(
     def forbidden(*args, **kwargs):
         pytest.fail("invalid request attempted a secret or network operation")
 
-    monkeypatch.setattr("anamnema.capture_event_cli.keyring_uri", forbidden)
-    monkeypatch.setattr("anamnema.capture_event_cli.connect", forbidden)
+    monkeypatch.setattr("anamnema.capture_event_cli.client_for", forbidden)
     path = tmp_path / "deployment.json"
     path.write_text(queue.deployment.model_dump_json(), encoding="utf-8")
     assert (

@@ -11,8 +11,7 @@ command line always wins.
 import argparse
 from pathlib import Path
 
-from anamnema.nightly import nightly_config
-from anamnema.recall_hook import RecallDeployment, recall_deployment
+from anamnema.recall_hook import recall_deployment
 from anamnema.setup_config import SetupError, StrictModel, load_policy
 
 # Options a typed command takes from the recall deployment when it is not given.
@@ -61,24 +60,17 @@ def complete(args: argparse.Namespace) -> None:
         SetupError: When an option the command needs is neither given nor installed.
     """
     given = vars(args)
-    missing = [name for name in (*FROM_DEPLOYMENT, "deployment", "judge_config") if name in given]
+    missing = [name for name in (*FROM_DEPLOYMENT, "deployment") if name in given]
     if any(given[name] is None for name in missing):
         path = given.get("deployment") or installation().recall_deployment
         if path is not None:
-            _fill(args, path, recall_deployment(path))
+            deployment = recall_deployment(path)
+            for name in FROM_DEPLOYMENT:
+                if name in given and given[name] is None:
+                    setattr(args, name, getattr(deployment, name))
+            if "deployment" in given and given["deployment"] is None:
+                args.deployment = path
     absent = [name for name in given.get(NEEDS, ()) if getattr(args, name, None) is None]
     if absent:
         flags = ", ".join("--" + name.replace("_", "-") for name in absent)
         raise SetupError(f"{flags} not given and not installed: pass them or run anamnema install")
-
-
-def _fill(args: argparse.Namespace, path: Path, deployment: RecallDeployment) -> None:
-    given = vars(args)
-    for name in FROM_DEPLOYMENT:
-        if name in given and given[name] is None:
-            setattr(args, name, getattr(deployment, name))
-    if "deployment" in given and given["deployment"] is None:
-        args.deployment = path
-    if "judge_config" in given and given["judge_config"] is None and deployment.finish_config:
-        briefings = nightly_config(deployment.finish_config).briefings
-        args.judge_config = briefings.judge_config if briefings else None

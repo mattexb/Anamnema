@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -116,11 +115,10 @@ def test_import_dry_run_never_loads_setup_or_credentials(
     from anamnema import import_cli
 
     def forbidden(*args, **kwargs):
-        pytest.fail("dry-run must not use credentials or Mongo")
+        pytest.fail("dry-run must not use credentials or the service")
 
-    monkeypatch.setattr(import_cli, "keyring_uri", forbidden)
-    monkeypatch.setattr(import_cli, "load_config", forbidden)
-    monkeypatch.setattr(import_cli, "connect", forbidden)
+    monkeypatch.setattr(import_cli, "client_for", forbidden)
+    monkeypatch.setattr(import_cli, "archive_snapshot", forbidden)
     path = tmp_path / "session.jsonl"
     path.write_text(
         '{"type":"user","timestamp":"2026-01-01","message":{"content":"synthetic"}}\n',
@@ -133,60 +131,3 @@ def test_import_dry_run_never_loads_setup_or_credentials(
     report = json.loads(capsys.readouterr().out)
     assert report["mode"] == "dry-run"
     assert not report["verified"]
-
-
-def test_installed_import_uses_only_fixture_keyring_and_disposable_mongo(
-    tmp_path: Path, disposable_mongo
-) -> None:
-    uri, client = disposable_mongo
-    executable = tmp_path / "fake-keyring"
-    executable.write_text(
-        f"#!{sys.executable}\nimport sys\nsys.stdout.write({uri!r})\n", encoding="utf-8"
-    )
-    executable.chmod(0o700)
-    config = load_config().model_dump(mode="json")
-    config["keyring"]["executable"] = str(executable)
-    config["services"]["archive"]["port"] = client.address[1]
-    config_file = tmp_path / "setup.json"
-    config_file.write_text(json.dumps(config), encoding="utf-8")
-    source = tmp_path / "session.jsonl"
-    source.write_text(
-        json.dumps(
-            {
-                "type": "user",
-                "uuid": "native",
-                "timestamp": "2026-01-01",
-                "message": {"content": "synthetic"},
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    original = source.read_bytes()
-    command = [
-        str(Path(sys.executable).with_name("anamnema")),
-        "import",
-        "--file",
-        str(source),
-        "--instance",
-        "cli-fixture",
-        "--session",
-        "session",
-        "--closed",
-        "--apply",
-        "--config",
-        str(config_file),
-    ]
-    reports = []
-    for _ in range(2):
-        done = process_start.run(
-            command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", check=False
-        )
-        assert done.returncode == 0, done.stderr
-        reports.append(json.loads(done.stdout))
-    assert reports[0]["inserted"] == 2
-    assert reports[1]["inserted"] == 0
-    assert reports[1]["already_present"] == 2
-    assert reports[1]["verified"]
-    assert source.read_bytes() == original
-    assert client["anamnema"]["import_receipts"].count_documents({"instance": "cli-fixture"}) == 1

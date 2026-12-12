@@ -13,24 +13,16 @@ import argparse
 from pathlib import Path
 from typing import Any, cast
 
-from anamnema.briefing_builder import BriefBuilder
 from anamnema.briefing_files import BriefFiles, brief_file_policy
-from anamnema.briefing_policy import briefing_policy
 from anamnema.briefing_select import BriefSelector
 from anamnema.briefing_stack import BriefStack, open_stack, stack_files
 from anamnema.delivery_log import BRIEFING_CHANNEL, record_delivery
-from anamnema.graph_store import GraphStore
 from anamnema.hook_session import load_session, state_path
 from anamnema.installed import needs
-from anamnema.judge_config import judge_deployment, judge_policy
-from anamnema.local_model import keyring_lookup
-from anamnema.memory_sources import SourceLookup
-from anamnema.model_choice import judge_for
-from anamnema.native_judge import Judge, NativeJudge
+from anamnema.memory_client import MemoryClient, new_request_id
 from anamnema.recall_hook import recall_deployment
-from anamnema.search_services import CPUEncoder
+from anamnema.remote_cli import compose_brief, resolved_subject
 from anamnema.setup_config import SetupError
-from anamnema.speech_policy import speech_policy
 from anamnema.subject_log import (
     CONTINUED,
     COVERED,
@@ -46,9 +38,8 @@ from anamnema.subject_log import (
     log,
     log_path,
     on_page,
-    subject_policy,
 )
-from anamnema.subjects import Resolved, resolve
+from anamnema.subjects import Resolved
 
 
 def add_brief_ask_arguments(parser: argparse.ArgumentParser) -> None:
@@ -59,10 +50,7 @@ def add_brief_ask_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--refocus", action="store_true", help="build even when covered")
     parser.add_argument("--deployment", type=Path, help="default: the installed recall deployment")
     needs(parser, "deployment")
-    parser.add_argument("--subject-config", type=Path)
     add_held_arguments(parser)
-    parser.add_argument("--judge-config", type=Path)
-    parser.add_argument("--judge-policy", type=Path)
 
 
 def add_held_arguments(parser: argparse.ArgumentParser) -> None:
@@ -100,14 +88,12 @@ def _log_place(args: argparse.Namespace) -> tuple[Path, int, Path]:
     return log_path(deployment.state_dir, args.session), load_session(path).messages, path
 
 
-def run_brief_ask(
-    args: argparse.Namespace, store: GraphStore, encoder: CPUEncoder, sources: SourceLookup
-) -> dict[str, Any]:
-    """Turn the subject into selectors, check what the session already holds, and build."""
+def run_brief_ask(args: argparse.Namespace, client: MemoryClient) -> dict[str, Any]:
+    """Turn the subject into selectors on the memory service, check what the session already
+    holds here, and have the service compose the briefing; the session's stack, logs and the
+    briefing's files stay on this machine, and only the subject and selectors are sent."""
     record, message, state = _log_place(args)
-    policy = subject_policy(args.subject_config)
-    vector = encoder.encode([args.subject], passage=False)[0]
-    found = resolve(store, vector, args.instance, policy)
+    found = resolved_subject(client, args.subject)
     if not found.selectors:
         log(
             record, REQUEST, message, subject=args.subject, under=args.under, outcome=NOTHING_STORED
@@ -135,15 +121,15 @@ def run_brief_ask(
             answer = _already_held(args, held, found.notes, record, message)
             if answer is not None:
                 return answer
-    builder = BriefBuilder(
-        store,
-        sources,
-        _judge(args),
-        briefing_policy(args.briefing_config),
-        speech_policy(args.speech_config),
-        files,
-    )
-    built = builder.build(args.instance, args.subject, tuple(found.selectors), args.under)
+    body = {
+        "subject": args.subject,
+        "selectors": [selector.key for selector in found.selectors],
+        "parent": args.under,
+        "origins": [],
+        "previous": None,
+        "rebuilt_from": "",
+    }
+    built = compose_brief(client, (files, args.instance), body, (new_request_id(), False))
     delivered = (
         stack.deliver(args.session, str(built["briefing"])) if built["status"] == "ready" else None
     )
@@ -181,18 +167,6 @@ def run_brief_ask(
         "continues": args.under if outcome == CONTINUED else None,
         "line": line,
     }
-
-
-def _judge(args: argparse.Namespace) -> Judge:
-    if args.judge_config is None:
-        raise SetupError("brief-ask needs --judge-config to build a briefing")
-    policy = judge_policy(args.judge_policy)
-    deployment = judge_deployment(
-        args.judge_config,
-        policy.max_input_bytes,
-        "native judge configuration cannot be read or validated",
-    )
-    return judge_for("briefing", lambda: NativeJudge(deployment, policy), keyring_lookup(args))
 
 
 def _already_held(

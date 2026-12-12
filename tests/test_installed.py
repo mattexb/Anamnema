@@ -74,35 +74,6 @@ def test_a_typed_deployment_is_the_source_without_an_install(tmp_path):
     assert args.continuity_config == path.parent / "continuity.json"
 
 
-def test_the_judge_comes_from_the_finishing_chain(tmp_path, monkeypatch):
-    finish = tmp_path / "finish.json"
-    path = _deployment(tmp_path, finish)
-
-    class Briefings:
-        judge_config = tmp_path / "judge.json"
-
-    class Chain:
-        briefings = Briefings()
-
-    class NoBriefings:
-        briefings = None
-
-    monkeypatch.setattr(installed, "nightly_config", lambda _path: Chain())
-    args = _args(deployment=path, judge_config=None)
-    installed.complete(args)
-    assert args.judge_config == tmp_path / "judge.json"
-    monkeypatch.setattr(installed, "nightly_config", lambda _path: NoBriefings())
-    args = _args(deployment=path, judge_config=None)
-    installed.complete(args)
-    assert args.judge_config is None
-
-
-def test_without_a_finishing_chain_there_is_no_judge_to_fill(tmp_path):
-    args = _args(deployment=_deployment(tmp_path), judge_config=None)
-    installed.complete(args)
-    assert args.judge_config is None
-
-
 def test_a_typed_command_without_its_instance_stops_before_running(capsys):
     assert main(["source", "--note", "n1"]) == 2
     error = json.loads(capsys.readouterr().err)["error"]

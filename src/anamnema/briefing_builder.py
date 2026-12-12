@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -19,7 +19,7 @@ from anamnema.briefing_models import (
     CombinedBrief,
 )
 from anamnema.briefing_policy import BriefingPolicy
-from anamnema.briefing_render import render_briefing
+from anamnema.briefing_render import RenderedBrief, render_briefing
 from anamnema.briefing_select import BriefSelector, brief_selector, select_briefing
 from anamnema.graph_store import GraphStore
 from anamnema.memory_sources import SourceLookup
@@ -42,54 +42,44 @@ class BriefBuilder:
         judge: Judge,
         policy: BriefingPolicy,
         speech: SpeechPolicy,
-        files: BriefFiles,
+        files: BriefFiles | None,
     ) -> None:
         self.graph, self.sources, self.judge = graph, sources, judge
         self.policy, self.speech, self.files = policy, speech, files
 
     def rebuild(self, instance: str, identity: str) -> dict[str, Any]:
         """Refresh the same declared focus; unchanged ready snapshots need no model call."""
-        previous, pages = self.files.read(instance, identity)
-        subject, keys = previous.metadata.get("subject"), previous.metadata.get("selectors")
-        if not isinstance(subject, str) or not subject.strip() or not isinstance(keys, list):
-            raise SetupError("briefing has no valid rebuild subject or selector provenance")
-        if not keys or any(not isinstance(key, str) for key in keys):
-            raise SetupError("briefing rebuild selectors are invalid")
-        selectors = tuple(brief_selector(key) for key in keys if isinstance(key, str))
-        selected = select_briefing(self.graph, instance, selectors, self.graph.settings.max_items)
-        same_reader = (
-            previous.metadata.get("status") == "ready"
-            and previous.metadata.get("policy") == digest(self.policy.model_dump(mode="json"))
-            and previous.metadata.get("speech") == digest(self.speech.model_dump(mode="json"))
-            and previous.metadata.get("judge") == self.judge.identity
-            and previous.metadata.get("unresolved") == list(selected.unresolved)
-        )
-        same_notes = previous.metadata.get("input") == digest(
-            JSON_VALUE.validate_python(selected.notes)
-        )
-        # A change under the threshold keeps the briefing and says it is behind, with the count
-        # ; a different reader, or a record that cannot show what it was
-        # built from, always rebuilds.
-        change = changed_since(dict(previous.metadata), selected.notes)
-        if same_reader and (same_notes or not change.due(rebuild_policy())):
-            return {
-                "briefing": identity,
-                "status": "ready",
-                "pages": [str(page) for page in pages],
-                "metadata": previous.metadata,
-                "unchanged": True,
-                "behind": "" if same_notes else change.reason,
-                "rebuilt_from": identity,
-            }
-        found = previous.metadata.get("origins")
-        origins = tuple(o for o in found if isinstance(o, dict)) if isinstance(found, list) else ()
+        files = self._files()
+        previous, _ = files.read(instance, identity)
+        behind = self.still_current(instance, dict(previous.metadata))
+        if behind is not None:
+            return kept(files, instance, identity, behind)
+        subject, selectors, parent, origins = rebuild_request(dict(previous.metadata))
         return {
-            **self.build(
-                instance, subject, selectors, str(previous.metadata.get("parent") or ""), origins
-            ),
+            **self.build(instance, subject, selectors, parent, origins),
             "unchanged": False,
             "rebuilt_from": identity,
         }
+
+    def still_current(self, instance: str, metadata: dict[str, Any]) -> str | None:
+        """None when a briefing with this record must be rebuilt; otherwise how far it is
+        behind ("" when its notes are the same). A change under the threshold keeps the briefing
+        and says it is behind, with the count; a different reader, or a record that cannot show
+        what it was built from, always rebuilds."""
+        _, selectors, _, _ = rebuild_request(metadata)
+        selected = select_briefing(self.graph, instance, selectors, self.graph.settings.max_items)
+        same_reader = (
+            metadata.get("status") == "ready"
+            and metadata.get("policy") == digest(self.policy.model_dump(mode="json"))
+            and metadata.get("speech") == digest(self.speech.model_dump(mode="json"))
+            and metadata.get("judge") == self.judge.identity
+            and metadata.get("unresolved") == list(selected.unresolved)
+        )
+        same_notes = metadata.get("input") == digest(JSON_VALUE.validate_python(selected.notes))
+        change = changed_since(metadata, selected.notes)
+        if same_reader and (same_notes or not change.due(rebuild_policy())):
+            return "" if same_notes else change.reason
+        return None
 
     def build(
         self,
@@ -100,6 +90,19 @@ class BriefBuilder:
         origins: tuple[dict[str, Any], ...] = (),
     ) -> dict[str, Any]:
         """Generate only from owned source-verified notes; persist partial accounting visibly."""
+        rendered, metadata = self.compose(instance, subject, selectors, parent, origins)
+        return saved(self._files(), instance, rendered, metadata)
+
+    def compose(
+        self,
+        instance: str,
+        subject: str,
+        selectors: tuple[BriefSelector, ...],
+        parent: str = "",
+        origins: tuple[dict[str, Any], ...] = (),
+    ) -> tuple[RenderedBrief, dict[str, Any]]:
+        """The briefing's pages and its record, judged from owned source-verified notes; no file
+        is written, so the pages can be composed where the judge runs and saved elsewhere."""
         # When the build started: a note added, checked or rewritten after it is a change.
         started = datetime.now(UTC).isoformat()
         subject = " ".join(scrub(subject, self.speech)[0].split())
@@ -170,15 +173,12 @@ class BriefBuilder:
             "tail": sorted(ledger.beyond),
             "started": started,
         }
-        identity = self.files.save(instance, rendered, JSON_OBJECT.validate_python(metadata))
-        manifest, pages = self.files.read(instance, identity)
-        return {
-            "briefing": identity,
-            "status": ledger.status,
-            "pages": [str(p) for p in pages],
-            "metadata": manifest.metadata,
-            "condensed": condensed,
-        }
+        return rendered, metadata
+
+    def _files(self) -> BriefFiles:
+        if self.files is None:
+            raise SetupError("this briefing builder composes only; it has no briefing files")
+        return self.files
 
     def _read_sources(
         self, instance: str, notes: list[dict[str, Any]], ledger: BriefLedger
@@ -280,3 +280,50 @@ def judged(ledger: BriefLedger, cited_pages: tuple[tuple[str, ...], ...]) -> lis
     cited = {note for page in cited_pages for note in page}
     explicit = {item.note for item in ledger.left_out if item.reason not in written}
     return sorted((explicit & ledger.processed) - cited)
+
+
+def rebuild_request(
+    metadata: dict[str, Any],
+) -> tuple[str, tuple[BriefSelector, ...], str, tuple[dict[str, Any], ...]]:
+    """What a briefing's record says to rebuild it from: its subject, selectors, the briefing it
+    narrows and the subjects first asked behind it."""
+    subject, keys = metadata.get("subject"), metadata.get("selectors")
+    if not isinstance(subject, str) or not subject.strip() or not isinstance(keys, list):
+        raise SetupError("briefing has no valid rebuild subject or selector provenance")
+    names = cast(list[Any], keys)
+    if not names or any(not isinstance(key, str) for key in names):
+        raise SetupError("briefing rebuild selectors are invalid")
+    selectors = tuple(brief_selector(str(key)) for key in names)
+    found = metadata.get("origins")
+    listed = cast(list[Any], found) if isinstance(found, list) else []
+    origins = tuple(cast(dict[str, Any], o) for o in listed if isinstance(o, dict))
+    return subject, selectors, str(metadata.get("parent") or ""), origins
+
+
+def saved(
+    files: BriefFiles, instance: str, rendered: RenderedBrief, metadata: dict[str, Any]
+) -> dict[str, Any]:
+    """Save a composed briefing and answer with what was stored."""
+    identity = files.save(instance, rendered, JSON_OBJECT.validate_python(metadata))
+    manifest, pages = files.read(instance, identity)
+    return {
+        "briefing": identity,
+        "status": metadata["status"],
+        "pages": [str(p) for p in pages],
+        "metadata": manifest.metadata,
+        "condensed": metadata["condensed"],
+    }
+
+
+def kept(files: BriefFiles, instance: str, identity: str, behind: str) -> dict[str, Any]:
+    """A briefing kept by a rebuild, with how far behind it is."""
+    previous, pages = files.read(instance, identity)
+    return {
+        "briefing": identity,
+        "status": "ready",
+        "pages": [str(page) for page in pages],
+        "metadata": previous.metadata,
+        "unchanged": True,
+        "behind": behind,
+        "rebuilt_from": identity,
+    }

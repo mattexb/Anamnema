@@ -7,10 +7,9 @@ from pydantic import ValidationError
 
 from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph
-from anamnema.card_operations import CardRequest, EntityRequest, card_operation, entity_operation
+from anamnema.card_operations import CardRequest, EntityRequest
 from anamnema.card_policy import CardPolicy, card_policy
 from anamnema.card_writer import CardWriter
-from anamnema.entity_questions import EntityQuestions
 from anamnema.extraction_config import extraction_config
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import ArchiveSettings
@@ -78,10 +77,12 @@ def selected_builder(
     return CardBuilder(CardGraph(store, policy), CardWriter(provider, policy))
 
 
-def _run_entities(args: argparse.Namespace, store: GraphStore, graph: CardGraph) -> dict[str, Any]:
-    """The entities command: its questions, or one validated entity operation."""
-    if args.questions:
-        return EntityQuestions(store).questions(args.instance, args.limit)
+def entity_request(args: argparse.Namespace) -> EntityRequest:
+    """The one entity operation the flags ask for, checked as the service checks it.
+
+    Raises:
+        SetupError: When a mutation has no reason, a creation no type, or the flags conflict.
+    """
     operation, name = _entity_choice(args)
     if operation != "status" and not args.reason:
         raise SetupError("entity mutation requires --reason")
@@ -103,20 +104,15 @@ def _run_entities(args: argparse.Namespace, store: GraphStore, graph: CardGraph)
         )
     except ValidationError as exc:
         raise SetupError("entity operation has incompatible fields; see entities --help") from exc
-    if request.operation != "status":
-        store.ensure_schema()
-    return entity_operation(graph, args.instance, request)
+    return request
 
 
-def run_cards(
-    args: argparse.Namespace, setup: SetupConfig, archive: ArchiveSettings, store: GraphStore
-) -> dict[str, Any]:
-    """Run the same typed owner-scoped operations as the HTTP service."""
-    policy = card_policy(args.cards_config)
-    graph = CardGraph(store, policy)
-    if args.command == "entities":
-        return _run_entities(args, store, graph)
-    builder = selected_builder(args, setup, archive, store, policy)
+def card_request(args: argparse.Namespace) -> CardRequest:
+    """The card read, move or rebuild the flags ask for, checked as the service checks it.
+
+    Raises:
+        SetupError: When the page is not positive or a move has no reason.
+    """
     if args.page < 1:
         raise SetupError("card page must be positive")
     operation, statement = _card_move(args)
@@ -133,7 +129,7 @@ def run_cards(
         )
     except ValidationError as exc:
         raise SetupError("card move needs a reason and cannot use pagination/rebuild") from exc
-    return card_operation(graph, builder, args.instance, request)
+    return request
 
 
 def _card_move(args: argparse.Namespace) -> tuple[str, Any]:

@@ -12,7 +12,6 @@ lines, ``exported_at``); every further line is one entry (``uuid``, ``entity``, 
 ``<name>.stale`` exists while the file lags the store.
 """
 
-import fcntl
 import hashlib
 import json
 import os
@@ -21,6 +20,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+
+from anamnema.file_lock import posix_lock
 
 SCHEMA = 1
 ROW_FIELDS = ("uuid", "entity", "entity_type", "content", "created_at")
@@ -107,6 +108,7 @@ def _locked(path: Path) -> Generator[None]:
     """One export at a time for this file (serialized refreshes)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(_sibling(path, ".lock"), "a", encoding="utf-8") as lock:
+        fcntl = posix_lock("the identity boot file")
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             yield

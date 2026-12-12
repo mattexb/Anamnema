@@ -23,7 +23,6 @@ from neo4j import ManagedTransaction
 from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
 from anamnema.graph_store import GraphStore, MemoryConflict, MemoryDenied, query
-from anamnema.identity_boot import export_boot
 from anamnema.setup_config import SetupError
 
 LOGGER = logging.getLogger(__name__)
@@ -151,25 +150,3 @@ def add_identity_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--text", help="add: the entry")
     parser.add_argument("--id", dest="entry", help="drop: the entry's uuid, as the file shows")
     parser.add_argument("--reason", help="drop: why the entry goes")
-
-
-def run_identity(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
-    """Add or drop an entry, then write the boot file from one read; ``export`` only writes."""
-    path = Path(args.file).expanduser()
-    if not path.is_absolute():
-        raise SetupError("the boot file must be an absolute path")
-    identity = IdentityStore(store)
-    instance = str(args.instance)
-    change: dict[str, Any] | None = None
-    if args.action == "add":
-        if not args.entity or not args.text:
-            raise SetupError("identity add needs --entity and --text")
-        change = {"added": identity.add(instance, args.entity, args.text), "entity": args.entity}
-    elif args.action == "drop":
-        if not args.entry or not args.reason:
-            raise SetupError("identity drop needs --id and --reason")
-        identity.drop(instance, args.entry, args.reason)
-        change = {"dropped": args.entry, "reason": args.reason}
-    written = export_boot(lambda: identity.critical(instance), path, instance)
-    LOGGER.info("identity %s: boot file %s %s", args.action, path, written)
-    return {"instance": instance, "file": str(path), "change": change, "boot_file": written}

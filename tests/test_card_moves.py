@@ -261,7 +261,9 @@ def test_cli_move_and_forget_need_no_model(memory_workflow, model_service, tmp_p
         "fixture",
     )
     target = graph.card(owner, "example")["statements"][0]["id"]
-    options = _cli_options(owner, engine, encoder, archive, tmp_path, model_service.port)
+    options = _cli_options(
+        owner, engine, encoder, archive, tmp_path, model_service.port, typed=True
+    )
     base = ["card", "--entity", "example", *options]
     assert main([*base, "--demote", target, "--reason", "Later"]) == 0
     move = json.loads(capsys.readouterr().out)["move"]

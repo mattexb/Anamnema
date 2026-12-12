@@ -11,8 +11,6 @@ from pymongo.errors import PyMongoError
 
 from anamnema.archive_codec import decode_source
 from anamnema.archive_models import Record, canonical
-from anamnema.continuity import validate_snapshot
-from anamnema.continuity_config import ContinuityConfig, ContinuityPolicy
 from anamnema.setup_config import SetupError
 from anamnema.snapshot_archive import MongoSnapshots, PairStatus
 
@@ -33,10 +31,8 @@ def when(value: Any) -> datetime | None:
 class SnapshotPairing:
     """Late transcript imports may settle pending snapshots; wall-clock age never gives up."""
 
-    def __init__(
-        self, archive: MongoSnapshots, config: ContinuityConfig, policy: ContinuityPolicy
-    ) -> None:
-        self.archive, self.config, self.policy = archive, config, policy
+    def __init__(self, archive: MongoSnapshots, instance: str) -> None:
+        self.archive, self.instance = archive, instance
 
     def _summaries(
         self, session: str, byte_limit: int
@@ -44,7 +40,7 @@ class SnapshotPairing:
         archive, policy = self.archive.archive, self.archive.policy
         cursor = (
             archive.database[archive.settings.collections["summary"]]
-            .find({"instance": self.config.instance, "session": session, "kind": "summary"})
+            .find({"instance": self.instance, "session": session, "kind": "summary"})
             .limit(policy.max_summaries + 1)
             .batch_size(1)
         )
@@ -77,7 +73,7 @@ class SnapshotPairing:
             if type(line) is not int or line < 1:
                 raise SetupError("summary archive source line is invalid")
             row = Record(
-                self.config.instance,
+                self.instance,
                 archive.settings.substrate,
                 session,
                 "summary",
@@ -98,7 +94,7 @@ class SnapshotPairing:
         cursor = (
             collection.find(
                 {
-                    "instance": self.config.instance,
+                    "instance": self.instance,
                     "session": session,
                     "pair_status": PairStatus.PENDING,
                 }
@@ -162,8 +158,9 @@ class SnapshotPairing:
                 written = snapshot.get("written_at")
                 if not isinstance(text, str) or not isinstance(written, str):
                     raise SetupError("snapshot archive text/time is invalid; pair unchanged")
-                validate_snapshot(text, self.config, self.policy, session)
-                expected = self.archive.document(self.config.instance, session, text, written)
+                # The client validated the text before sending it; its hash and owner are
+                # checked here against the document the archive keeps.
+                expected = self.archive.document(self.instance, session, text, written)
                 self.archive.verify(expected, False)
                 fields = (
                     self._choice(snapshot, summaries)
@@ -174,7 +171,7 @@ class SnapshotPairing:
                     result = collection.update_one(
                         {
                             "_id": expected["_id"],
-                            "instance": self.config.instance,
+                            "instance": self.instance,
                             "session": session,
                             "text": text,
                             "pair_status": PairStatus.PENDING,

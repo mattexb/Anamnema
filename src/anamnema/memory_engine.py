@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from anamnema.briefing_builder import BriefBuilder
 from anamnema.card_builder import CardBuilder
 from anamnema.card_graph import CardGraph
+from anamnema.card_growth import CardGrowth
 from anamnema.card_policy import CardPolicy, card_policy
+from anamnema.clean_cli import CleanServices
+from anamnema.concept_linker import ConceptLinker
+from anamnema.entity_link_writer import EntityLinkWriter
+from anamnema.extraction_config import extraction_config
 from anamnema.graph_corrections import correct, history
 from anamnema.graph_reword import WEB_KIND, reword, reword_once
 from anamnema.graph_store import GraphStore
 from anamnema.images import ImagePolicy, ImageRecords
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
+from anamnema.lesson_merge import Merger
 from anamnema.lesson_policy import LessonPolicy, lesson_policy
+from anamnema.marked_capture import capture_policy
 from anamnema.memory_models import (
     Correction,
     Facet,
@@ -24,11 +33,18 @@ from anamnema.memory_models import (
     RewordRequest,
 )
 from anamnema.memory_sources import SourceLookup
+from anamnema.naming_builder import NamingBuilder
 from anamnema.note_pictures import attach_pictures
+from anamnema.notes_policy import notes_policy
 from anamnema.receipts import Receipt
+from anamnema.repeat_merge import RepeatMerger
 from anamnema.retrieval import Retriever
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
+from anamnema.source_policy import source_policy
+from anamnema.speech_policy import speech_policy
+from anamnema.transcript_jobs import TranscriptPolicies
+from anamnema.web_store import web_store_policy
 
 
 def mixed(asked: tuple[float, ...], around: tuple[float, ...], weight: float) -> tuple[float, ...]:
@@ -52,12 +68,46 @@ class MemoryEngine:
         lessons: LessonBuilder | None = None,
         lesson_settings: LessonPolicy | None = None,
         images: ImagePolicy | None = None,
+        clean: CleanServices | None = None,
+        naming: NamingBuilder | None = None,
+        linker: ConceptLinker | None = None,
+        entity_writer: EntityLinkWriter | None = None,
+        merger: Merger | None = None,
+        briefer: BriefBuilder | None = None,
+        grower: Callable[[GraphStore, str], CardGrowth] | None = None,
+        transcripts: TranscriptPolicies | None = None,
+        repeats: RepeatMerger | None = None,
     ) -> None:
         if store.settings.dimensions != encoder.policy.dimensions:
             raise SetupError("graph and encoder dimensions differ")
         self.store, self.sources, self.encoder, self.retriever = store, sources, encoder, retriever
         self.cards = cards
         self.lessons = lessons
+        # The merge judge a cleanup pass applies with, when this service has one.
+        self.clean = clean
+        # The naming builder ``name-notes --apply`` runs on, when this service has its model.
+        self.naming = naming
+        # The concept linker ``link-concepts`` judges with, when this service has its model.
+        self.linker = linker
+        # The entity linker ``link-entities`` judges with, when this service has its model.
+        self.entity_writer = entity_writer
+        # The lesson merge judge ``merge-lessons`` asks, when this service has its model.
+        self.merger = merger
+        # The briefing composer ``brief --apply`` asks, when this service has its judge.
+        self.briefer = briefer
+        # Card growth on the judge this service was given, for a capture that asks for it.
+        self.grower = grower
+        # The policies transcripts are read, marked, chunked and kept by on this service.
+        self.transcripts = transcripts or TranscriptPolicies(
+            capture_policy(),
+            speech_policy(),
+            notes_policy(),
+            extraction_config(),
+            source_policy(),
+            web_store_policy(),
+        )
+        # The repeat merge a stored window's notes go through, when it is on.
+        self.repeats = repeats
         self.lesson_settings = (
             lessons.writer.policy if lessons else lesson_settings or lesson_policy()
         )

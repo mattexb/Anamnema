@@ -1,5 +1,6 @@
 """Source-derived entity feed judgement with labelled roster, ambiguity and proposal accounting."""
 
+import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -242,3 +243,42 @@ class EntityLinkWriter:
             tuple(problems),
             self.identity,
         )
+
+
+def linking_json(linking: EntityLinking) -> dict[str, Any]:
+    """One call's linking as JSON, so a job can save it and write it later."""
+    return {
+        "links": [
+            {
+                "note": link.note,
+                "text": link.text,
+                "entities": list(link.entities),
+                "ambiguous": [a.model_dump(mode="json") for a in link.ambiguous],
+                "proposed": list(link.proposed),
+            }
+            for link in linking.links
+        ],
+        "proposals": [p.model_dump(mode="json") for p in linking.proposals],
+        "problems": list(linking.problems),
+        "model": linking.model,
+    }
+
+
+def linking_of(data: dict[str, Any]) -> EntityLinking:
+    """The linking a job saved, as the write takes it."""
+    links: list[EntityLink] = []
+    for link in data["links"]:
+        ambiguous = tuple(
+            EntityAmbiguity.model_validate_json(json.dumps(a)) for a in link["ambiguous"]
+        )
+        links.append(
+            EntityLink(
+                note=str(link["note"]),
+                text=str(link["text"]),
+                entities=tuple(link["entities"]),
+                ambiguous=ambiguous,
+                proposed=tuple(link["proposed"]),
+            )
+        )
+    proposals = tuple(EntityProposal.model_validate(p) for p in data["proposals"])
+    return EntityLinking(tuple(links), proposals, tuple(data["problems"]), str(data["model"]))

@@ -1,12 +1,12 @@
 """Actual archive records prove scoped, ambiguity-preserving and late snapshot pairing."""
 
 import pytest
+from snapshot_driver import ServedSnapshots
 from test_continuity import continuity as continuity
 from test_snapshot_sync import queued, sync_for
 from test_snapshot_sync import snapshots as snapshots
 
 from anamnema.archive_models import Record
-from anamnema.snapshot_archive import MongoSnapshots
 
 
 def summary(snapshots, core, timestamp, *, instance=None, session="session-one", text="Summary"):
@@ -104,7 +104,7 @@ def test_pairing_limits_fail_without_truncating_into_a_false_unique_match(
     summary(snapshots, continuity, "2023-11-14T22:20:00Z")
     summary(snapshots, continuity, "2023-11-14T22:30:00Z", text="Another summary")
     policy = snapshots.policy.model_copy(update={limit: 1})
-    archive = MongoSnapshots(snapshots.archive, policy)
+    archive = ServedSnapshots(snapshots.archive, policy)
     report = sync_for(continuity, policy).apply(archive)
     assert report["removed"] == report["inserted"] == report["verified"] == 1
     assert report["pairs"] is None

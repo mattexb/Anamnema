@@ -33,9 +33,9 @@ def _capture_report(queue: CaptureQueue, owed: list[str]) -> tuple[object, str]:
 
 
 def _with_lessons(queue: CaptureQueue, tmp_path: Path) -> CaptureQueue:
-    model = tmp_path / "notes-model.json"
-    model.write_text("{}", encoding="utf-8")
-    deployment = queue.deployment.model_copy(update={"lesson_model_file": model})
+    service = tmp_path / "service.json"
+    service.write_text("{}", encoding="utf-8")
+    deployment = queue.deployment.model_copy(update={"service_config": service})
     return CaptureQueue(deployment, queue.policy)
 
 
@@ -59,9 +59,8 @@ def test_a_capture_places_its_own_advice_notes_at_once(
     assert link[link.index("--notes") + 1 :] == ["n1", "n2"]
     assert "--apply" in link
     lessons = commands[2]
-    assert lessons[lessons.index("--lesson-model-file") + 1] == str(
-        queue.deployment.lesson_model_file
-    )
+    assert lessons[lessons.index("--service-config") + 1] == str(queue.deployment.service_config)
+    assert "--lesson-model-file" not in lessons and "--model-file" not in link
     assert [lessons[i + 1] for i, a in enumerate(lessons) if a == "--note"] == ["n1", "n2"]
     assert done["lesson_step"] == {
         "notes": 2,
@@ -109,7 +108,7 @@ def test_without_a_lesson_model_an_owed_note_or_time_no_lesson_step_runs(
     assert chain_lessons(("n1",), queue.deployment, queue.policy, deadline) == {
         "notes": 1,
         "placed": False,
-        "reason": "no lesson model deployed",
+        "reason": "no memory service deployed",
     }
     assert chain_lessons((), queue.deployment, queue.policy, deadline)["notes"] == 0
     assert chain_lessons(("n1",), deployed, queue.policy, time.monotonic() - 1) == {
@@ -117,3 +116,24 @@ def test_without_a_lesson_model_an_owed_note_or_time_no_lesson_step_runs(
         "placed": False,
         "reason": "worker deadline reached",
     }
+
+
+def test_through_the_service_the_lesson_steps_run_on_its_models(
+    event_queue: CaptureQueue, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = tmp_path / "service.json"
+    service.write_text("{}", encoding="utf-8")
+    deployment = event_queue.deployment.model_copy(update={"service_config": service})
+    commands: list[list[str]] = []
+
+    def worker(command: list[str], *_: object) -> str:
+        commands.append(command)
+        return json.dumps({"status": "success", "lessons": [], "unresolved": []})
+
+    monkeypatch.setattr("anamnema.capture_worker.run_worker", worker)
+    report = chain_lessons(("n1",), deployment, event_queue.policy, time.monotonic() + 30)
+    assert report["placed"] is True
+    assert [c[3] for c in commands] == ["link-concepts", "build-lessons"]
+    for command in commands:
+        assert command[command.index("--service-config") + 1] == str(service)
+        assert "--model-file" not in command and "--lesson-model-file" not in command

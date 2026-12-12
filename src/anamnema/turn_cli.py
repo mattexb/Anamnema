@@ -5,11 +5,11 @@ names nothing. This prints the delivery log's rows of one message: which notes c
 which were left out as faded and which the budget held back, each with its text."""
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from anamnema.delivery_log import delivery_path, logged, row_ids
-from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.hook_session import state_path
 from anamnema.recall_hook import recall_deployment
 from anamnema.setup_config import SetupError
@@ -41,8 +41,13 @@ def last_message(rows: list[dict[str, Any]], back: int) -> list[dict[str, Any]]:
     return runs[len(runs) - 1 - back]
 
 
-def run_turn(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
-    """The notes behind one message's deliveries, by road, with what was left out and why."""
+def run_turn(
+    args: argparse.Namespace, texts_of: Callable[[list[str]], dict[str, str]]
+) -> dict[str, Any]:
+    """The notes behind one message's deliveries, by road, with what was left out and why.
+
+    ``texts_of`` gives the text of each owned note among the ids; an absent one is left out.
+    """
     deployment = recall_deployment(args.deployment)
     path = state_path(deployment.state_dir, args.session) if deployment.state_dir else None
     if path is None:
@@ -53,15 +58,12 @@ def run_turn(args: argparse.Namespace, store: GraphStore) -> dict[str, Any]:
     chosen = last_message(rows, args.back)
     if not chosen:
         raise SetupError(f"the log holds no message {args.back} back from the newest")
-    texts: dict[str, str] = {}
-    for row in chosen:
-        for note in (*row_ids(row, "notes"), *row_ids(row, FADED), *row_ids(row, OMITTED)):
-            if note in texts:
-                continue
-            try:
-                texts[note] = str(store.note(args.instance, note).get("text") or "")
-            except MemoryDenied:
-                texts[note] = ""
+    wanted = [
+        note
+        for row in chosen
+        for note in (*row_ids(row, "notes"), *row_ids(row, FADED), *row_ids(row, OMITTED))
+    ]
+    texts = texts_of(list(dict.fromkeys(wanted)))
 
     def shown(notes: list[str]) -> list[dict[str, str]]:
         return [{"id": n, "text": texts.get(n, "")[:TEXT_CHARACTERS]} for n in notes]

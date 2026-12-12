@@ -1,15 +1,14 @@
 """Prepare manual capture before credentials; apply reuses verified archive and graph services."""
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from anamnema.archive_models import Snapshot, digest
-from anamnema.archive_mongo import MongoArchive, import_snapshot
 from anamnema.capture_selection import CaptureSelection, select_capture
-from anamnema.capture_writer import CaptureWriter
-from anamnema.card_growth import CardGrowth, Turn, grow, growth_policy
+from anamnema.card_growth import CardGrowth, growth_policy
 from anamnema.card_policy import card_policy
 from anamnema.graph_store import GraphStore
 from anamnema.ingest_config import archive_settings
@@ -20,13 +19,10 @@ from anamnema.marked_capture import (
     CapturePolicy,
     capture_policy,
     captured_marks,
-    owner_turns,
 )
 from anamnema.memory_config import load_memory
-from anamnema.memory_sources import SourceLookup
 from anamnema.model_choice import judge_for
 from anamnema.native_judge import NativeJudge
-from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import SetupError
 from anamnema.speech_policy import SpeechPolicy, speech_policy
 from anamnema.substrates.claude import ClaudeAdapter
@@ -82,6 +78,17 @@ def add_capture_arguments(command: argparse.ArgumentParser) -> None:
     mode.add_argument(
         "--apply", action="store_true", help="verify sources, capture and place notes"
     )
+    command.add_argument(
+        "--finish",
+        action="store_true",
+        help="with --apply: look up every part sent before, finish the accepted ones and send "
+        "the rest",
+    )
+    command.add_argument(
+        "--journal-dir",
+        type=Path,
+        help="where this machine keeps its submission journal (default: the user state folder)",
+    )
 
 
 def prepare_capture(args: argparse.Namespace) -> CaptureInput:
@@ -115,62 +122,23 @@ def prepare_capture(args: argparse.Namespace) -> CaptureInput:
     return CaptureInput(snapshot, marks, policy, speech, args.whole, args.last_turn, selection)
 
 
-def store_capture(
-    prepared: CaptureInput,
-    archive: MongoArchive,
-    graph: GraphStore,
-    sources: SourceLookup,
-    encoder: CPUEncoder,
-) -> dict[str, Any]:
-    """Keep originals before manual notes; model extraction is never invoked by capture."""
-    if not prepared.marks:
-        return prepared.preview(True)
-    import_snapshot(prepared.snapshot, archive)
-    writer = CaptureWriter(graph, sources, encoder, prepared.policy, prepared.speech)
-    result = writer.apply(prepared.marks[0].instance, prepared.marks)
-    return {
-        **result,
-        "mode": "apply",
-        "sources_verified": True,
-        "graph_written": bool(
-            result["inserted"] or result["topic_joins"] or result["topics_created"]
-        ),
-        "whole": prepared.whole,
-        "last_turn": prepared.last_turn,
-        "selection_pinned": prepared.selection is not None,
-        "source_sha256": prepared.snapshot.sha256,
-        "source_marks_digest": digest([mark.id for mark in prepared.marks]),
-    }
-
-
-def grow_capture(
-    args: argparse.Namespace, prepared: CaptureInput, graph: GraphStore, stored: list[str]
-) -> list[dict[str, Any]]:
-    """The fact lines just captured onto the cards they name, turn by turn. Only with
-    ``--growth-judge-config``: no judge is ever found implicitly."""
-    config = getattr(args, "growth_judge_config", None)
-    if config is None or not prepared.marks or not stored:
-        return []
+def card_grower(
+    args: argparse.Namespace, judge_config: Path | None
+) -> Callable[[GraphStore, str], CardGrowth] | None:
+    """Card growth on the native judge ``judge_config`` names, for a store and an instance; None
+    without one: no judge is ever found implicitly."""
+    if judge_config is None:
+        return None
     policy = judge_policy(None)
     deployment = judge_deployment(
-        config, policy.max_input_bytes, "growth judge configuration cannot be read or validated"
+        judge_config,
+        policy.max_input_bytes,
+        "growth judge configuration cannot be read or validated",
     )
-    growth = CardGrowth(
-        graph,
-        judge_for("card-growth", lambda: NativeJudge(deployment, policy), keyring_lookup(args)),
-        (card_policy(args.cards_config), growth_policy(args.growth_config), prepared.speech),
-        prepared.marks[0].instance,
+    judge = judge_for("card-growth", lambda: NativeJudge(deployment, policy), keyring_lookup(args))
+    policies = (
+        card_policy(getattr(args, "cards_config", None)),
+        growth_policy(getattr(args, "growth_config", None)),
+        speech_policy(getattr(args, "speech_config", None)),
     )
-    turns = owner_turns(prepared.snapshot, prepared.policy, prepared.speech)
-    by_turn: dict[tuple[str, str], list[CaptureMark]] = {}
-    alone: list[CaptureMark] = []
-    for mark in prepared.marks:
-        opened = turns.get(mark.source_id)
-        if opened is None:
-            alone.append(mark)
-        else:
-            by_turn.setdefault(opened, []).append(mark)
-    outcomes = grow(growth, None, alone, stored, dict(prepared.policy.kinds))
-    for (record, words), marks in by_turn.items():
-        outcomes += grow(growth, Turn(record, words), marks, stored, dict(prepared.policy.kinds))
-    return outcomes
+    return lambda store, instance: CardGrowth(store, judge, policies, instance)

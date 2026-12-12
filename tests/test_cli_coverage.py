@@ -64,7 +64,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
     [
         ("web-run", "run_web_run", {"stored": 2}, 0),
         ("web-rescue", "run_web_rescue", {"failed": []}, 0),
-        ("link-entities", "run_link_entities", {"linked": 3}, 0),
+        ("link-entities", "run_remote", {"linked": 3}, 0),
         ("rebuild-session", "run_rebuild_session", {"rebuilt": 1}, 0),
         ("usage", "run_usage", {"hooks": {}}, 0),
         ("flag", "run_flag", {"flagged": True}, 0),

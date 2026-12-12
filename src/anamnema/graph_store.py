@@ -43,9 +43,25 @@ def vector_check(vector: tuple[float, ...], settings: MemorySettings) -> None:
 class GraphStore:
     """One explicit database; no private discovery or cross-assistant fallback."""
 
-    def __init__(self, driver: Driver, settings: MemorySettings) -> None:
+    def __init__(
+        self, driver: Driver, settings: MemorySettings, held: ManagedTransaction | None = None
+    ) -> None:
         self.driver = driver
         self.settings = settings
+        # A store bound to one transaction the caller holds: its reads and writes run in it and
+        # commit with whatever else it holds, a receipt included.
+        self.held = held
+
+    def bound(self, tx: ManagedTransaction) -> GraphStore:
+        """This store, its reads and writes inside ``tx``; a schema change is refused there,
+        because the graph refuses one inside a data transaction.
+
+        Raises:
+            SetupError: When this store is already bound: one command, one transaction.
+        """
+        if self.held is not None:
+            raise SetupError("a store bound to a transaction is not bound again")
+        return GraphStore(self.driver, self.settings, tx)
 
     def close(self) -> None:
         """Release only this store's driver resources."""
@@ -53,6 +69,8 @@ class GraphStore:
 
     def write[T](self, operation: Callable[[ManagedTransaction], T]) -> T:
         """Execute one all-or-nothing mutation with safe infrastructure errors."""
+        if self.held is not None:
+            return operation(self.held)
         try:
             with self._session() as session:
                 return session.execute_write(
@@ -69,6 +87,8 @@ class GraphStore:
         def work(tx: ManagedTransaction) -> list[dict[str, Any]]:
             return query(tx, statement, **parameters)
 
+        if self.held is not None:
+            return work(self.held)
         try:
             with self._session() as session:
                 operation = unit_of_work(timeout=self.settings.timeout_seconds)(work)
@@ -82,7 +102,13 @@ class GraphStore:
         return factory(database=self.settings.database)
 
     def ensure_schema(self) -> None:
-        """Create the project's constraints/search indexes without touching other labels."""
+        """Create the project's constraints/search indexes without touching other labels.
+
+        Raises:
+            SetupError: When the store is bound to a data transaction.
+        """
+        if self.held is not None:
+            raise SetupError("a schema change cannot run inside a command's transaction")
         s = self.settings
         labels = (
             s.note_label,

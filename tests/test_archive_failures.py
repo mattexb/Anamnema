@@ -6,12 +6,13 @@ import uuid
 from pathlib import Path
 
 import pytest
+from archive_seed import import_snapshot
 from pymongo.errors import OperationFailure
 from pymongo.write_concern import WriteConcern
 
 from anamnema.archive_codec import decode_source, encode_record
 from anamnema.archive_models import Record
-from anamnema.archive_mongo import MongoArchive, import_snapshot
+from anamnema.archive_mongo import MongoArchive
 from anamnema.ingest_config import archive_settings
 from anamnema.setup_config import SetupError
 from anamnema.substrates.claude import ClaudeAdapter

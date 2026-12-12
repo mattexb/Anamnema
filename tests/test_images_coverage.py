@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image_driver import rekind
 from test_images import OTHER_PNG, PNG
 from test_images import pictures as pictures
 
@@ -100,7 +101,7 @@ def test_a_picture_is_not_moved_to_the_kind_it_already_has(pictures: Any) -> Non
     instance, records = pictures
     shot = records.add(instance, PNG, "screenshot", "the rack", "added by hand")
     with pytest.raises(SetupError, match="already screenshot"):
-        records.rekind(instance, shot["id"], "screenshot", "same")
+        rekind(records, instance, shot["id"], "screenshot", "same")
 
 
 def test_a_discarded_picture_can_be_read_but_not_changed(pictures: Any) -> None:
@@ -108,7 +109,7 @@ def test_a_discarded_picture_can_be_read_but_not_changed(pictures: Any) -> None:
     shot = records.add(instance, OTHER_PNG, "screenshot", "the cables", "added by hand")
     assert records.discard(instance, shot["id"], "blurred")["status"] == DISCARDED
     with pytest.raises(SetupError, match="is discarded"):
-        records.rekind(instance, shot["id"], "reference", "later")
+        rekind(records, instance, shot["id"], "reference", "later")
 
 
 def test_a_picture_the_assistant_never_held_is_not_its_own(pictures: Any) -> None:

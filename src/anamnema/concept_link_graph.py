@@ -138,6 +138,26 @@ class ConceptLinkGraph:
 
         return self.store.write(work)
 
+    def holding(self, instance: str, texts: dict[str, str]) -> set[str]:
+        """The notes that still hold the text they were judged on, each taken under its write
+        lock first, so nothing changes them between this read and the writes that follow in the
+        same transaction."""
+        if not texts:
+            return set()
+
+        def work(tx: ManagedTransaction) -> set[str]:
+            rows = query(
+                tx,
+                f"MATCH (n:{self.note} {{instance:$instance}}) WHERE n.note_id IN $ids "
+                "SET n.text = n.text "
+                "RETURN n.note_id AS id, n.text AS text",
+                instance=instance,
+                ids=sorted(texts),
+            )
+            return {str(row["id"]) for row in rows if texts.get(str(row["id"])) == row["text"]}
+
+        return self.store.write(work)
+
     def relabel(self, instance: str, kinds: list[dict[str, str]], model: str) -> int:
         """Give each active note the kind its rows show, if it still has the kind judged; the
         old kind stays in ``kind_was`` with the reason."""

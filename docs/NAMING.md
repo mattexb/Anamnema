@@ -25,12 +25,13 @@ explicitly.
 
 ```sh
 anamnema name-notes --instance ASSISTANT --pending
-anamnema name-notes --instance ASSISTANT --pending --model-file /absolute/model.gguf --apply
-anamnema name-notes --instance ASSISTANT --pending --sample 20 --seed 7 --model-file /absolute/model.gguf --apply
+anamnema name-notes --instance ASSISTANT --pending --apply
+anamnema name-notes --instance ASSISTANT --pending --sample 20 --seed 7 --apply
 ```
 
 Without `--apply`, the command reports the selection mode without opening any
-store, reading credentials or calling a model. Apply names one bounded pending
+store, reading credentials or calling a model. Apply goes to the memory service, which names
+with its own naming model; a local `--model-file` is refused before anything is sent. It names one bounded pending
 batch (or explicit repeated `--note ID` values) using verified attributed archive
 context. Repeating pending mode skips notes already judged. `NamingBuilder` also
 offers a judgement preview that calls the model but never embeds or writes;

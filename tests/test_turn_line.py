@@ -6,13 +6,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from service_fixtures import remote
 from test_graph import note
 
 from anamnema.archive_models import digest
 from anamnema.delivery_log import ACTION_CHANNEL, PROMPT_CHANNEL, record_delivery
 from anamnema.hook_session import SessionState, load_session, save_session
 from anamnema.recall_hook import RecallDeployment
-from anamnema.turn_cli import last_message, run_turn
+from anamnema.turn_cli import last_message
 from anamnema.turn_line import Turn, line, owner_line
 
 
@@ -79,13 +80,15 @@ def test_turn_shows_the_notes_behind_one_message(graph: Any, tmp_path: Path) -> 
             instance=owner, cwd=tmp_path, config=tmp_path / "setup.json", state_dir=tmp_path / "s"
         ).model_dump_json()
     )
-    args = argparse.Namespace(instance=owner, session="s1", deployment=deployment, back=0)
-    shown = run_turn(args, graph)
+    args = argparse.Namespace(
+        command="turn", instance=owner, session="s1", deployment=deployment, back=0
+    )
+    shown = remote(graph, args)
     prompt, action = shown["deliveries"]
     assert shown["message"] == 2
     assert prompt["left_out_faded"] == [{"id": "a", "text": "The rack is in room four."}]
     assert prompt["held_back_for_budget"] == [{"id": "gone", "text": ""}]
     assert action["road"] == "action"
     assert action["lessons"][0]["id"] == "l1"
-    earlier = run_turn(argparse.Namespace(**{**vars(args), "back": 1}), graph)
+    earlier = remote(graph, argparse.Namespace(**{**vars(args), "back": 1}))
     assert earlier["deliveries"][0]["brought"][0]["id"] == "a"

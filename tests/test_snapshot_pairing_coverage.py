@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from bson import BSON
 from pymongo.errors import OperationFailure
+from snapshot_driver import ServedSnapshots
 from test_continuity import continuity as continuity
 from test_snapshot_pairing import summary
 from test_snapshot_sync import queued, sync_for
@@ -18,7 +19,7 @@ SESSION = "session-one"
 
 
 def _pairing(core: Any, archive: MongoSnapshots) -> SnapshotPairing:
-    return SnapshotPairing(archive, core.config, core.policy)
+    return SnapshotPairing(archive, core.config.instance)
 
 
 def _pending(core: Any, archive: MongoSnapshots) -> SnapshotPairing:
@@ -43,7 +44,7 @@ def test_a_summary_set_too_large_for_the_byte_bound_is_not_paired(
     summary(snapshots, continuity, "2023-11-14T22:20:00Z")
     stored = snapshots.archive.database[snapshots.policy.collection].find_one({})
     tight = snapshots.policy.model_copy(update={"max_pair_bytes": len(BSON.encode(stored)) + 10})
-    target = _pairing(continuity, MongoSnapshots(snapshots.archive, tight))
+    target = _pairing(continuity, ServedSnapshots(snapshots.archive, tight))
     with pytest.raises(SetupError, match="summary pairing bytes exceed"):
         target.run(SESSION)
     assert pairing.run(SESSION)["paired"] == 1
@@ -79,7 +80,7 @@ def test_more_waiting_snapshots_than_one_batch_are_reported_and_left_for_later(
     queued(continuity, "Second state")
     sync_for(continuity).apply(snapshots)
     small = snapshots.policy.model_copy(update={"pair_batch_size": 1})
-    report = _pairing(continuity, MongoSnapshots(snapshots.archive, small)).run(SESSION)
+    report = _pairing(continuity, ServedSnapshots(snapshots.archive, small)).run(SESSION)
     assert report["more"] is True
     assert report["pending"] == 1
 

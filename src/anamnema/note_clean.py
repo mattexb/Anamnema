@@ -219,6 +219,18 @@ def _copies_to_check(
 def run(planned: Plan, graph: CleanGraph, judge: MergeJudge, merge: MergePolicy) -> Outcome:
     """Judge the planned pairs and mark the repeats."""
     verdicts, deferred = judge_pairs(planned, graph, judge, merge)
+    return mark(planned, graph, (verdicts, deferred), judge.identity)
+
+
+def mark(
+    planned: Plan,
+    graph: CleanGraph,
+    judged: tuple[list[tuple[CleanPair, str]], int],
+    model: str,
+) -> Outcome:
+    """Mark the repeats the verdicts name, each at the end of its chain; a handwritten note is
+    only listed for a check, and so is the same words judged not a repeat."""
+    verdicts, deferred = judged
     outcome = Outcome(judged=len(verdicts), deferred=deferred)
     outcome.changed = sum(1 for _, verdict in verdicts if verdict == Verdict.CHANGED.value)
     outcome.different = sum(1 for _, verdict in verdicts if verdict == Verdict.DIFFERENT.value)
@@ -230,13 +242,13 @@ def run(planned: Plan, graph: CleanGraph, judge: MergeJudge, merge: MergePolicy)
             chosen[pair.new] = (pair, verdict)
     rows: list[dict[str, Any]] = []
     for new, (pair, verdict) in chosen.items():
-        row = _row(pair, verdict, judge.identity, final(new, target))
+        row = _row(pair, verdict, model, final(new, target))
         handwritten = bool(pair.new_note.get("capture_origin"))
         if handwritten and not same_words(pair, planned.copy_characters):
             outcome.flagged.append(row)  # handwritten: never marked, only shown for a check
         else:
             rows.append(row)  # an extracted repeat, or a word-for-word copy of any source
-    outcome.flagged.extend(_copies_to_check(verdicts, set(chosen), planned, judge.identity))
+    outcome.flagged.extend(_copies_to_check(verdicts, set(chosen), planned, model))
     if rows:
         graph.mark_repeats(rows)
     outcome.merged = rows

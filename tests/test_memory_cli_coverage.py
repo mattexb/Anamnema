@@ -1,5 +1,6 @@
 """The memory command line in this process: previews, refusals and each command's own route."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -12,13 +13,14 @@ from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 from test_search_services import onnx_ranker as onnx_ranker
 
+from anamnema import memory_cli, settings_files
 from anamnema.cli import main
 from anamnema.image_policy import image_policy
 from anamnema.merge_policy import merge_policy
 from anamnema.onnx_ranker import load_onnx
 from anamnema.recall_hook import RecallDeployment
 from anamnema.service_config import Access, load_service
-from anamnema.setup_config import load_config
+from anamnema.setup_config import SetupError, load_config
 
 
 def run(arguments: list[str], capsys: Any) -> tuple[int, dict[str, Any], str]:
@@ -54,10 +56,10 @@ def recall_deployment(tmp_path: Path, instance: str, **changes: Any) -> Path:
     return path
 
 
-def test_naming_cannot_be_applied_without_its_model(tmp_path: Path, capsys: Any) -> None:
+def test_naming_without_its_model_goes_to_the_service(tmp_path: Path, capsys: Any) -> None:
     code, _, error = run(["name-notes", "--instance", "fixture", "--pending", "--apply"], capsys)
     assert code == 2
-    assert "naming apply requires --model-file" in error
+    assert "memory service" in error
 
 
 def test_a_store_preview_counts_the_closed_stretches_without_infrastructure(
@@ -94,7 +96,7 @@ def test_a_store_with_no_closed_stretch_stores_nothing(
     assert "no closed stretches to store" in error
 
 
-def test_a_web_store_of_an_empty_folder_runs_and_a_merge_without_a_model_is_refused(
+def test_a_web_store_of_an_empty_folder_runs_and_a_local_merge_option_is_refused(
     memory_workflow: Any, tmp_path: Path, capsys: Any
 ) -> None:
     options = workflow_options(memory_workflow, tmp_path)
@@ -108,8 +110,9 @@ def test_a_web_store_of_an_empty_folder_runs_and_a_merge_without_a_model_is_refu
     merging.write_text(json.dumps({**data, "enabled": True}), encoding="utf-8")
     args = ["web-store", "--facts-dir", str(facts), "--merge-config", str(merging)]
     code, _, error = run([*args, *options], capsys)
+    # The service runs its own repeat merge; a merge option given here is refused, not dropped.
     assert code == 2
-    assert "enabled repeat merge requires --merge-model-file" in error
+    assert "service's own repeat merge" in error
 
 
 def test_the_boot_identity_and_the_concept_review_are_commands_of_their_own(
@@ -150,7 +153,7 @@ def test_lesson_commands_refuse_what_cannot_be_applied(
     assert shown == {"voted": 0, "stopped": 0, "lessons": []}, error
     code, _, error = run(["merge-lessons", "--dry-run", *options], capsys)
     assert code == 2
-    assert "merge-lessons needs --lesson-model-file" in error
+    assert "no model" in error  # refused by a service without the merge model
 
 
 def test_a_subject_request_and_the_turn_need_the_deployments_state(
@@ -570,3 +573,56 @@ def test_a_review_held_at_the_stop_resolves_once_and_an_outage_defers_it_visibly
         "MATCH (c:AnamnemaConcept {instance:$i, name:$n}) RETURN c.reviews AS r", i=instance, n=name
     )
     assert len(rows[0]["r"]) == 1
+
+
+def test_clean_apply_goes_to_the_service_judge_and_a_model_file_is_refused(
+    memory_workflow: Any, tmp_path: Path, capsys: Any
+) -> None:
+    """``clean --apply`` runs on the service's merge judge, and a service with none refuses it
+    before judging anything; a local model file is refused before anything is opened."""
+    options = workflow_options(memory_workflow, tmp_path)
+    assert main(["clean", "--apply", *options]) == 2
+    assert "service has no model" in capsys.readouterr().err
+    missing = tmp_path / "absent.gguf"
+    assert main(["clean", "--apply", "--merge-model-file", str(missing), *options]) == 2
+    assert "--merge-model-file cannot travel" in capsys.readouterr().err
+
+
+def test_a_local_concept_list_or_lesson_model_is_refused_before_any_store(
+    memory_workflow: Any, tmp_path: Path, capsys: Any
+) -> None:
+    """A local concept list or lesson model cannot travel to the service: the command is
+    refused before anything is opened, its dry run included."""
+    options = workflow_options(memory_workflow, tmp_path)
+    words = tmp_path / "concepts.json"
+    words.write_text(settings_files.text("concepts.json"), encoding="utf-8")
+    code, _, error = run(
+        ["link-concepts", "--vocabulary", str(words), "--status", *options], capsys
+    )
+    assert code == 2 and "--vocabulary cannot travel" in error
+    absent = tmp_path / "absent.gguf"
+    code, _, error = run(
+        ["merge-lessons", "--lesson-model-file", str(absent), "--dry-run", *options], capsys
+    )
+    assert code == 2 and "--lesson-model-file cannot travel" in error
+
+
+def test_an_enabled_repeat_merge_without_its_model_is_refused(tmp_path: Path) -> None:
+    merging = tmp_path / "merge.json"
+    data = json.loads(merge_policy().model_dump_json())
+    merging.write_text(json.dumps({**data, "enabled": True}), encoding="utf-8")
+    args = argparse.Namespace(merge_config=merging, merge_model_file=None)
+    with pytest.raises(SetupError, match="requires --merge-model-file"):
+        memory_cli._merger(args, None)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+
+
+def test_every_memory_command_has_a_road_and_one_without_is_refused_before_any_store() -> None:
+    from anamnema import remote_cli
+
+    local = {"subject-report", "brief-ask", "serve", "serve-reranker"}
+    routed = {"web-store", "link-concepts", "link-entities", "merge-lessons"}
+    previewed = {"capture", "store", "name-notes", "brief"}
+    roads = set(remote_cli.REMOTE_COMMANDS) | local | routed | previewed
+    assert set(memory_cli.COMMANDS) <= roads
+    with pytest.raises(SetupError, match="has no road to the memory here; nothing was opened"):
+        memory_cli.run_memory(argparse.Namespace(command="a-command-added-later"))

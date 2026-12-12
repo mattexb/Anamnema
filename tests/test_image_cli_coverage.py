@@ -7,13 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image_driver import run_image
 from test_images import OTHER_PNG, PNG, _paste_line
 from test_images import pictures as pictures
 
 from anamnema.archive_models import digest
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
-from anamnema.image_cli import add_image_arguments, run_image
+from anamnema.image_cli import add_image_arguments
 from anamnema.images import ImageRecords
 from anamnema.images_capture import PasteCapture
 from anamnema.setup_config import SetupError

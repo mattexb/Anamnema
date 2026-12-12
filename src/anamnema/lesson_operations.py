@@ -4,7 +4,6 @@ from typing import Any, Literal, Self
 
 from pydantic import model_validator
 
-from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_models import LessonAgainst
 from anamnema.lesson_policy import LessonPolicy, lesson_policy
@@ -57,14 +56,13 @@ class LessonRequest(StrictModel):
 
 def lesson_operation(
     graph: LessonGraph,
-    builder: LessonBuilder | None,
     instance: str,
     request: LessonRequest,
     policy: LessonPolicy | None = None,
     sources: SourceLookup | None = None,
 ) -> dict[str, Any]:
     """Enforce the same owned graph and explicit model-selection boundary on every transport."""
-    selected = policy or (builder.writer.policy if builder else lesson_policy())
+    selected = policy or lesson_policy()
     if request.operation == "read":
         return LessonReader(graph, selected).read(
             instance, request.lesson or "", historical=request.historical, cwd=request.cwd
@@ -73,11 +71,7 @@ def lesson_operation(
         if sources is None:
             raise SetupError("counterexample nomination requires verified archive access")
         return nominate(graph, sources, selected, instance, request)
-    if builder is None:
-        raise SetupError("lesson generation requires an explicitly selected lesson model")
-    if request.operation == "build":
-        return builder.build(instance, request.notes, rejudge=request.rejudge)
-    return builder.rebuild(instance, request.lesson or "")
+    raise SetupError("a lesson build goes by build-lessons, on the memory service's own model")
 
 
 def nominate(

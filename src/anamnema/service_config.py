@@ -59,6 +59,42 @@ class ServiceSettings(StrictModel):
     check_command_path: Route = "/v1/commands/check"
     reword_command_path: Route = "/v1/commands/reword"
     remember_command_path: Route = "/v1/commands/remember"
+    fit_command_path: Route = "/v1/commands/fit"
+    project_command_path: Route = "/v1/commands/project"
+    rating_command_path: Route = "/v1/commands/rating"
+    stopped_command_path: Route = "/v1/commands/lessons-stopped"
+    lesson_write_command_path: Route = "/v1/commands/lesson-write"
+    identity_command_path: Route = "/v1/commands/identity"
+    clean_command_path: Route = "/v1/commands/clean"
+    audit_command_path: Route = "/v1/commands/audit"
+    loop_command_path: Route = "/v1/commands/loop"
+    image_command_path: Route = "/v1/commands/image"
+    entity_command_path: Route = "/v1/commands/entities"
+    card_command_path: Route = "/v1/commands/card"
+    card_build_path: Route = "/v1/commands/build-cards"
+    lesson_build_path: Route = "/v1/commands/build-lessons"
+    clean_apply_path: Route = "/v1/commands/clean-apply"
+    image_upload_path: Route = "/v1/commands/image-upload"
+    image_download_path: Route = "/v1/commands/image-download"
+    naming_path: Route = "/v1/commands/name-notes"
+    link_concepts_path: Route = "/v1/commands/link-concepts"
+    link_entities_path: Route = "/v1/commands/link-entities"
+    merge_lessons_path: Route = "/v1/commands/merge-lessons"
+    brief_path: Route = "/v1/commands/brief"
+    brief_stored_path: Route = "/v1/commands/brief-stored"
+    archive_records_path: Route = "/v1/commands/archive-records"
+    capture_path: Route = "/v1/commands/capture"
+    capture_growth_path: Route = "/v1/commands/capture-growth"
+    chunk_read_path: Route = "/v1/commands/extraction-chunk-read"
+    chunk_path: Route = "/v1/commands/extraction-chunk"
+    store_window_path: Route = "/v1/commands/store-window"
+    web_store_path: Route = "/v1/commands/web-store"
+    archive_complete_path: Route = "/v1/commands/archive-complete"
+    archive_manifest_path: Route = "/v1/commands/archive-manifest"
+    brief_resolve_path: Route = "/v1/brief/resolve"
+    capture_failure_path: Route = "/v1/commands/capture-failure"
+    snapshot_archive_path: Route = "/v1/commands/snapshot-archive"
+    snapshot_pair_path: Route = "/v1/commands/snapshot-pair"
     max_request_bytes: Annotated[int, Field(gt=0)]
     max_response_bytes: Annotated[int, Field(gt=0)]
     body_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -98,6 +134,42 @@ class ServiceSettings(StrictModel):
             self.check_command_path,
             self.reword_command_path,
             self.remember_command_path,
+            self.fit_command_path,
+            self.project_command_path,
+            self.rating_command_path,
+            self.stopped_command_path,
+            self.lesson_write_command_path,
+            self.identity_command_path,
+            self.clean_command_path,
+            self.audit_command_path,
+            self.loop_command_path,
+            self.image_command_path,
+            self.entity_command_path,
+            self.card_command_path,
+            self.card_build_path,
+            self.lesson_build_path,
+            self.clean_apply_path,
+            self.image_upload_path,
+            self.image_download_path,
+            self.naming_path,
+            self.link_concepts_path,
+            self.link_entities_path,
+            self.merge_lessons_path,
+            self.brief_path,
+            self.brief_stored_path,
+            self.archive_records_path,
+            self.capture_path,
+            self.capture_growth_path,
+            self.chunk_read_path,
+            self.chunk_path,
+            self.store_window_path,
+            self.web_store_path,
+            self.archive_complete_path,
+            self.archive_manifest_path,
+            self.brief_resolve_path,
+            self.capture_failure_path,
+            self.snapshot_archive_path,
+            self.snapshot_pair_path,
         ]
         if len(set(routes)) != len(routes):
             raise ValueError("service routes must be distinct")

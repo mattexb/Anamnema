@@ -305,10 +305,17 @@ def test_actual_queued_capture_child_cli_replays_after_completion_record_interru
     instance, _, engine, server, _, _, _, archive = memory_workflow
     with SearchHTTP() as notes:
         options = _cli_options(
-            instance, engine, server, archive, tmp_path, notes_port=notes.server.server_port
+            instance,
+            engine,
+            server,
+            archive,
+            tmp_path,
+            notes_port=notes.server.server_port,
+            typed=True,
         )
         configured = dict(zip(options[::2], options[1::2], strict=True))
         deployment = CaptureDeployment(
+            service_config=Path(configured["--service-config"]),
             instance=instance,
             cwd=tmp_path,
             state_root=tmp_path / "queue-state",
@@ -354,5 +361,6 @@ def test_actual_queued_capture_child_cli_replays_after_completion_record_interru
         assert drain_capture(queue)["completed"] == 1
         assert not queue.inspect().pending
         assert len(server.calls) == calls
-        assert queue.inspect().history[-1].summary["already_present"] == 1
+        # The retry is the same request: the service answers with what it stored.
+        assert queue.inspect().history[-1].summary["inserted"] == 1
         assert not notes.calls

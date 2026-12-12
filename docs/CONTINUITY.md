@@ -57,17 +57,18 @@ is dropped.
 
 `anamnema capture-events archive-failure --deployment FILE --job ID --reason TEXT`
 previews one terminal request without opening the keyring or database. `--apply`
-keeps its complete input and failure state in a separate configured Mongo
-collection, verifies the full document on an independent read, then removes only
-the unchanged local failed entry. The queue lock does not span network work.
-Archive/write/read-back failure or a changed local entry leaves the request
-intact; a concurrent pending retry is never removed. Distinct terminal versions
-of the same retried job have distinct archive identities. Repeating a completed
-archive operation does not add another history entry or claim capture succeeded.
-`--archive-policy FILE` selects the collection, which may not reuse a native
-archive collection. The archive uses the deployment's existing setup/keyring
-and archive database, not a separate host or credential file. This is operational
-failure preservation, not a retention/deletion policy for raw conversations.
+sends its complete input and failure state to the memory service the deployment's
+`service_config` names; the service keeps it, for the assistant its bearer belongs to, in
+its own capture-failure collection (never a native archive collection), reads the full
+document back, and answers with its checksum. Only on that exact checksum is the unchanged
+local failed entry removed. The queue lock does not span network work. With the service
+down, a refused or different copy, or a changed local entry, the request stays queued as it
+was, the command exits 2, and nothing new is queued about its own delivery. A concurrent
+pending retry is never removed. Distinct terminal versions of the same retried job have
+distinct archive identities. Repeating a completed archive operation does not add another
+history entry or claim capture succeeded. A deployment without `service_config` is refused
+before anything is sent. This is operational failure preservation, not a
+retention/deletion policy for raw conversations.
 
 The foreground hook parses the bounded transcript to pin its event. Its
 registration timeout is `hook_timeout_seconds` from the queue policy (10 s); a
@@ -466,18 +467,22 @@ context-only SessionStart and blocking Stop envelopes.
 ## Snapshot Archive Sync
 
 `anamnema continuity sync --session ID --continuity-config FILE` defaults to a
-read-only local preview. It does not obtain credentials, connect to Mongo, create
-state directories, migrate journals or delete files. `--apply` explicitly enables
-the shared project keyring/Mongo path (`--config`, `--archive-config`).
-`--snapshot-archive-policy` selects a complete nonsecret snapshot collection and
-batch policy. Snapshots use their own collection in the same archive database;
-they are not native compaction summaries or extraction dialogue.
+read-only local preview. It does not obtain credentials, reach the memory service, create
+state directories, migrate journals or delete files. `--apply` sends each snapshot to the
+memory service (`--service-config`, with `--config` and `--archive-config` for the bearer):
+the service keeps it for the assistant its bearer belongs to and reads it back, and then
+settles the session's pending snapshots against its archived summaries. The client never
+opens the archive. `--snapshot-archive-policy` selects the batch policy. Snapshots use their
+own collection in the archive database; they are not native compaction summaries or
+extraction dialogue.
 
 Sync copies a bounded set of immutable spool files under short session locks,
-releases the lock before network work, inserts only if absent and independently
-reads back exact text, hashes and assistant/session ownership. Only verified,
-unchanged files are removed under the session lock. Archive outage, mismatch,
-interruption or concurrent change retains the local copy. Retry is idempotent;
+releases the lock before network work, and sends each one under its own identity (a
+digest of assistant, session and content, which the service recomputes and refuses when it
+differs); the service inserts only if absent and reads back exact text, hashes and
+assistant/session ownership before it answers. Only files the service answered as verified,
+unchanged here, are removed under the session lock. Service outage, mismatch, interruption
+or concurrent change retains the local copy. Retry is idempotent;
 one verified file can be removed while a later failing file remains retryable.
 Malformed local spool files are retained and listed by basename in `refused`;
 scanning up to the configured spool capacity lets later valid files fill the

@@ -53,9 +53,12 @@ held pages, not the complete native context token count.
 
 `brief-ask --session ID --subject "WORDS" [--under BRIEFING] [--refocus]` turns a subject
 in words into a briefing. On an installed machine the instance, the deployment, the
-briefing and stack roots, the continuity configuration and the judge come from the
-installation; each can still be given (`--instance`, `--deployment`, `--briefing-root`,
-`--stack-root`, `--continuity-config`, `--judge-config`). Code
+briefing and stack roots and the continuity configuration come from the installation; each
+can still be given (`--instance`, `--deployment`, `--briefing-root`, `--stack-root`,
+`--continuity-config`). The memory service resolves the subject and composes the briefing on
+its own judge, for the assistant its bearer belongs to; only the subject and the selector
+keys are sent. The session's stack, its subject and delivery logs and the briefing's files
+stay on this machine. The service
 turns the words into selectors: the notes at least `min_similarity` close in meaning (at most
 `max_notes`, `config/subject.json`), plus the topic groups and concepts holding at least
 `min_hits` of them and at most `max_holder_notes` notes, never a facet group. A subject with no
@@ -78,10 +81,9 @@ as an exposure with its message, so `subject-report` counts the questions no req
 
 `brief --request FILE --briefing-root DIR --instance NAME` validates a bounded
 JSON request with `subject` and typed `selectors` without opening infrastructure.
-Explicit `--apply --judge-config FILE` builds it using configured local archive
-and graph access. The judge file names an absolute executable, dedicated cwd and
-explicit model. A failed or partial result returns nonzero and retains its
-bundle. This is generation, not delivery.
+Explicit `--apply` has the memory service compose it on its own judge, and the pages are
+saved under `--briefing-root` here; the client opens no store. A failed or partial result
+returns nonzero and retains its bundle. This is generation, not delivery.
 
 `briefing read` verifies a stored bundle and returns its page path and metadata.
 `briefing status` inspects a session stack without creating anything. `deliver`
@@ -127,7 +129,11 @@ running is marked replaced) and launches `anamnema rebuild-session` detached. Un
 chain's lock, the job goes by groups: each held briefing travels with the held
 ones asked under it (`brief-ask --under`). Every member is planned from the subjects first asked
 behind it (a briefing keeps them as `origins`, so a rebuild never starts from the last rebuild's
-grown selectors), each looked up again in the store as it is now, so notes added since come in.
+grown selectors), each looked up again on the memory service as the store is now, so notes
+added since come in. The job reaches the store only through the service (the finishing chain's
+`briefings.service_config`, for the assistant its bearer belongs to); its records, requests and
+bundle files stay in this machine's folders. A chain whose briefing stage names no
+`service_config` fails the record with that reason.
 A group in which nothing moved past the threshold stands, with its unchanged and behind lines. A
 briefing with narrower ones is rebuilt as one page that keeps each subject as its own focus
 (rebuild.json `question`); when that page is not ready, or leaves a member without one of the
@@ -135,7 +141,7 @@ notes found close to its subject, each member is rebuilt alone. A merged page re
 members in that session only, delivered once as a new required read; a member rebuilt alone
 replaces its old bundle for every session that holds it, as a timed rebuild does. Nothing is
 published when a later compaction's rebuild replaced this one or a member is no longer held.
-When the store cannot be searched by meaning (the encoder is down), each subject is rebuilt from
+When the subject cannot be looked up (the service or its encoder is down), each subject is rebuilt from
 its first selectors and the record says `resolved: false`. The `briefing-refresh` hook says once
 that the rebuild is pending, that it failed (also when its job ended without finishing), or
 which briefings it left unchanged. The capture queued at PreCompact stores the window's marked

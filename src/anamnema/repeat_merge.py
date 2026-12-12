@@ -32,6 +32,43 @@ class MergeResult:
     replayed: int = 0
 
 
+def saved_plan(merge: MergeResult) -> dict[str, Any]:
+    """A merge plan as plain JSON, notes by id alone: what a job saves after the judge
+    answered, so a finish applies the same plan without asking it again."""
+    return {
+        "kept": [
+            {"id": n.id, "merge_deferred": n.merge_deferred, "changes_note": n.changes_note}
+            for n in merge.kept
+        ],
+        "occurrences": [{**row, "note": row["note"].id} for row in merge.occurrences],
+        "counts": [merge.judged, merge.deferred, merge.changed, merge.replayed],
+    }
+
+
+def restored_plan(plan: dict[str, Any], notes: dict[str, MemoryNote]) -> MergeResult:
+    """The plan ``saved_plan`` gave, its notes taken from ``notes`` by id.
+
+    Raises:
+        SetupError: When the plan names a note that is not among ``notes``.
+    """
+    named = {row["id"] for row in plan["kept"]} | {row["note"] for row in plan["occurrences"]}
+    if not named <= notes.keys():
+        raise SetupError("the saved merge plan names notes this input no longer makes")
+    return MergeResult(
+        [
+            notes[row["id"]].model_copy(
+                update={
+                    "merge_deferred": row["merge_deferred"],
+                    "changes_note": row["changes_note"],
+                }
+            )
+            for row in plan["kept"]
+        ],
+        [{**row, "note": notes[row["note"]]} for row in plan["occurrences"]],
+        *plan["counts"],
+    )
+
+
 def _mergeable(old: dict[str, Any], note: MemoryNote) -> bool:
     """An active, unflagged, not yet merged note of the same side: web with web, said with said."""
     # A page's fact and something a person said are never one claim, either way

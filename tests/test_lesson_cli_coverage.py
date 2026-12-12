@@ -6,16 +6,23 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from service_fixtures import remote
 from test_action_roads import RULE, save
 from test_lesson_graph import lessons as lessons
 
-from anamnema.lesson_cli import run_rules
 from anamnema.lesson_roads import LessonRoads
 from anamnema.setup_config import SetupError
 
 
 def command(owner: str, rules_file: Path, lesson: str = "lesson-bg") -> argparse.Namespace:
-    return argparse.Namespace(instance=owner, lesson=lesson, rules_file=rules_file)
+    return argparse.Namespace(
+        command="lesson-rules", instance=owner, lesson=lesson, rules_file=rules_file
+    )
+
+
+def run_rules(args: argparse.Namespace, store: Any) -> dict[str, Any]:
+    """``anamnema lesson-rules`` as the command line runs it: through the service."""
+    return remote(store, args)
 
 
 def rules_file(tmp_path: Path, text: str) -> Path:

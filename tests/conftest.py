@@ -28,6 +28,9 @@ def own_settings(tmp_path, monkeypatch):
     """Every test reads the shipped defaults, never the settings of the machine running it."""
     folder = tmp_path / "user-settings"
     monkeypatch.setenv("ANAMNEMA_SETTINGS", str(folder))
+    # The machine's own state folder is never written by a test: the submission journal and
+    # every other state default land here, in subprocesses too.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "user-state"))
     return folder
 
 

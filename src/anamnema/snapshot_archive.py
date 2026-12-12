@@ -7,14 +7,16 @@ import re
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from bson import BSON
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pymongo.errors import PyMongoError
 
 from anamnema.archive_models import canonical, digest
 from anamnema.archive_mongo import MongoArchive
+from anamnema.graph_store import MemoryDenied
+from anamnema.memory_client import MemoryClient, Write, new_request_id
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 
 
@@ -140,3 +142,107 @@ class MongoSnapshots:
             inserted and stored["written_at"] != document["written_at"]
         ):
             raise SetupError("snapshot archive timestamp differs; local file retained")
+
+
+class SnapshotCommand(StrictModel):
+    """One compaction snapshot of the bearer's session, named by the id the client computed."""
+
+    id: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    session: Nonempty
+    text: Nonempty
+    written_at: Nonempty
+
+    @field_validator("written_at")
+    @classmethod
+    def zoned(cls, value: str) -> str:
+        """A time with its zone, checked before anything is kept and kept as sent: the id holds
+        no time, so a first write with a bad one would stand in the way of the right one."""
+        try:
+            moment = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("written_at is not an ISO time") from exc
+        if moment.tzinfo is None:
+            raise ValueError("written_at needs its time zone")
+        return value
+
+
+def snapshot_command(
+    snapshots: MongoSnapshots, instance: str, request: SnapshotCommand
+) -> dict[str, Any]:
+    """Keep one snapshot for the bearer, set on insert, then read it back and verify it; the
+    document is rebuilt here, so its id must be the one the client computed.
+
+    Raises:
+        MemoryDenied: When the id is not this snapshot's for the bearer.
+        SetupError: When the archive cannot keep it or the read-back differs.
+    """
+    document = MongoSnapshots.document(instance, request.session, request.text, request.written_at)
+    if document["_id"] != request.id:
+        raise MemoryDenied("the snapshot's id is not this assistant's snapshot; nothing was kept")
+    snapshots.ensure_schema()
+    inserted = snapshots.keep(document)
+    snapshots.verify(document, inserted)
+    return {"id": document["_id"], "inserted": inserted, "verified": True}
+
+
+class RemoteSnapshots:
+    """The service's snapshot collection, as ``SnapshotSync.apply`` uses it: each snapshot is
+    sent once under its own id and verified there before the local file is removed."""
+
+    def __init__(self, client: MemoryClient, policy: SnapshotArchivePolicy) -> None:
+        self.client, self.policy = client, policy
+        self._answers: dict[str, bool] = {}
+
+    document = staticmethod(MongoSnapshots.document)
+
+    def ensure_schema(self) -> None:
+        """The service indexes its own collection."""
+
+    def keep(self, document: dict[str, Any]) -> bool:
+        """Send the snapshot; True when it is new there.
+
+        Raises:
+            SetupError: When it is over the request bound or the service cannot be reached;
+                the local file is retained.
+        """
+        body = {key: document[key] for key in ("session", "text", "written_at")}
+        write = Write(str(document["_id"]), expect=("id", "inserted", "verified"))
+        answer = self.client.write(
+            self.client.service.snapshot_archive_path, {"id": document["_id"], **body}, write
+        )
+        if answer["id"] != document["_id"] or answer["verified"] is not True:
+            raise SetupError("the service kept a different snapshot; local file retained")
+        self._answers[str(document["_id"])] = bool(answer["inserted"])
+        return bool(answer["inserted"])
+
+    def pair(self, instance: str, session: str) -> dict[str, Any]:
+        """Settle the session's pending snapshots against its archived summaries, on the
+        service; the answer is the pairing report. The owner is the bearer's, so ``instance``
+        is the one this client was opened for and is not sent.
+
+        Raises:
+            SetupError: When the answer is not a pairing report.
+        """
+        report = self.client.write(
+            self.client.service.snapshot_pair_path,
+            {"session": session},
+            Write(new_request_id(), expect=()),
+        )
+        if not isinstance(report.get("blocked_snapshots"), int):
+            raise SetupError("the service's pairing answer is not a pairing report")
+        return report
+
+    def verify(self, document: dict[str, Any], inserted: bool) -> None:
+        """The service read the snapshot back before answering; only that answer is checked.
+
+        Raises:
+            SetupError: When no verified answer was received for this snapshot.
+        """
+        if self._answers.get(str(document["_id"])) is not inserted:
+            raise SetupError("no verified answer for this snapshot; local file retained")
+
+
+class SnapshotPairCommand(StrictModel):
+    """One session of the bearer whose pending snapshots are settled against its summaries."""
+
+    session: Nonempty
