@@ -22,6 +22,7 @@ from anamnema.finishing import (
     run_command,
 )
 from anamnema.private_files import PrivateStateBusy
+from anamnema.remote_cli import through_service
 from anamnema.setup_config import SetupError
 
 
@@ -31,9 +32,6 @@ def _config(tmp_path: Path, owner: str, **changes: Any) -> FinishingConfig:
         "executable": tmp_path / "anamnema",
         "state_directory": tmp_path / "finishing",
         "common": ("--config", str(tmp_path / "setup.json")),
-        "model_file": tmp_path / "notes.gguf",
-        "card_model_file": tmp_path / "cards.gguf",
-        "lesson_model_file": tmp_path / "lessons.gguf",
         "link_limit": 50,
         "naming_rounds": 2,
         "max_cards": 10,
@@ -43,6 +41,9 @@ def _config(tmp_path: Path, owner: str, **changes: Any) -> FinishingConfig:
         "history": 2,
     }
     return FinishingConfig(**{**values, **changes})
+
+
+OLD_MODEL_FIELDS = ("model_file", "card_model_file", "lesson_model_file")
 
 
 class Recorder:
@@ -89,6 +90,27 @@ def test_due_stages_run_in_order_with_their_selected_inputs(
     assert all(command[2:4] == ["--instance", owner] for command in recorder.commands)
     assert record["failed"] == []
     assert lesson_notes(graph, owner, ("failure",), 10) == ["note-one"]
+
+
+def test_every_stage_command_goes_to_the_service_without_a_local_model(
+    graph: Any, owner: str, tmp_path: Path
+) -> None:
+    """The service runs each job on its own models: the parsed command of every stage is one the
+    service takes, and a configuration still naming the old model files is accepted and passes
+    them to no stage."""
+    old = {name: tmp_path / "notes.gguf" for name in OLD_MODEL_FIELDS}
+    recorder = Recorder()
+    FinishingPass(_config(tmp_path, owner, **old), graph, recorder).run()
+    assert len(recorder.commands) == 6
+    for command in recorder.commands:
+        args = cli._parser().parse_args(command[1:])
+        assert through_service(args), command[1]
+        assert not any(getattr(args, field, None) for field in OLD_MODEL_FIELDS)
+
+
+def test_older_model_file_paths_must_still_be_absolute(owner: str, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="absolute"):
+        _config(tmp_path, owner, lesson_model_file=Path("lessons.gguf"))
 
 
 def test_a_capture_asks_only_for_its_own_pending_advice_notes(graph: Any, owner: str) -> None:

@@ -175,9 +175,6 @@ cat > "$C/finish.json" <<EOF
   "common": ["--config", "$C/setup.json", "--archive-config", "$C/archive.json", "--memory-config", "$C/memory.json"],
   "extraction_config": "$C/extraction.json",
   "search_config": "$C/search.json",
-  "model_file": "$NOTES",
-  "card_model_file": "$NOTES",
-  "lesson_model_file": "$NOTES",
   "link_limit": 50,
   "naming_rounds": 3,
   "max_cards": 20,
@@ -535,7 +532,7 @@ with a decimal point. Every path is absolute, without `..`.
 | `capture-deployment.json` | `instance`, `state_root`, `cwd`, `transcript_roots` (Claude's `projects` folder), `config`, `archive_config`, `memory_config`, `search_config`; optional `speech_config`, `capture_config`, and `service_config` with `extraction_config` (and `lessons_config`): the capture worker then has the memory service place a capture's own advice notes in lessons right after it, on the service's lesson model (at most `chain_limit` of the capture policy, 40), and a lesson step that fails or passes `lesson_chain_seconds` leaves them for the finishing chain. A failed capture is archived through the same `service_config`. `lesson_model_file` is not accepted: a lesson model is the service's. |
 | `recall-deployment.json` | `instance`, `cwd`, `config`, `archive_config`, `service_config`; optional `state_dir`: each session's prompt state (notes already brought, context spent, last subject, searches that got no answer). Without it every prompt is searched afresh and the same notes can come again. |
 | `refresh-deployment.json` | `instance`, `briefing_root`, `stack_root`, `state_directory`, `continuity_config`; optional `max_replacements_bytes`. |
-| `finish.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `model_file`, `card_model_file`, `lesson_model_file`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `concept_link_limit` (default 200: advice notes linked to their activities per run, before the lessons), `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `service_config` (the memory service the briefings are composed on; a compaction rebuild needs it), `max_rebuilds`), `placement_deadline_hours` (default 24: an advice note in no lesson longer than this fails the run as `placement`, and so does a check that cannot read the store; `null` turns it off and the record then says `checked: false`). |
+| `finish.json` | `instance`, `executable`, `state_directory`, `common`, `extraction_config`, `search_config`, `link_limit`, `naming_rounds`, `max_cards`, `lesson_batch`, `stage_deadline_seconds`, `max_output_bytes`, `history`; optional `lesson_kinds`, `concept_link_limit` (default 200: advice notes linked to their activities per run, before the lessons), `diagnostic_tail_bytes`, `briefings` (`briefing_root`, `stack_root`, `judge_config`, `service_config` (the memory service the briefings are composed on; a compaction rebuild needs it), `max_rebuilds`), `placement_deadline_hours` (default 24: an advice note in no lesson longer than this fails the run as `placement`, and so does a check that cannot read the store; `null` turns it off and the record then says `checked: false`). Every stage goes through the memory service, which runs each job on the models `serve` was started with, so the chain names no model; `model_file`, `card_model_file` and `lesson_model_file`, written by older versions, are still accepted and passed to no stage. |
 
 ### Cross-file rules
 
