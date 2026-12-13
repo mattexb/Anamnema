@@ -457,6 +457,14 @@ refuse stale in-flight output and need no model call; rebuild is a separate acti
 The shared entity HTTP route accepts `pin` and `unpin` operations with the same
 name/note/reason fields. A separate `pinned` field is accepted only by `link`.
 
+A rule can have an exception for one entity, such as a machine that is safe to
+restart by design. The exception is a note on that entity's card, linked with
+`--link NOTE --entity NAME --exception-to LESSON --reason REASON` (HTTP field
+`exception_to`, accepted only by `link`); the lesson must be the assistant's own
+current lesson. Whenever that lesson is delivered for an action that names the
+entity, the note comes beside it as `EXCEPTION on the card of NAME: ...`. For any
+other entity the lesson comes unchanged. A note marked wrong stops coming.
+
 What the linker leaves open is listed and answered. `--questions
 [--limit N]` lists the notes with a name that fits several entities (never guessed:
 "Camden -> Andie | Saro"), the proposed entities nobody confirmed, and the card moves a

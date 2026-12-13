@@ -12,11 +12,9 @@ checkpoint is documentation-only, not a working application release.
 2. A bug or gap found in the source project stops the affected work. Record evidence here
    and discuss the possible fix with Matteo. No source fix, silent workaround or
    automatic carry-back; an Anamnema grant does not authorize source changes.
-3. Work reaches `development` only through `kin-commit merge` from a personal
-   branch, under Matteo's grant. Nobody commits or pushes directly to any of the
-   three lines; `staging` and `main` change only by `kin-commit promote`, as
-   "Branch Flow" below sets. No release, tag or
-   deployment without Matteo's explicit word.
+3. Develop directly on `development` under the normal commit and push grants.
+   Never commit directly to `staging` or `main`. Promote only as described
+   below; a development commit does not authorize deployment or public release.
 4. System installation, deployed hook changes and live database/transcript
    mutations require separate authorization. Tests use synthetic records,
    temporary state and explicitly disposable databases.
@@ -27,30 +25,28 @@ checkpoint is documentation-only, not a working application release.
 ## Ownership And Branches
 
 Inspect `git status --short --branch` and the complete diff before editing or
-staging. Own explicit paths; preserve unrelated work. One writer owns a worktree;
-parallel writers need separate worktrees and an agreed integration procedure.
+staging. Coordinate file ownership on `development` and serialize staging and
+commits in a shared checkout. Do not open a side branch unless isolation is
+strictly necessary. For example, if two sessions must edit the same files at
+the same time, one stays on `development`; only the other uses a temporary
+branch and worktree. Remove them after integration once no unique work remains.
 
 ### Branch Flow
 
 The public repository has three lines:
 
-1. **`development`**: where work lands. It may be unfinished or broken, so
-   nobody installs from it.
-2. **`staging`**: `development` merged when a set of work is ready. It is
-   installed and tested on the clean test VM.
-3. **`main`**: `staging` merged only after the VM test passes. It is the
-   default branch, so a plain clone gets tested software.
+1. **`development`** is the working branch. Coordinate edits in the existing
+   checkout; a fix does not need its own branch or integration merge.
+2. **`staging`** is what we install and run. When the work is ready, gate the
+   exact development revision, fast-forward staging to it, deploy that revision
+   and verify the installed workflow. Do not deploy from development.
+3. **`main`** is the public release line. Promote tested staging to main only
+   when the clean-VM checks pass and Matteo explicitly approves public release.
 
-The three lines are declared in `git-lines.json`, so
-`kin-commit` enforces them: nobody commits or pushes on a line by hand. Work goes on
-a personal branch `work/development/<person>`; `kin-commit request-merge` sends it to
-the integrator of `development`, who merges it under Matteo's `/kin-commit --merge`
-after the gate (`tools/gate.py`, the four checks of CONTRIBUTING.md). `staging` and
-`main` move only by fast-forward, `kin-commit promote`; a release is the promote with
-`--version`, which bumps `pyproject.toml` with `uv version` and tags `v<version>`. Do
-not switch another writer's worktree or invent other shared lines. A handoff gives
-exact branch, commit, uncommitted paths, checks/results, unresolved issues and next
-action.
+Use `kin-commit promote` for the two forward moves; use its version and tag
+procedure for a public release. The line declaration and installed guard must
+support direct development commits before using that path. If either still
+requires a personal branch, report the mismatch; do not bypass the guard.
 
 No force-push, rewritten shared history, destructive cleanup, broad staging or
 hook bypass. A guard refusal is a stopping condition, not a reason to bypass it.
@@ -62,12 +58,11 @@ checkpoint. Record exact commands/results and unavailable evidence. Required
 gate failure or unexpected skipping blocks the corresponding commit/release;
 silence does not accept a finding.
 
-Where the full gate runs: a commit on a personal branch gets
-only focused checks: ruff, format and pyright on the touched files, and the tests
-of the touched modules with their coverage. `kin-commit merge` into `development`
-runs the same focused gate on what the branch changed (`tools/gate.py --changed
-origin/development`). Preview its scope without starting tests by adding
-`--explain`. Source edits select tests through their callers and test helpers.
+During development, run focused lint, format, type and test checks on the
+affected code. Compare against the base of the change, not a development ref
+that already contains it. Preview changed-path selection with `--explain`.
+Do not repeat a broad run just because a different person takes the handoff.
+Source edits select tests through their callers and test helpers.
 A console-target-only edit checks the installed launcher and affected tests;
 a layer-baseline reduction runs its checker; a file git reports as moved one-to-one
 may carry its old path's counts, once and never higher. Dependency, fixture, checker, and

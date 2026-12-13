@@ -19,6 +19,7 @@ from typing import Any, cast
 
 from anamnema.archive_models import digest
 from anamnema.delivery_log import BRIEFING_CHANNEL, delivery_path, logged, row_ids
+from anamnema.delivery_receipt import paint
 from anamnema.hook_session import SessionState, load_session, record_session
 
 OMITTED = "omitted_for_budget"
@@ -170,4 +171,5 @@ def line(turn: Turn) -> str | None:
     if turn.waiting:
         parts.append(f"{_count(turn.waiting, 'search')} got no answer yet")
     parts.extend(turn.background)
-    return OPENING + SEPARATOR.join(parts)
+    # Drawn like the delivery receipt under a prompt or tool call, so it stands apart too.
+    return paint(OPENING + SEPARATOR.join(parts))

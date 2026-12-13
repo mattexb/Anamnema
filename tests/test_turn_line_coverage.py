@@ -5,6 +5,7 @@ from pathlib import Path
 
 from anamnema.archive_models import digest
 from anamnema.delivery_log import logged
+from anamnema.delivery_receipt import paint
 from anamnema.turn_line import Turn, line, rebuild_marks
 
 
@@ -50,4 +51,4 @@ def test_rebuild_marks_tell_each_state_and_skip_unreadable_or_unknown_records(
 
 
 def test_the_line_names_the_briefings_it_sent() -> None:
-    assert line(Turn(briefings=("Elian", "Aura"))) == "memory: 2 briefings (Elian, Aura)"
+    assert line(Turn(briefings=("Elian", "Aura"))) == paint("memory: 2 briefings (Elian, Aura)")

@@ -11,6 +11,7 @@ from test_graph import note
 
 from anamnema.archive_models import digest
 from anamnema.delivery_log import ACTION_CHANNEL, PROMPT_CHANNEL, record_delivery
+from anamnema.delivery_receipt import YELLOW, paint
 from anamnema.hook_session import SessionState, load_session, save_session
 from anamnema.recall_hook import RecallDeployment
 from anamnema.turn_cli import last_message
@@ -22,12 +23,12 @@ def test_the_line_counts_what_the_memory_sent_and_says_nothing_when_nothing() ->
     told = line(
         Turn(notes=3, lessons=1, cards=("Elian",), held_back=2, faded=1, waiting=1, turn_tokens=90)
     )
-    assert told == (
+    assert told == paint(
         "memory: 3 notes, 1 lesson, 1 card (Elian) · 90 tokens of notes this turn, 0 of 0 since "
         "the compaction · 2 held back: the budget is spent · 1 left out: faded, never used · "
         "1 search got no answer yet"
     )
-    assert line(Turn(faded=2)) == "memory: nothing sent · 2 left out: faded, never used"
+    assert line(Turn(faded=2)) == paint("memory: nothing sent · 2 left out: faded, never used")
 
 
 def test_each_line_counts_only_what_came_since_the_one_before(tmp_path: Path) -> None:
@@ -37,13 +38,13 @@ def test_each_line_counts_only_what_came_since_the_one_before(tmp_path: Path) ->
     record_delivery(path, ACTION_CHANNEL, (1, 0), [], lessons=["l1"])
     first = owner_line(path, (None, "aura", "s1"), (40_000, 4))
     assert first is not None
-    assert first.startswith("memory: 2 notes, 1 lesson, 1 card (Elian)")
+    assert first.startswith(YELLOW + "memory: 2 notes, 1 lesson, 1 card (Elian)")
     assert "100 tokens of notes this turn, 100 of 10,000" in first
     assert owner_line(path, (None, "aura", "s1"), (40_000, 4)) is None  # nothing new
     record_delivery(path, PROMPT_CHANNEL, (2, 0), ["c"])
     second = owner_line(path, (None, "aura", "s1"), (40_000, 4))
     assert second is not None
-    assert second.startswith("memory: 1 note ·")
+    assert second.startswith(YELLOW + "memory: 1 note ·")
     assert load_session(path).line_rows == 3
 
 
@@ -57,7 +58,7 @@ def test_a_rebuild_is_told_once_and_never_what_came_before_the_line(tmp_path: Pa
     roots = (tmp_path / "finishing", "aura", "s1")
     assert owner_line(path, roots, (40_000, 4)) is None  # the first look tells nothing
     record.write_text(json.dumps({"generation": "100", "status": "done", "members": ["b1"]}))
-    assert owner_line(path, roots, (40_000, 4)) == "memory: rebuild done"
+    assert owner_line(path, roots, (40_000, 4)) == paint("memory: rebuild done")
     assert owner_line(path, roots, (40_000, 4)) is None
 
 

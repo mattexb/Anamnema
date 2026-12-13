@@ -444,8 +444,8 @@ What the memory sent is visible (the turn line, delivery log, `turn`, `loop-chec
 (`<session>.deliveries.jsonl`, 0600, beside the hook state): the prompt's notes with those the
 session budget held back (`omitted_for_budget`) and those left out as faded, the lessons shown
 before an action, the notes after a failing tool, and each briefing delivered by `brief-ask` or
-carry-over. At each turn end the Stop hook prints one line in the owner's chat (its
-`systemMessage`, never given to the assistant): the notes, lessons, cards and briefings sent
+carry-over. At each turn end the Stop hook prints one line in the owner's chat, in yellow like
+the receipts below (its `systemMessage`, never given to the assistant): the notes, lessons, cards and briefings sent
 since the line before, the tokens of notes this turn and since the compaction against the
 session budget, what was held back or faded, the searches still waiting, and each compaction
 rebuild that started or ended; a turn in which the memory sent nothing prints nothing.
