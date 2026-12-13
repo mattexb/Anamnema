@@ -69,7 +69,8 @@ runs the same focused gate on what the branch changed (`tools/gate.py --changed
 origin/development`). Preview its scope without starting tests by adding
 `--explain`. Source edits select tests through their callers and test helpers.
 A console-target-only edit checks the installed launcher and affected tests;
-a layer-baseline reduction runs its checker. Dependency, fixture, checker, and
+a layer-baseline reduction runs its checker; a file git reports as moved one-to-one
+may carry its old path's counts, once and never higher. Dependency, fixture, checker, and
 unmapped changes widen to the full gate. The full gate (`uv run python
 tools/gate.py`, about nine minutes) runs once on `development` before
 `kin-commit promote --line staging`, which runs no gate of its own, and its result
