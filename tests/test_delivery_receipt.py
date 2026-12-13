@@ -20,7 +20,7 @@ from anamnema.delivery_log import (
     RUN_CARDS,
     record_delivery,
 )
-from anamnema.delivery_receipt import Delivered, receipt, since, with_receipt
+from anamnema.delivery_receipt import Delivered, paint, receipt, since, with_receipt
 from anamnema.hook_session import record_cards
 from anamnema.recall_hook import Carried, RecallDeployment, recall_policy, run_recall
 from anamnema.result_hook import result_hook_policy, run_result
@@ -106,10 +106,10 @@ def test_two_prompts_each_show_their_own_counts_and_nothing_is_counted_twice(
 ) -> None:
     ask = _ask(ANSWERS)
     first = run_recall(_prompt(tmp_path, FIRST), deployment, recall_policy(), ask)
-    assert first.get("systemMessage") == "memory: brought 2 notes, 1 card"
+    assert first.get("systemMessage") == paint("memory: brought 2 notes, 1 card")
     # The second prompt finds n1 and Andie again: both came already, only n3 and Bo are new.
     second = run_recall(_prompt(tmp_path, SECOND), deployment, recall_policy(), ask)
-    assert second.get("systemMessage") == "memory: brought 1 note, 1 card"
+    assert second.get("systemMessage") == paint("memory: brought 1 note, 1 card")
     # The same prompt again brings nothing new: no receipt, no context.
     again = run_recall(_prompt(tmp_path, SECOND), deployment, recall_policy(), ask)
     assert again == {}
@@ -149,7 +149,8 @@ def test_a_partial_failure_shows_its_notice_beside_what_did_arrive(
     monkeypatch.setattr(recall_hook, "carry_part", Returns(failed))
     out = run_recall(_prompt(tmp_path, FIRST), deployment, recall_policy(), _ask(ANSWERS))
     assert out.get("systemMessage") == (
-        "Briefing carry-over skipped: the stack is unreadable\nmemory: brought 2 notes, 1 card"
+        "Briefing carry-over skipped: the stack is unreadable\n"
+        + paint("memory: brought 2 notes, 1 card")
     )
 
 
@@ -175,7 +176,7 @@ def test_held_briefing_titles_count_and_the_subject_check_does_not(
     monkeypatch.setitem(CARDS, FIRST, [])
     out = run_recall(_prompt(tmp_path, FIRST), deployment, recall_policy(), _ask(empty))
     assert "Memory subject check." in out["hookSpecificOutput"]["additionalContext"]
-    assert out.get("systemMessage") == "memory: brought 2 briefing titles"
+    assert out.get("systemMessage") == paint("memory: brought 2 briefing titles")
 
 
 def test_the_subject_check_alone_is_no_receipt(
@@ -195,7 +196,7 @@ def test_a_prompt_without_session_state_counts_the_note_lines_it_shows(tmp_path:
         return {"notes": [_note("n1"), _note("n2", "Other.")]}
 
     out = run_recall(_prompt(tmp_path, FIRST), deployment, recall_policy(), ask)
-    assert out.get("systemMessage") == "memory: brought 2 notes"
+    assert out.get("systemMessage") == paint("memory: brought 2 notes")
 
 
 def test_lessons_before_an_action_show_under_that_action(
@@ -222,11 +223,11 @@ def test_lessons_before_an_action_show_under_that_action(
     policy = action_hook_policy()
     out = run_action(io.StringIO(json.dumps(data)), deployment, policy, ask)
     assert "Run the gate in the background." in out["hookSpecificOutput"]["additionalContext"]
-    assert out.get("systemMessage") == "memory: brought 1 lesson"
+    assert out.get("systemMessage") == paint("memory: brought 1 lesson")
     # The service decides whether a lesson comes again; when it does, the receipt says so.
     again = run_action(io.StringIO(json.dumps(data)), deployment, policy, ask)
     assert "Run the gate in the background." in again["hookSpecificOutput"]["additionalContext"]
-    assert again.get("systemMessage") == "memory: brought 1 lesson"
+    assert again.get("systemMessage") == paint("memory: brought 1 lesson")
 
     def nothing(*_args: Any) -> dict[str, Any]:
         return {"lessons": []}
@@ -260,7 +261,7 @@ def test_a_failed_carry_over_before_an_action_is_told_beside_its_lesson(
 
     out = run_action(io.StringIO(json.dumps(data)), deployment, action_hook_policy(), ask)
     assert out.get("systemMessage") == (
-        "Briefing carry-over skipped: the stack is unreadable\nmemory: brought 1 lesson"
+        "Briefing carry-over skipped: the stack is unreadable\n" + paint("memory: brought 1 lesson")
     )
 
 
@@ -300,7 +301,7 @@ def test_lessons_before_a_call_with_an_id_are_shown_by_the_hook_after_it(
         deployment,
         result_hook_policy(),
     )
-    assert after == {"systemMessage": "memory: brought 1 lesson"}
+    assert after == {"systemMessage": paint("memory: brought 1 lesson")}
     # Shown once: the same call's hook again has nothing held.
     again = run_result(
         _tool_call(tmp_path, "PostToolUse", tool_response={"stdout": "ok", "stderr": ""}),
@@ -316,7 +317,7 @@ def test_a_held_receipt_comes_before_the_after_hooks_own_notice(
     # The hook before the call has written the session's folder by the time it holds.
     (tmp_path / "s").mkdir()
     path = recall_hook.state_path(tmp_path / "s", "s1")
-    assert delivery_receipt.hold(path, "call-1", "memory: brought 2 lessons")
+    assert delivery_receipt.hold(path, "call-1", paint("memory: brought 2 lessons"))
 
     def ask(*_args: Any) -> dict[str, Any]:
         raise SetupError("memory service unreachable (URLError)")
@@ -328,24 +329,24 @@ def test_a_held_receipt_comes_before_the_after_hooks_own_notice(
         ask,
     )
     assert out == {
-        "systemMessage": "memory: brought 2 lessons\n"
+        "systemMessage": paint("memory: brought 2 lessons") + "\n"
         "Memory notes after this tool skipped: memory service unreachable (URLError)"
     }
 
 
 def test_held_receipts_survive_a_bad_file_and_keep_only_the_newest(tmp_path: Path) -> None:
     fresh = tmp_path / "fresh.recall.json"
-    assert delivery_receipt.hold(fresh, "call-0", "memory: brought 1 card")
+    assert delivery_receipt.hold(fresh, "call-0", paint("memory: brought 1 card"))
     assert (tmp_path / "fresh.receipts.json").stat().st_mode & 0o777 == 0o600
     path = tmp_path / "s1.recall.json"
     (tmp_path / "s1.receipts.json").write_text("not json")
-    assert delivery_receipt.hold(path, "call-0", "memory: brought 1 card")
+    assert delivery_receipt.hold(path, "call-0", paint("memory: brought 1 card"))
     for number in range(1, delivery_receipt.HELD_KEPT + 1):
-        assert delivery_receipt.hold(path, f"call-{number}", "memory: brought 1 lesson")
+        assert delivery_receipt.hold(path, f"call-{number}", paint("memory: brought 1 lesson"))
     assert delivery_receipt.release(path, "call-0") is None  # the oldest was dropped
-    assert delivery_receipt.release(path, "call-1") == "memory: brought 1 lesson"
-    assert not delivery_receipt.hold(path, "", "memory: brought 1 lesson")
-    assert not delivery_receipt.hold(None, "call-9", "memory: brought 1 lesson")
+    assert delivery_receipt.release(path, "call-1") == paint("memory: brought 1 lesson")
+    assert not delivery_receipt.hold(path, "", paint("memory: brought 1 lesson"))
+    assert not delivery_receipt.hold(None, "call-9", paint("memory: brought 1 lesson"))
     assert not delivery_receipt.hold(path, "call-9", None)
     assert delivery_receipt.release(None, "call-1") is None
     # Taking from a session that never held one makes no file.
@@ -389,8 +390,8 @@ def test_two_overlapping_prompt_runs_of_one_session_count_only_their_own(
         results["b"] = run_recall(_prompt(tmp_path, SECOND), deployment, recall_policy(), ask)
         b_done.set()
         first.join(10)
-    assert results["b"].get("systemMessage") == "memory: brought 1 note, 1 card"
-    assert results["a"].get("systemMessage") == "memory: brought 1 note, 1 card"
+    assert results["b"].get("systemMessage") == paint("memory: brought 1 note, 1 card")
+    assert results["a"].get("systemMessage") == paint("memory: brought 1 note, 1 card")
 
 
 def test_rows_of_another_run_in_the_same_log_are_not_counted(tmp_path: Path) -> None:
@@ -425,13 +426,17 @@ def test_counts_come_from_the_rows_the_run_appended(tmp_path: Path) -> None:
     record_delivery(path, PROMPT_CHANNEL, (2, 0), [], ["faded"])
     found = since(path, mark, {"subject check": 1, "briefing title": 0})
     assert found == Delivered(notes=2, lessons=2, briefings=1, other=(("subject check", 1),))
-    assert receipt(found) == "memory: brought 2 notes, 2 lessons, 1 briefing, 1 subject check"
+    assert receipt(found) == paint(
+        "memory: brought 2 notes, 2 lessons, 1 briefing, 1 subject check"
+    )
 
 
 def test_nothing_brought_is_no_line_and_a_notice_is_kept_before_the_receipt() -> None:
     assert receipt(Delivered()) is None
     assert since(None, delivery_receipt.mark(None)) == Delivered()
     assert with_receipt({"a": 1}, None) == {"a": 1}
-    assert with_receipt({}, "memory: brought 1 card") == {"systemMessage": "memory: brought 1 card"}
-    told = with_receipt({"systemMessage": "Lessons skipped: x"}, "memory: brought 1 card")
-    assert told == {"systemMessage": "Lessons skipped: x\nmemory: brought 1 card"}
+    assert with_receipt({}, paint("memory: brought 1 card")) == {
+        "systemMessage": paint("memory: brought 1 card")
+    }
+    told = with_receipt({"systemMessage": "Lessons skipped: x"}, paint("memory: brought 1 card"))
+    assert told == {"systemMessage": "Lessons skipped: x\n" + paint("memory: brought 1 card")}
