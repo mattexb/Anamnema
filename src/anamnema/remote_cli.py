@@ -17,7 +17,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from anamnema import review_pace
+from anamnema import remember_background, review_pace
 from anamnema.archive_access import keyring_secret
 from anamnema.briefing_builder import kept, rebuild_request, saved
 from anamnema.briefing_cli import brief_request
@@ -449,9 +449,15 @@ def _remember(
     if result["state"] != "stored":
         result["next"] = f"finish it: the same command with --request-id {request} --finish"
     elif not write.resolve and entry.kind in ADVICE_KINDS and result.get("note"):
-        # Hand-written advice is linked to its activities and joins a lesson at once, on the
-        # service's models, as a captured note does.
-        result.update(_advice_steps(args, client, service, (request, str(result["note"]))))
+        # Hand-written advice is linked to its activities and joins a lesson, on the service's
+        # models, as a captured note does. The two model steps take from seconds to a minute,
+        # so a first send leaves them to the same command finishing in the background; a
+        # --finish runs them here.
+        stored = (request, str(result["note"]))
+        if args.finish:
+            result.update(_advice_steps(args, client, service, stored))
+        else:
+            result["advice_steps"] = remember_background.start(request)
     return result
 
 
