@@ -450,7 +450,7 @@ since the line before, the tokens of notes this turn and since the compaction ag
 session budget, what was held back or faded, the searches still waiting, and each compaction
 rebuild that started or ended; a turn in which the memory sent nothing prints nothing.
 Each delivery also shows at once, under the message or tool call that brought it, as that
-hook's `systemMessage`: a receipt such as `memory: brought 2 notes, 1 card`, counted by kind
+hook's `systemMessage`: a receipt such as `memory: brought 2 notes, 1 card`, in yellow, counted by kind
 from the delivery-log rows and entity cards that one hook run recorded, never the content. Each
 row a run writes carries the run's id (`run`) and each card it brings is named in the run's own
 list, so two hooks of one session that overlap never count each other's deliveries. A
