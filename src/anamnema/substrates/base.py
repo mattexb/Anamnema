@@ -26,14 +26,21 @@ class SubstrateAdapter(ABC):
     def classify(self, source: dict[str, JsonValue]) -> Kind | None:
         """Choose conversation/summary or discard native bookkeeping."""
 
-    def read(self, path: Path, instance: str, session: str, *, closed: bool = False) -> Snapshot:
-        """Adapt the existing numbered-JSONL preservation loop without modifying input."""
+    def read(
+        self, path: Path, instance: str, session: str, *, closed: bool = False, live: bool = False
+    ) -> Snapshot:
+        """Adapt the existing numbered-JSONL preservation loop without modifying input.
+
+        A strict read refuses any change while it reads. A live read is for a transcript its
+        host is still writing: the snapshot is the complete lines present when the file was
+        opened, and what the host appends afterwards belongs to a later snapshot.
+        """
         if not instance.strip() or not session.strip():
             raise SetupError("instance and session must be explicit and nonempty")
         if path.is_symlink() or not path.is_file():
             raise SetupError("transcript must be an existing regular file, not a symlink")
         try:
-            return self._read(path, instance, session, closed)
+            return self._read(path, instance, session, closed=closed, live=live)
         except (OSError, UnicodeError) as exc:
             raise SetupError(f"transcript cannot be read ({type(exc).__name__})") from exc
 
@@ -54,7 +61,9 @@ class SubstrateAdapter(ABC):
             raise SetupError(f"missing source timestamp at physical line {number}")
         return Record(instance, self.settings.substrate, session, kind, timestamp, number, source)
 
-    def _read(self, path: Path, instance: str, session: str, closed: bool) -> Snapshot:
+    def _read(
+        self, path: Path, instance: str, session: str, *, closed: bool, live: bool
+    ) -> Snapshot:
         records: list[Record] = []
         ignored = blanks = total = 0
         hashed = hashlib.sha256()
@@ -62,8 +71,11 @@ class SubstrateAdapter(ABC):
             before = os.fstat(stream.fileno())
             if before.st_size > self.settings.max_file_bytes:
                 raise SetupError("transcript exceeds configured read limit")
-            lines = iter(lambda: stream.readline(self.settings.max_file_bytes - total + 1), b"")
+            bound = before.st_size if live else self.settings.max_file_bytes + 1
+            lines = iter(lambda: stream.readline(bound - total), b"")
             for number, raw in enumerate(lines, start=1):
+                if live and not raw.endswith(b"\n"):
+                    break  # the host writes whole lines: an unterminated tail is unfinished
                 total += len(raw)
                 if total > self.settings.max_file_bytes:
                     raise SetupError("transcript grew beyond configured read limit")
@@ -78,7 +90,7 @@ class SubstrateAdapter(ABC):
                 records.append(self._record(source, kind, instance, session, number))
             after = os.fstat(stream.fileno())
             named = path.stat()
-        if _stamp(before) != _stamp(after) or _stamp(named) != _stamp(after) or path.is_symlink():
+        if not _unchanged(before, after, named, live=live) or path.is_symlink():
             raise SetupError("transcript changed while being read; retry from a stable snapshot")
         if closed and records and records[-1].kind != "summary":
             records.append(_closing(records[-1], instance, session))
@@ -96,6 +108,20 @@ def _closing(last: Record, instance: str, session: str) -> Record:
         last.source_line,
         {"after": last.identity, "at": last.timestamp},
     )
+
+
+def _unchanged(
+    before: os.stat_result, after: os.stat_result, named: os.stat_result, *, live: bool
+) -> bool:
+    """Strict: nothing changed. Live: the same file, only grown; one that did not grow must
+    keep its modification time, so a same-length rewrite is still refused."""
+    if not live:
+        return _stamp(before) == _stamp(after) == _stamp(named)
+    if _stamp(after)[:2] != _stamp(before)[:2] or _stamp(named)[:2] != _stamp(before)[:2]:
+        return False
+    if min(after.st_size, named.st_size) < before.st_size:
+        return False
+    return after.st_size > before.st_size or after.st_mtime_ns == before.st_mtime_ns
 
 
 def _stamp(value: os.stat_result) -> tuple[int, int, int, int]:

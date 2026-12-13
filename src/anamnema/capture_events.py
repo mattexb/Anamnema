@@ -104,7 +104,7 @@ def request_from_event(
         if not expected:
             return None
     snapshot = ClaudeAdapter(archive_settings(deployment.archive_config)).read(
-        path, deployment.instance, session
+        path, deployment.instance, session, live=True
     )
     selection = pin_capture(
         snapshot, deployment.instance, session, capture, speech, turn=event == "stop"
