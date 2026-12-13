@@ -47,7 +47,7 @@ class FinishingBriefings(StrictModel):
 
 
 class FinishingConfig(StrictModel):
-    """Written by the installer: the command, the shared configuration and the model files."""
+    """Written by the installer: the command and the shared configuration."""
 
     instance: Nonempty
     executable: Path
@@ -59,9 +59,12 @@ class FinishingConfig(StrictModel):
         default=None, description="execution profile: notes endpoint, bearer and model identity"
     )
     search_config: Path | None = None
-    model_file: Path
-    card_model_file: Path
-    lesson_model_file: Path
+    # Every stage goes through the memory service, which runs each job on the models it was
+    # started with; a client's model file cannot travel to it. Configurations written before
+    # this still name the three files: they are accepted and passed to no stage.
+    model_file: Path | None = None
+    card_model_file: Path | None = None
+    lesson_model_file: Path | None = None
     lesson_kinds: tuple[Nonempty, ...] = ("failure", "principle")
     link_limit: int = Field(gt=0)
     naming_rounds: int = Field(gt=0)
@@ -87,10 +90,17 @@ class FinishingConfig(StrictModel):
         paths = (
             self.executable,
             self.state_directory,
-            self.model_file,
-            self.card_model_file,
-            self.lesson_model_file,
-            *(p for p in (self.extraction_config, self.search_config) if p is not None),
+            *(
+                p
+                for p in (
+                    self.model_file,
+                    self.card_model_file,
+                    self.lesson_model_file,
+                    self.extraction_config,
+                    self.search_config,
+                )
+                if p is not None
+            ),
         )
         if any(not path.is_absolute() for path in paths):
             raise ValueError("finishing-chain paths must be absolute")
@@ -365,8 +375,6 @@ class FinishingPass:
         c = self.config
         command = [
             *self._base("link-entities"),
-            "--model-file",
-            str(c.model_file),
             "--limit",
             str(c.link_limit),
             "--apply",
@@ -378,13 +386,7 @@ class FinishingPass:
         return [
             self._stage(
                 f"card:{name}",
-                [
-                    *self._base("build-cards"),
-                    "--entity",
-                    name,
-                    "--card-model-file",
-                    str(c.card_model_file),
-                ],
+                [*self._base("build-cards"), "--entity", name],
             )
             for name in due_entities(self.graph, c.instance, c.max_cards)
         ]
@@ -399,8 +401,6 @@ class FinishingPass:
             command = [
                 *self._base("name-notes"),
                 "--pending",
-                "--model-file",
-                str(c.model_file),
                 "--apply",
             ]
             results.append(self._stage("naming", command))
@@ -416,8 +416,6 @@ class FinishingPass:
             "--pending",
             "--limit",
             str(c.concept_link_limit),
-            "--model-file",
-            str(c.lesson_model_file),
             "--apply",
         ]
         return self._stage("concept-links", command)
@@ -427,7 +425,7 @@ class FinishingPass:
         notes = lesson_notes(self.graph, c.instance, c.lesson_kinds, c.lesson_batch)
         if not notes:
             return []
-        command = [*self._base("build-lessons"), "--lesson-model-file", str(c.lesson_model_file)]
+        command = self._base("build-lessons")
         for note in notes:
             command += ["--note", note]
         return [self._stage("lessons", command)]

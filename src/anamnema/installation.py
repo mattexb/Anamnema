@@ -183,7 +183,7 @@ class NativeInstaller:
     def _validate_finishing(self) -> None:
         p, runtime = self.profile, self.profile.runtime.runtime
         if self.finishing.executable != runtime.executable or any(
-            path != p.runtime.notes_identity_file
+            path not in (None, p.runtime.notes_identity_file)
             for path in (
                 self.finishing.model_file,
                 self.finishing.card_model_file,
