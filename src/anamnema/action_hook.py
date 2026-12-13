@@ -125,16 +125,48 @@ def render(result: dict[str, Any], policy: ActionHookPolicy) -> str:
 
 
 def rendered(result: dict[str, Any], policy: ActionHookPolicy) -> tuple[str, list[str]]:
-    """The context and the ids of the lessons it shows, for the delivery log."""
-    always = cast(list[dict[str, Any]], result.get("always") or [])
-    lessons = cast(list[dict[str, Any]], result.get("lessons") or [])
-    parts: list[str] = []
-    shown: list[str] = []
-    for title, items in ((policy.rules_title, always), (policy.header, lessons)):
-        block = _blocks(items, title, policy, shown)
-        if block:
-            parts.append(block)
-    return "\n\n".join(parts), shown
+    """The context and the ids of the lessons it shows, for the delivery log.
+
+    One byte budget for the whole context. The rule lessons come first, then the fitting ones,
+    each while it fits; one that does not fit is left out and the later ones still come. When
+    any was left out, a last line says how many and the last lessons taken give way for it;
+    when not even that line fits, nothing comes. All that fits comes unchanged.
+    """
+    groups = (
+        (policy.rules_title, cast(list[dict[str, Any]], result.get("always") or [])),
+        (policy.header, cast(list[dict[str, Any]], result.get("lessons") or [])),
+    )
+    items = [
+        (title, str(lesson.get("id")), _block(lesson, policy))
+        for title, lessons in groups
+        for lesson in lessons
+    ]
+    limit = policy.max_context_bytes
+    taken: list[tuple[str, str, str]] = []
+    for item in items:
+        if len(_joined([*taken, item], 0).encode("utf-8")) <= limit:
+            taken.append(item)
+    omitted = len(items) - len(taken)
+    while omitted and taken and len(_joined(taken, omitted).encode("utf-8")) > limit:
+        taken.pop()
+        omitted += 1
+    text = _joined(taken, omitted)
+    if len(text.encode("utf-8")) > limit:
+        return "", []
+    return text, [identity for _, identity, _ in taken]
+
+
+def _joined(taken: list[tuple[str, str, str]], omitted: int) -> str:
+    """The taken lessons under their titles, in order, and the notice when any was left out."""
+    parts = [
+        "\n".join([title, *(block for group, _, block in taken if group == title)])
+        for title in dict.fromkeys(group for group, _, _ in taken)
+    ]
+    text = "\n\n".join(parts)
+    if not omitted:
+        return text
+    notice = OMITTED.format(omitted)
+    return f"{text}\n{notice}" if text else notice
 
 
 def reach(lesson: dict[str, Any]) -> str:
@@ -147,35 +179,34 @@ def reach(lesson: dict[str, Any]) -> str:
     return ""
 
 
-def _blocks(
-    lessons: list[dict[str, Any]], title: str, policy: ActionHookPolicy, shown: list[str]
-) -> str:
-    blocks: list[str] = []
-    used = len(title.encode("utf-8"))
-    for lesson in lessons:
-        statement = _clip(lesson.get("statement", ""), policy.max_route_characters)
-        # A wrong rule stays a rule and is shown as wrong, with why; a rule names where it holds.
-        wrong = str(lesson.get("wrong_reason") or "").strip()
-        standing = (
-            f"WRONG rule, kept as a warning: {wrong}"
-            if wrong
-            else (f"lesson, {lesson.get('severity', 'normal')}")
+# Said when lessons were left out at the byte bound.
+OMITTED = "- {} more lessons did not fit the context limit and were left out."
+
+
+def _block(lesson: dict[str, Any], policy: ActionHookPolicy) -> str:
+    """One lesson as the hook shows it: its standing, statement, routes and exceptions."""
+    statement = _clip(lesson.get("statement", ""), policy.max_route_characters)
+    # A wrong rule stays a rule and is shown as wrong, with why; a rule names where it holds.
+    wrong = str(lesson.get("wrong_reason") or "").strip()
+    standing = (
+        f"WRONG rule, kept as a warning: {wrong}"
+        if wrong
+        else (f"lesson, {lesson.get('severity', 'normal')}")
+    )
+    lines = [f"- [{standing}] {statement}{reach(lesson)} [{lesson.get('id')}]"]
+    for route in cast(list[dict[str, Any]], lesson.get("routes") or []):
+        mark = "EXCEPTION " if route.get("exception") is True else ""
+        lines.append(
+            f"  - {mark}if {_clip(route.get('condition', ''), policy.max_route_characters)}: "
+            f"{_clip(route.get('correction', ''), policy.max_route_characters)}"
         )
-        lines = [f"- [{standing}] {statement}{reach(lesson)} [{lesson.get('id')}]"]
-        for route in cast(list[dict[str, Any]], lesson.get("routes") or []):
-            mark = "EXCEPTION " if route.get("exception") is True else ""
-            lines.append(
-                f"  - {mark}if {_clip(route.get('condition', ''), policy.max_route_characters)}: "
-                f"{_clip(route.get('correction', ''), policy.max_route_characters)}"
-            )
-        block = "\n".join(lines)
-        size = len(block.encode("utf-8")) + 1
-        if used + size > policy.max_context_bytes:
-            break
-        blocks.append(block)
-        shown.append(str(lesson.get("id")))
-        used += size
-    return "\n".join([title, *blocks]) if blocks else ""
+    # The action names an entity whose card holds this rule's exception for it.
+    for told in cast(list[dict[str, Any]], lesson.get("exceptions") or []):
+        lines.append(
+            f"  - EXCEPTION on the card of {told.get('entity')}: "
+            f"{_clip(told.get('text', ''), policy.max_route_characters)} [{told.get('note')}]"
+        )
+    return "\n".join(lines)
 
 
 def _rest_file(

@@ -48,6 +48,11 @@ def add_card_arguments(name: str, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--type", dest="entity_type")
         parser.add_argument("--reason")
         parser.add_argument("--pin", action="store_true", help="pin an explicitly linked note")
+        parser.add_argument(
+            "--exception-to",
+            metavar="LESSON",
+            help="with --link: the note is this lesson's exception for --entity",
+        )
     else:
         parser.add_argument("--entity", required=True)
         parser.add_argument("--page", type=int, default=1)
@@ -101,6 +106,7 @@ def entity_request(args: argparse.Namespace) -> EntityRequest:
             or (args.settle[0] if args.settle else None),
             pinned=True if args.pin else None,
             spoken=args.settle[1] if args.settle else None,
+            exception_to=args.exception_to,
         )
     except ValidationError as exc:
         raise SetupError("entity operation has incompatible fields; see entities --help") from exc

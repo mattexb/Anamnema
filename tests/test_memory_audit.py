@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from service_fixtures import remote
 
-from anamnema.action_hook import _blocks, action_hook_policy, reach
+from anamnema.action_hook import _block, action_hook_policy, reach
 from anamnema.memory_audit import corrections
 from anamnema.setup_config import SetupError
 
@@ -154,7 +154,6 @@ def test_a_wrong_rule_is_delivered_as_wrong_with_why() -> None:
         "applies_to": "monitored hosts",
         "routes": [],
     }
-    shown: list[str] = []
-    block = _blocks([lesson], "", action_hook_policy(), shown)
+    block = _block(lesson, action_hook_policy())
     assert "- [WRONG rule, kept as a warning: the owner reversed it] Silence" in block
     assert "(applies to monitored hosts) [l2]" in block

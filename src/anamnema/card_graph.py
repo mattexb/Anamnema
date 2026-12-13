@@ -126,13 +126,38 @@ class CardGraph:
         self.store.write(work)
 
     def link(
-        self, instance: str, name: str, note: str, reason: str, pinned: bool | None = None
+        self,
+        instance: str,
+        name: str,
+        note: str,
+        reason: str,
+        pinned: bool | None = None,
+        exception_to: str | None = None,
     ) -> None:
-        """A settled owned link survives generated relinking; pin state belongs to that pair."""
+        """A settled owned link survives generated relinking; pin state belongs to that pair.
+
+        With ``exception_to``, the note is that lesson's exception for this entity: the link
+        names the lesson, which must be the assistant's own current lesson.
+        """
         self.validate_operation(instance, name, reason)
         if pinned is not None and type(pinned) is not bool:
             raise SetupError("entity pin must be a JSON boolean")
-        self.store.write(lambda tx: self.link_in(tx, instance, name, note, reason, pinned))
+
+        def work(tx: ManagedTransaction) -> None:
+            if exception_to is not None:
+                rows = query(
+                    tx,
+                    f"MATCH (l:{self.store.settings.lesson_label} "
+                    "{lesson_id:$lesson,instance:$instance}) WHERE l.valid=true "
+                    "AND NOT coalesce(l.status,'') IN ['merged','retired'] RETURN count(l) AS n",
+                    lesson=exception_to,
+                    instance=instance,
+                )
+                if rows[0]["n"] != 1:
+                    raise MemoryDenied("an exception needs the assistant's own current lesson")
+            self.link_in(tx, instance, name, note, reason, pinned, exception_to)
+
+        self.store.write(work)
 
     def link_in(
         self,
@@ -142,6 +167,7 @@ class CardGraph:
         note: str,
         reason: str,
         pinned: bool | None = None,
+        exception_to: str | None = None,
     ) -> None:
         """``link`` inside the caller's transaction, after the caller validated the operation."""
         rows = query(
@@ -153,7 +179,7 @@ class CardGraph:
             "MERGE (n)-[r:ABOUT_ENTITY]->(e) "
             "SET r.settled=true,r.pinned=coalesce($pinned,r.pinned,false),"
             "r.reason=$reason,r.linked_at=datetime(),e.revision=e.revision+1,"
-            "e.card_valid=false,"
+            "r.exception_to=coalesce($exception,r.exception_to),e.card_valid=false,"
             # A link set by hand lifts a refusal of the same entity.
             # Only a note with a refusal changes; null leaves the property absent.
             "n.entity_refused=CASE WHEN n.entity_refused IS NULL THEN null "
@@ -166,6 +192,7 @@ class CardGraph:
             instance=instance,
             pinned=pinned,
             reason=reason,
+            exception=exception_to,
         )
         if rows[0]["written"] != 1:
             raise MemoryDenied("link needs an owned note and a live owned entity")

@@ -23,6 +23,9 @@ class EntityRequest(StrictModel):
     pinned: bool | None = None
     # With settle: the ambiguous name the note used, now known to mean ``name``.
     spoken: Nonempty | None = None
+    # With link: the lesson this note on ``name``'s card is the exception to; it comes beside
+    # that lesson whenever the lesson is delivered for an action that names ``name``.
+    exception_to: Nonempty | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
@@ -39,6 +42,8 @@ class EntityRequest(StrictModel):
             raise ValueError("only settle names the ambiguous spoken name")
         if self.pinned is not None and self.operation != "link":
             raise ValueError("only a link accepts a pin flag")
+        if self.exception_to is not None and self.operation != "link":
+            raise ValueError("only a link names the rule its note is an exception to")
         return self
 
 
@@ -83,7 +88,14 @@ def entity_operation(graph: CardGraph, instance: str, request: EntityRequest) ->
     elif request.operation in ("confirm", "drop", "undrop"):
         graph.decide(instance, request.name, request.operation, reason)
     elif request.operation == "link":
-        graph.link(instance, request.name, request.note or "", reason, request.pinned)
+        graph.link(
+            instance,
+            request.name,
+            request.note or "",
+            reason,
+            request.pinned,
+            request.exception_to,
+        )
     elif request.operation in ("pin", "unpin"):
         graph.pin(instance, request.name, request.note or "", reason, request.operation == "pin")
     elif request.operation == "settle":

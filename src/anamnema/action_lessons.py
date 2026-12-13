@@ -27,6 +27,8 @@ from anamnema.concepts import (
     load_vocabulary,
 )
 from anamnema.condition_judge import ConditionCheck
+from anamnema.entity_link_graph import EntityLinkGraph
+from anamnema.entity_link_policy import entity_link_policy
 from anamnema.graph_store import GraphStore
 from anamnema.lesson_graph import LessonGraph, LessonPending
 from anamnema.lesson_models import REVIEWED
@@ -36,6 +38,7 @@ from anamnema.lesson_roads import LessonRoads, in_turns_of
 from anamnema.lesson_rules import fitting
 from anamnema.lesson_search import LessonSearch
 from anamnema.memory_models import MemoryInputError
+from anamnema.mention_cards import mentioned
 from anamnema.search_services import CPUEncoder
 from anamnema.setup_config import StrictModel, load_policy
 
@@ -145,7 +148,45 @@ class ActionLessons:
         always = self._by_rules(instance, tool, target, cwd) if tool and target else []
         # Every concept reached counts once when its advice came.
         advised = reached if any(item.get("via") for item in found) else []
+        self._exceptions(instance, action, found + always)
         return {"lessons": found, "always": always, "fired": fired, "advised": advised}
+
+    def _exceptions(self, instance: str, action: str, items: list[dict[str, Any]]) -> None:
+        """Beside each lesson, the notes on the cards of the entities this action names that are
+        that lesson's exception for them (``entities --link --exception-to``); a lesson delivered
+        for any other entity comes unchanged."""
+        if not items:
+            return
+        s = self.store.settings
+        rows = self.store.read(
+            f"MATCH (n:{s.note_label} {{instance:$instance}})-[r:ABOUT_ENTITY]->"
+            f"(e:{s.entity_label} {{instance:$instance}}) "
+            "WHERE r.exception_to IN $ids AND e.status<>'dropped' AND n.status='active' "
+            "AND NOT coalesce(n.wrong_open,false) "
+            "RETURN r.exception_to AS lesson,e.name AS name,e.aliases AS aliases,"
+            "e.status AS status,e.type AS type,n.note_id AS note,n.text AS text "
+            "ORDER BY e.name,n.note_id",
+            instance=instance,
+            ids=[str(item["id"]) for item in items],
+        )
+        if not rows:
+            return
+        # Which entity the action names is read against every live entity, as a card mention
+        # is: a name two entities share names neither, and only the entity named for sure
+        # brings its exceptions.
+        policy = entity_link_policy()
+        roster = [
+            entity.model_dump() for entity in EntityLinkGraph(self.store, policy).roster(instance)
+        ]
+        named = set(mentioned(action, roster, frozenset(policy.uncarded_types))[0])
+        for item in items:
+            told = [
+                {"entity": row["name"], "note": row["note"], "text": row["text"]}
+                for row in rows
+                if row["lesson"] == item["id"] and row["name"] in named
+            ]
+            if told:
+                item["exceptions"] = told
 
     def _ranked(self, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """By severity in the configured order, then real events, then nearness, then id; the
