@@ -82,6 +82,13 @@ def hook_bound(args: argparse.Namespace) -> int:
     """The input bound of the hook this command runs, from its own policy; an unreadable
     policy gives the packaged bound, and the hook then reports the policy itself."""
     from anamnema.action_hook import action_hook_policy
+
+    if args.command == "action-hook":
+        try:
+            return action_hook_policy(getattr(args, "action_policy", None)).max_input_bytes
+        except SetupError:
+            return action_hook_policy(None).max_input_bytes
+
     from anamnema.recall_hook import recall_policy
     from anamnema.result_hook import result_hook_policy
     from anamnema.turn_review import turn_review_policy
@@ -89,7 +96,6 @@ def hook_bound(args: argparse.Namespace) -> int:
 
     loaders: dict[str, tuple[Callable[[Path | None], Any], str]] = {
         "recall-hook": (recall_policy, "recall_policy"),
-        "action-hook": (action_hook_policy, "action_policy"),
         "result-hook": (result_hook_policy, "result_policy"),
         "window-hook": (window_hook_policy, "window_policy"),
         "review-hook": (turn_review_policy, "review_policy"),

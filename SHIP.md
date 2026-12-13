@@ -66,9 +66,11 @@ Where the full gate runs: a commit on a personal branch gets
 only focused checks: ruff, format and pyright on the touched files, and the tests
 of the touched modules with their coverage. `kin-commit merge` into `development`
 runs the same focused gate on what the branch changed (`tools/gate.py --changed
-origin/development`: a one-line change would otherwise cost a nine-minute full
-run). A change to `pyproject.toml`, `uv.lock`, `tools/` or packaged data under
-`src/` widens it to the full gate. The full gate (`uv run python
+origin/development`). Preview its scope without starting tests by adding
+`--explain`. Source edits select tests through their callers and test helpers.
+A console-target-only edit checks the installed launcher and affected tests;
+a layer-baseline reduction runs its checker. Dependency, fixture, checker, and
+unmapped changes widen to the full gate. The full gate (`uv run python
 tools/gate.py`, about nine minutes) runs once on `development` before
 `kin-commit promote --line staging`, which runs no gate of its own, and its result
 goes in the release evidence.

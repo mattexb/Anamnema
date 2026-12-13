@@ -3,7 +3,6 @@
 from typing import Any
 
 from anamnema.archive_models import digest
-from anamnema.graph_store import MemoryDenied
 from anamnema.lesson_evidence import Episode, event_count, vote
 from anamnema.lesson_gate import admitted, system_here
 from anamnema.lesson_graph import LessonGraph
@@ -22,8 +21,23 @@ class LessonReader:
     ) -> dict[str, Any]:
         """Explicit reads retain lesson history; admission describes whether it may be delivered."""
         result = self.graph.get(instance, identity, current=not historical)
-        episodes = [self._evidence(instance, item) for item in result["episodes"]]
-        against = [self._evidence(instance, item) for item in result.get("against", [])]
+        evidence = result["episodes"]
+        counters = result.get("against", [])
+        store = self.graph.store
+        identities = {item["note"] for item in [*evidence, *counters]}
+        rows = store.read(
+            "UNWIND $keys AS key "
+            f"MATCH (n:{store.settings.note_label} {{id:key, instance:$instance}}) "
+            "RETURN n.note_id AS id, n.text AS text, n.source_ids AS source_ids, "
+            "n.status AS status, n.wrong_open AS wrong_open, "
+            f"[(n)-[:IN_GROUP]->(g:{store.settings.group_label} {{kind:'project'}}) "
+            "| g.value] AS projects",
+            instance=instance,
+            keys=[digest([instance, identity]) for identity in identities],
+        )
+        notes = {row["id"]: row for row in rows}
+        episodes = [self._evidence(notes.get(item["note"]), item) for item in evidence]
+        against = [self._evidence(notes.get(item["note"]), item) for item in counters]
         standing = [
             Episode(
                 note=item["note"],
@@ -40,9 +54,12 @@ class LessonReader:
         voted = vote(
             {"id": identity, "episodes": episodes, "against": against}, self.policy.unbacked_prefix
         )
-        projects = self._projects(
-            instance, [item["note"] for item in episodes if not item["held_back"]]
-        )
+        projects = [
+            project
+            for item in episodes
+            if not item["held_back"]
+            for project in notes[item["note"]]["projects"] or [None]
+        ]
         allowed = bool(result["valid"]) and result["status"] == "reviewed" and not voted["stopped"]
         allowed = allowed and admitted(
             counts,
@@ -62,10 +79,9 @@ class LessonReader:
             "admitted": allowed,
         }
 
-    def _evidence(self, instance: str, evidence: dict[str, Any]) -> dict[str, Any]:
-        try:
-            note = self.graph.store.note(instance, evidence["note"])
-        except MemoryDenied:
+    @staticmethod
+    def _evidence(note: dict[str, Any] | None, evidence: dict[str, Any]) -> dict[str, Any]:
+        if note is None:
             return {**evidence, "held_back": True, "held_reason": "source note absent"}
         current = digest({field: note[field] for field in NOTE_CONTENT_FIELDS})
         stale = evidence.get("content_token") != current
@@ -75,14 +91,3 @@ class LessonReader:
             "held_back": bool(held),
             "held_reason": "source changed or is not current eligible evidence" if held else "",
         }
-
-    def _projects(self, instance: str, notes: list[str]) -> list[str | None]:
-        s = self.graph.store.settings
-        rows = self.graph.store.read(
-            f"MATCH (n:{s.note_label} {{instance:$instance}}) WHERE n.note_id IN $notes "
-            f"OPTIONAL MATCH (n)-[:IN_GROUP]->(g:{s.group_label} {{kind:'project'}}) "
-            "RETURN g.value AS project",
-            instance=instance,
-            notes=notes,
-        )
-        return [row["project"] for row in rows]

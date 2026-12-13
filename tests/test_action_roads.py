@@ -65,6 +65,12 @@ def test_a_proven_rule_brings_its_lesson_every_time_with_its_routes(lessons: Any
     found = finder.fitting(owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE)
     assert [i["id"] for i in found["always"]] == ["lesson-bg"]
     assert len(found["always"][0]["routes"]) == 1
+    encoder = Encoder()
+    repeat = ActionLessons(graph.store, encoder, lesson_policy()).fitting(
+        owner, "Bash\ncommand: uv run pytest", None, "Bash", GATE, (False, frozenset())
+    )
+    assert repeat["always"] == found["always"]
+    assert encoder.calls == []
     background = {**GATE, "run_in_background": True}
     assert finder.fitting(owner, "x", None, "Bash", background)["always"] == []
     roads.set_rules(owner, "lesson-bg", [RULE])  # unproven: not on the live path

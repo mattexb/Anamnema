@@ -11,6 +11,7 @@ dropped lessons that applied (lesson-delivery fix, 2026-11-27). The candidate bo
 limits the vector search; the hook's byte budget bounds what reaches the session.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -114,23 +115,28 @@ class ActionLessons:
         """
         if not action.strip() or len(action) > self.policy.max_action_characters:
             raise MemoryInputError("action violates configured lesson limit")
-        vector = self.encoder.encode([action], passage=False)[0]
+        vector = None
         # A target already met in this context window brings only its rule lessons.
-        near = (
-            LessonSearch(self.store).scored(instance, vector, self.policy.candidates)
-            if road[0] and self.policy.near_road
-            else []
-        )
+        near = []
+        if road[0] and self.policy.near_road:
+            vector = self.encoder.encode([action], passage=False)[0]
+            near = LessonSearch(self.store).scored(instance, vector, self.policy.candidates)
         found = self._admitted_near(instance, near, cwd)
         target = target_of(tool, tool_input or {}, cwd) if tool else None
         fired: list[str] = []
         reached: list[str] = []
         if tool and target is not None and road[0]:
-            near_vector = (
-                self.encoder.encode([target.query(self.policy.query_characters)], passage=False)[0]
-                if self.policy.query_characters
-                else vector
-            )
+
+            def near_vector() -> tuple[float, ...]:
+                if not self.policy.query_characters and vector is not None:
+                    return vector
+                query = (
+                    target.query(self.policy.query_characters)
+                    if self.policy.query_characters
+                    else action
+                )
+                return self.encoder.encode([query], passage=False)[0]
+
             concept_lessons, fired, reached = self._by_concepts(
                 instance, (tool, target, cwd), near_vector, {f["id"] for f in found}, road[1]
             )
@@ -189,7 +195,7 @@ class ActionLessons:
         self,
         instance: str,
         action: tuple[str, Any, str | None],
-        vector: tuple[float, ...],
+        vector: Callable[[], tuple[float, ...]],
         known: set[str],
         spent: frozenset[str],
     ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
@@ -215,7 +221,7 @@ class ActionLessons:
             done = f"{tool}: {target.description or target.command or target.file}"
             self.concepts.fired(instance, unconfirmed, done)
         reached -= set(unconfirmed)
-        found = self._concept_lessons(instance, reached, vector, cwd, known)
+        found = self._concept_lessons(instance, reached, vector(), cwd, known) if reached else []
         if self.check is None:
             found = self._unchecked(found)
         return found, unconfirmed, sorted(reached)

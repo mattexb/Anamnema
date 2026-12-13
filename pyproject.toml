@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anamnema"
-version = "0.3.3.dev3"
+version = "0.3.3.dev4"
 description = "Source-linked memory for AI collaborators"
 requires-python = ">=3.14"
 license = "Apache-2.0"
@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.scripts]
-anamnema = "anamnema.cli:main"
+anamnema = "anamnema.entrypoint:main"
 
 [project.optional-dependencies]
 reranker = [
