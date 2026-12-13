@@ -14,7 +14,7 @@ from typing import Any, Self, TextIO, cast
 
 from pydantic import Field, ValidationError, model_validator
 
-from anamnema import compaction_rebuild
+from anamnema import compaction_rebuild, delivery_receipt
 from anamnema.archive_models import canonical, digest
 from anamnema.briefing_change import rebuild_policy
 from anamnema.briefing_files import BriefFiles, brief_file_policy
@@ -226,6 +226,10 @@ def run_briefing_refresh(args: argparse.Namespace, stream: TextIO) -> dict[str, 
     if not delivered and not behind:
         return {}
     context = "\n\n".join([*(str(item["required_read"]) for item in delivered), *behind])
-    return {
+    answer: dict[str, Any] = {
         "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}
     }
+    brought = delivery_receipt.Delivered(
+        other=(("updated briefing", len(delivered)), ("briefing notice", len(behind)))
+    )
+    return delivery_receipt.with_receipt(answer, delivery_receipt.receipt(brought))

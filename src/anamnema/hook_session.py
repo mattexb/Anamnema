@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import Field, ValidationError
 
+from anamnema.delivery_log import RUN_CARDS
 from anamnema.file_lock import posix_lock
 from anamnema.setup_config import SetupError, StrictModel
 
@@ -262,6 +263,9 @@ def record_cards(
     with _locked(path):
         current = load_session(path)
         new = [name for name in brought if name not in current.entity_cards]
+        counted = RUN_CARDS.get()
+        if counted is not None:
+            counted.extend(new)
         state = current.model_copy(
             update={
                 "entity_cards": (*current.entity_cards, *new),

@@ -17,7 +17,7 @@ from typing import Any, Literal, TextIO, cast
 
 from pydantic import Field, JsonValue
 
-from anamnema import action_hook, recall_hook
+from anamnema import action_hook, delivery_receipt, recall_hook
 from anamnema.delivery_log import RESULT_CHANNEL, record_delivery
 from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import (
@@ -221,13 +221,17 @@ def run_result(
     policy: ResultHookPolicy,
     ask: Fetch = recall_hook.fetch,
 ) -> dict[str, Any]:
-    """Native output: context, nothing, or a visible non-blocking notice on failure."""
+    """Native output: context, nothing, or a visible non-blocking notice on failure; first the
+    receipt the hook before this call held for it."""
+    held: str | None = None
     try:
         payload = recall_hook.read_hook_input(stream, policy.max_input_bytes)
+        held = _held_receipt(payload, deployment, policy)
         found = failure_of(payload, deployment, policy)
         if found is None:
-            return {}
+            return _first(held, {})
         failure, path, failed = found
+        before = delivery_receipt.mark(path)
         service = load_service(deployment.service_config)
         url = service.bind.url(service.search_path)
         bearer = recall_hook.service_bearer(deployment, service)
@@ -243,11 +247,36 @@ def run_result(
         event = str(cast(dict[str, Any], payload)[policy.native_fields["event"]])
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"result ERROR: {exc}", file=sys.stderr)
-        return {"systemMessage": f"Memory notes after this tool skipped: {exc}"}
+        return _first(held, {"systemMessage": f"Memory notes after this tool skipped: {exc}"})
     print("result SUCCESS", file=sys.stderr)
     if not context:
-        return {}
-    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}
+        return _first(held, {})
+    answer: dict[str, Any] = {
+        "hookSpecificOutput": {"hookEventName": event, "additionalContext": context}
+    }
+    found_now = delivery_receipt.since(path, before)
+    return _first(held, delivery_receipt.with_receipt(answer, delivery_receipt.receipt(found_now)))
+
+
+def _held_receipt(
+    payload: object, deployment: RecallDeployment, policy: ResultHookPolicy
+) -> str | None:
+    """The receipt the hook before this tool call held for it, taken; None without one."""
+    if not isinstance(payload, dict) or not deployment.state_dir:
+        return None
+    data = cast(dict[str, Any], payload)
+    if not recall_hook.in_session_folder(data.get(policy.native_fields["cwd"])):
+        return None
+    path = state_path(deployment.state_dir, data.get(policy.native_fields["session"]))
+    return delivery_receipt.release(path, str(data.get("tool_use_id") or ""))
+
+
+def _first(held: str | None, answer: dict[str, Any]) -> dict[str, Any]:
+    """``answer`` with the held receipt as the first line of its visible message."""
+    if held is None:
+        return answer
+    told = answer.get("systemMessage")
+    return {**answer, "systemMessage": f"{held}\n{told}" if told else held}
 
 
 def _advisor(

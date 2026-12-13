@@ -89,6 +89,9 @@ def named_in(text: str, bodies: dict[str, str], unread: list[str], count: int) -
 class Carry:
     """One session's carry-over: the stack its briefings are held in and how to embed."""
 
+    # The held briefings shown as a title line only: context without a delivery row.
+    titles = 0
+
     def __init__(
         self, roots: tuple[Path, Path, Path], instance: str, session: str, embed: Embed
     ) -> None:
@@ -155,6 +158,7 @@ class Carry:
             if e.name in unread
         ]
         loaded_line = "Briefing {name} ({question}) came back after the compaction: read it."
+        self.titles += len(lines)
         return [*self.deliver(loaded, loaded_line), *lines]
 
     def reached_now(

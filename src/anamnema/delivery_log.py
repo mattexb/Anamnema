@@ -7,6 +7,7 @@ is never judged against an answer that had nothing to do with it. Store-free, fo
 import json
 import os
 from collections.abc import Sequence
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -15,6 +16,11 @@ PROMPT_CHANNEL = "prompt"
 ACTION_CHANNEL = "action"
 RESULT_CHANNEL = "result"
 BRIEFING_CHANNEL = "briefing"
+# The hook run in this process, when one counts what it delivers (delivery_receipt): each row it
+# writes carries the run's id and each card it brings is named in its list, so two runs of one
+# session that overlap never count each other's work.
+RUN: ContextVar[str | None] = ContextVar("anamnema_delivery_run", default=None)
+RUN_CARDS: ContextVar[list[str] | None] = ContextVar("anamnema_delivery_run_cards", default=None)
 
 
 def delivery_path(state_path: Path) -> Path:
@@ -42,6 +48,7 @@ def record_delivery(
         "notes": list(notes),
         "faded": list(faded),
         **{key: value for key, value in extra.items() if value},
+        **({"run": run} if (run := RUN.get()) else {}),
         "at": datetime.now(UTC).isoformat(),
     }
     path = delivery_path(state_path)
