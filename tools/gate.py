@@ -66,8 +66,18 @@ def focused(
     if baseline in files and base and (root / baseline).is_file():
         old = json.loads(_git("show", f"{fork_point(base)}:{baseline}"))
         new = json.loads((root / baseline).read_text())
-        if any(type(n) is not int or n < 0 or n > old.get(k, 0) for k, n in new.items()):
-            raise ValueError("layers baseline increased or invalid")
+        # Moves git detects one-to-one (-M, never copies): status R, old path, new path.
+        listed = iter(_git("diff", "-M", "--name-status", "-z", fork_point(base)).split("\0"))
+        moves: dict[str, str] = {}
+        for status in listed:
+            if status.startswith("R"):
+                source = next(listed)
+                moves[next(listed)] = source
+            elif status:
+                next(listed)
+        refusal = gate_scope.baseline_refusal(old, new, moves)
+        if refusal:
+            raise ValueError(f"layers baseline {refusal}")
         print("gate: layers baseline: checked by the layers ratchet", flush=True)
         files = [path for path in files if path != baseline]
     for path in files:
