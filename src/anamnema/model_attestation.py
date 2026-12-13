@@ -6,15 +6,17 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from anamnema.archive_models import canonical
-from anamnema.setup_config import Endpoint, Nonempty, SetupError, StrictModel
+from anamnema.setup_config import Endpoint, Nonempty, RemoteEndpoint, SetupError, StrictModel
+
+LOOPBACK = frozenset(("127.0.0.1", "::1", "localhost"))
 
 
 class RemoteModelAttestation(StrictModel):
     schema_version: Literal[1]
     verification: Literal["operator-attested-remote"]
-    transport: Literal["ssh-loopback"]
-    ssh_host_key_sha256: Annotated[str, Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")]
-    endpoint: Endpoint
+    transport: Literal["ssh-loopback", "https"]
+    ssh_host_key_sha256: Annotated[str, Field(pattern=r"^SHA256:[A-Za-z0-9+/]{43}$")] | None = None
+    endpoint: Endpoint | RemoteEndpoint
     model_path: Nonempty
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     alias: Nonempty
@@ -33,6 +35,11 @@ class RemoteModelAttestation(StrictModel):
             raise ValueError("remote model path must be explicit and absolute")
         if self.build in (None, "", {}, []) or type(context) is not int or context <= 0:
             raise ValueError("remote attestation needs build and generation context")
+        tunnel = self.transport == "ssh-loopback"
+        if tunnel != (self.ssh_host_key_sha256 is not None) or (
+            tunnel and self.endpoint.host not in LOOPBACK
+        ):
+            raise ValueError("an SSH tunnel names its loopback end and host key; HTTPS neither")
         canonical(self.build)
         canonical(self.generation)
         return self

@@ -78,6 +78,15 @@ class Endpoint(StrictModel):
     port: Port
 
 
+class RemoteEndpoint(StrictModel):
+    """A host name or IPv4 address and a port, without scheme, path or credentials."""
+
+    host: Annotated[
+        str, Field(max_length=253, pattern=r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+    ]
+    port: Port
+
+
 class Services(StrictModel):
     """Independent services in the single-machine architecture."""
 
