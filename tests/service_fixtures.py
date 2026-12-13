@@ -13,13 +13,11 @@ import time
 from typing import Any, cast
 
 import uvicorn
+from service_cleanup import RUNNING, START_SECONDS, THREADS
 
 from anamnema.service_config import ServiceSettings, load_service
 
 SERVICE_ENTRY = ("service/local", "token")
-RUNNING: list[uvicorn.Server] = []
-THREADS: list[threading.Thread] = []
-START_SECONDS = 10.0
 
 
 def free_port() -> int:
@@ -48,14 +46,6 @@ def serve_app(app: Any, port: int) -> None:
             raise RuntimeError("memory service fixture did not start")
         time.sleep(0.02)
     RUNNING.append(server)
-
-
-def stop_all() -> None:
-    """Stop every service and wait until each has closed its stores."""
-    while RUNNING:
-        RUNNING.pop().should_exit = True
-    while THREADS:
-        THREADS.pop().join(START_SECONDS)
 
 
 def serve_cli(argv: list[str], port: int) -> None:

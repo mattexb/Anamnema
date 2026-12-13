@@ -3,7 +3,7 @@
 With no argument it is the full gate. With ``--changed <base>`` (git-lines.json, integration.gate)
 it checks only what the branch changed against ``base``: ruff, format and pyright on the touched
 Python files, and the tests of the touched modules with their coverage. A change it cannot map to
-modules (the project files, tools/, packaged data) runs the full gate. The full gate runs again
+modules or a known checker runs the full gate. The full gate runs
 before ``kin-commit promote`` (SHIP.md, Gates).
 
 It stops at the first failing check and exits with its code, so a red gate leaves the line
@@ -15,12 +15,15 @@ import json
 import re
 import sys
 import tempfile
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
+from subprocess import CalledProcessError
 
 from anamnema import process_start
 
 sys.path.insert(0, str(Path(__file__).parent))
+import gate_scope  # noqa: E402
 import layers  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import style_check  # noqa: E402 - a sibling tool, found once tools/ is on the path
@@ -33,7 +36,6 @@ FULL = (
 )
 SOURCE = "src/"
 TESTS = "tests/"
-WIDENING = ("pyproject.toml", "uv.lock", "tools/", "packages/")
 
 
 def _git(*arguments: str) -> str:
@@ -48,49 +50,81 @@ def fork_point(base: str) -> str:
 
 
 def changed_files(base: str) -> list[str]:
-    """The files the branch changed since it left ``base``, deletions left out."""
-    listed = _git("diff", "--name-only", "--diff-filter=d", fork_point(base))
-    return [line for line in listed.splitlines() if line]
+    """Include removed, renamed and untracked paths so scope cannot disappear."""
+    listed = _git("diff", "--no-renames", "--name-only", "-z", fork_point(base))
+    extra = _git("ls-files", "--others", "--exclude-standard", "-z")
+    return sorted(set((listed + extra).split("\0")) - {""})
 
 
-def module_of(path: str) -> str:
-    """``src/anamnema/a/b.py`` as ``anamnema.a.b``."""
-    return path.removeprefix(SOURCE).removesuffix(".py").replace("/", ".")
-
-
-def imports(text: str, module: str) -> bool:
-    """Whether a test file's text imports ``module``, by its dotted name or from its package."""
-    if re.search(rf"\b{re.escape(module)}\b", text):
-        return True
-    parent, _, leaf = module.rpartition(".")
-    return bool(re.search(rf"from {re.escape(parent)} import [^\n]*\b{re.escape(leaf)}\b", text))
-
-
-def focused(files: Sequence[str], root: Path) -> list[tuple[str, ...]] | None:
+def focused(
+    files: Sequence[str], root: Path, base: str | None = None
+) -> list[tuple[str, ...]] | None:
     """The checks for ``files``; None when a change needs the full gate."""
-    if any(path.startswith(WIDENING) for path in files):
-        return None
-    if any(path.startswith(SOURCE) and not path.endswith(".py") for path in files):
-        return None
+    seeds: set[str] = set()
+    extra: list[tuple[str, ...]] = []
+    baseline = "tools/layers_baseline.json"
+    if baseline in files and base and (root / baseline).is_file():
+        old = json.loads(_git("show", f"{fork_point(base)}:{baseline}"))
+        new = json.loads((root / baseline).read_text())
+        if any(type(n) is not int or n < 0 or n > old.get(k, 0) for k, n in new.items()):
+            raise ValueError("layers baseline increased or invalid")
+        print("gate: layers baseline: checked by the layers ratchet", flush=True)
+        files = [path for path in files if path != baseline]
+    for path in files:
+        if path == "pyproject.toml" and base and (root / path).is_file():
+            try:
+                targets = gate_scope.script_targets(
+                    _git("show", f"{fork_point(base)}:{path}"), (root / path).read_text()
+                )
+            except CalledProcessError, tomllib.TOMLDecodeError:
+                targets = None
+            if targets is not None:
+                print(
+                    "gate: manifest: installed launcher checks"
+                    if targets
+                    else "gate: manifest: metadata unchanged",
+                    flush=True,
+                )
+                seeds.update(targets)
+                if targets:
+                    # Check the real installed launcher, including its import target.
+                    extra += [("python", "tools/check_launcher.py"), ("anamnema", "--help")]
+                continue
+        if (path.endswith(".md") and not path.startswith((SOURCE, "packages/"))) or path in {
+            "LICENSE",
+            "NOTICE",
+        }:
+            continue
+        if (
+            not path.startswith((SOURCE, TESTS))
+            or not path.endswith(".py")
+            or not (root / path).is_file()
+            or Path(path).name == "conftest.py"
+        ):
+            print(f"gate: full: cannot bound the impact of {path}", flush=True)
+            return None
     python = [path for path in files if path.endswith(".py") and path.startswith((SOURCE, TESTS))]
-    if not python:
-        return []
+    if not python and not seeds:
+        return extra
     sources = [path for path in python if path.startswith(SOURCE)]
-    modules = [module_of(path) for path in sources]
-    tests = sorted(
-        {path for path in python if path.startswith(TESTS)}
-        | {
-            str(test.relative_to(root))
-            for test in (root / TESTS).rglob("test_*.py")
-            if any(imports(test.read_text(encoding="utf-8"), module) for module in modules)
-        }
+    wrapper = "src/anamnema/__main__.py"
+    if wrapper in python:
+        seeds.add("anamnema.cli")
+    tests = gate_scope.affected(root, [p for p in python if p != wrapper], seeds)
+    if tests is None:
+        print("gate: full: shared fixture or unmapped test dependency", flush=True)
+        return None
+    checks: list[tuple[str, ...]] = extra + (
+        [
+            ("ruff", "check", *python),
+            ("ruff", "format", "--check", *python),
+            ("pyright", *sources) if sources else ("pyright", "--version"),
+        ]
+        if python
+        else []
     )
-    checks: list[tuple[str, ...]] = [
-        ("ruff", "check", *python),
-        ("ruff", "format", "--check", *python),
-        ("pyright", *sources) if sources else ("pyright", "--version"),
-    ]
     if tests:
+        print(f"gate: {len(tests)} affected test files (changed modules and callers)", flush=True)
         checks.append(
             (
                 "pytest",
@@ -102,12 +136,18 @@ def focused(files: Sequence[str], root: Path) -> list[tuple[str, ...]] | None:
                 *tests,
             )
         )
+    if wrapper in python:
+        checks.append(("coverage", "run", "--append", "-m", "anamnema", "--help"))
     return checks
 
 
 def added_lines(base: str, path: str) -> set[int]:
     """The line numbers ``path`` gained or changed since the branch left ``base``."""
     diff = _git("diff", "-U0", fork_point(base), "--", path)
+    if not diff and path in _git(
+        "ls-files", "--others", "--exclude-standard", "-z", "--", path
+    ).split("\0"):
+        return set(range(1, len(Path(path).read_text().splitlines()) + 1))
     lines: set[int] = set()
     for start, count in re.findall(r"^@@ [^+]*\+(\d+)(?:,(\d+))? @@", diff, re.MULTILINE):
         first = int(start)
@@ -221,7 +261,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     """The focused gate for ``--changed <base>``, otherwise the full one."""
     parser = argparse.ArgumentParser(prog="gate")
     parser.add_argument("--changed", metavar="BASE", help="check only what changed since BASE")
+    parser.add_argument(
+        "--explain", action="store_true", help="print the selected checks without running them"
+    )
     arguments = parser.parse_args(argv)
+    if arguments.explain:
+        files = changed_files(arguments.changed) if arguments.changed else []
+        checks = focused(files, Path.cwd(), arguments.changed) if arguments.changed else None
+        print("gate: public names, style and layers")
+        for check in FULL if checks is None else checks:
+            print("gate:", " ".join(check))
+        return 0
     if code := abstract(arguments.changed, Path.cwd()):
         return code
     if code := styled(Path.cwd()):
@@ -231,7 +281,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.changed is None:
         return run(FULL)
     files = changed_files(arguments.changed)
-    checks = focused(files, Path.cwd())
+    checks = focused(files, Path.cwd(), arguments.changed)
     if checks is None:
         print("gate: the change reaches the project files; running the full gate", flush=True)
         return run(FULL)
