@@ -15,7 +15,6 @@ on an allowed call): the lessons' receipt is then held for that call, by its id,
 after the tool shows it under the same call.
 """
 
-import fcntl
 import json
 import os
 import uuid
@@ -33,6 +32,7 @@ from anamnema.delivery_log import (
     logged,
     row_ids,
 )
+from anamnema.file_lock import posix_lock
 
 OPENING = "memory: brought "
 SEPARATOR = ", "
@@ -109,6 +109,7 @@ def _held(path: Path, create: bool) -> Generator[dict[str, str]]:
     """The session's held receipts by call id, read and written back under a lock; private.
     Without ``create`` a session that never held one has no file, and none is made."""
     held_path = path.with_name(path.name.removesuffix(".recall.json") + HELD_SUFFIX)
+    fcntl = posix_lock("holding a delivery receipt")
     descriptor = os.open(held_path, os.O_RDWR | (os.O_CREAT if create else 0), 0o600)
     with os.fdopen(descriptor, "r+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)

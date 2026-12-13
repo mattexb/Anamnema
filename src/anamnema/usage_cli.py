@@ -85,7 +85,7 @@ def hook_bound(args: argparse.Namespace) -> int:
 
     if args.command == "action-hook":
         try:
-            return action_hook_policy(args.action_policy).max_input_bytes
+            return action_hook_policy(getattr(args, "action_policy", None)).max_input_bytes
         except SetupError:
             return action_hook_policy(None).max_input_bytes
 
