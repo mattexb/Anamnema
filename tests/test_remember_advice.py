@@ -1,12 +1,18 @@
 """``remember`` through the service: a stored advice note is linked to its activities and placed
-in a lesson at once, each step a model job on the service under an id drawn from the remember
-request's; a step that cannot run leaves the note stored and says how to finish."""
+in a lesson by the same command finishing in the background, each step a model job on the service
+under an id drawn from the remember request's; a step that cannot run leaves the note stored and
+says how to finish."""
 
 import argparse
+import sys
+from pathlib import Path
 from typing import Any, cast
+from unittest.mock import Mock
 
+import pytest
 from service_fixtures import free_port, service_settings
 
+from anamnema import remember_background
 from anamnema.memory_client import NoRecord, Unresolved, Write
 from anamnema.remote_cli import run_remote
 from anamnema.setup_config import SetupError
@@ -60,6 +66,34 @@ def args(kind: str, **fields: Any) -> argparse.Namespace:
 
 
 STORED = {"state": "stored", "note": "n1", "link_step": CHAIN, "lesson_step": CHAIN}
+# The model steps run in the finishing run; a first send leaves them to it in the background.
+FINISHING = {"request_id": "rem3", "finish": True}
+
+
+def test_a_first_send_stores_the_note_and_leaves_the_steps_to_a_background_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = Mock()
+    monkeypatch.setattr(remember_background.process_start, "start", start)
+    monkeypatch.setattr(sys, "argv", ["anamnema", "remember", "--kind", "rule", "--text", "x"])
+    client = Client(STORED)
+    done = run_remote(args("rule"), cast(Any, client))
+    assert [path for path, _, _ in client.writes] == [client.service.remember_command_path]
+    assert done["lesson_step"] == CHAIN and done["note"] == "n1"  # the service answer only
+    request = done["request_id"]
+    (command,) = [call.args[0] for call in start.call_args_list]
+    assert command == [sys.executable, "-m", "anamnema", "remember", "--kind", "rule"] + [
+        "--text",
+        "x",
+        "--request-id",
+        request,
+        "--finish",
+    ]
+    steps = done["advice_steps"]
+    assert steps["state"] == "running in the background"
+    log = Path(steps["log"])
+    assert log.name == f"{request}.log" and log.stat().st_mode & 0o777 == 0o600
+    assert steps["again"].endswith(f"--request-id {request} --finish")
 
 
 def test_advice_is_linked_and_placed_on_the_service_under_ids_drawn_from_its_request() -> None:
@@ -87,7 +121,7 @@ def test_a_refused_step_is_read_then_given_the_one_way_on_from_its_state() -> No
     id. No answer to the lookup either: look it up first. Stored: its result."""
     lesson_path = service_settings("o", 1).lesson_build_path
     client = Client(STORED, refuse=(lesson_path,))
-    done = run_remote(args("rule"), cast(Any, client))
+    done = run_remote(args("rule", **FINISHING), cast(Any, client))
     assert done["note"] == "n1" and done["link_step"]["status"] == "complete"
     step = done["lesson_step"]
     assert (step["done"], step["state"]) == (False, "not_accepted")
@@ -95,7 +129,7 @@ def test_a_refused_step_is_read_then_given_the_one_way_on_from_its_state() -> No
     accepted = Client(STORED, refuse=(lesson_path,))
     accepted.after = lambda _: {"state": "accepted", "parts_saved": 0, "parts": 1}
 
-    step = run_remote(args("rule"), cast(Any, _answering(accepted)))["lesson_step"]
+    step = run_remote(args("rule", **FINISHING), cast(Any, _answering(accepted)))["lesson_step"]
     assert step["state"] == "accepted"
     assert step["next"] == (
         f"finish it: anamnema build-lessons --instance owner --note n1 "
@@ -103,12 +137,12 @@ def test_a_refused_step_is_read_then_given_the_one_way_on_from_its_state() -> No
     )
     silent = Client(STORED, refuse=(lesson_path,))
     silent.after = lambda _: Unresolved("lookup gave no outcome (answer lost)")
-    step = run_remote(args("rule"), cast(Any, silent))["lesson_step"]
+    step = run_remote(args("rule", **FINISHING), cast(Any, silent))["lesson_step"]
     assert step["state"] == "unknown" and step["next"].startswith("look it up first:")
     assert not step["next"].endswith("--finish")
     stored = Client(STORED, refuse=(lesson_path,))
     stored.after = lambda _: {"state": "stored", "result": {"status": "complete"}}
-    step = run_remote(args("rule"), cast(Any, _answering(stored)))["lesson_step"]
+    step = run_remote(args("rule", **FINISHING), cast(Any, _answering(stored)))["lesson_step"]
     assert step["status"] == "complete" and step["replayed"]
 
 
@@ -142,7 +176,7 @@ def test_a_lookup_answer_without_a_known_state_leaves_the_step_unknown() -> None
     for odd in ({}, {"state": "lost"}, {"state": "stored", "result": "pages"}, {"state": None}):
         client = Client(STORED, refuse=(lesson_path,))
         client.after = lambda _, odd=odd: odd
-        done = run_remote(args("rule"), cast(Any, _answering(client)))
+        done = run_remote(args("rule", **FINISHING), cast(Any, _answering(client)))
         step = done["lesson_step"]
         assert done["note"] == "n1"
         assert step["state"] == "unknown" and step["next"].startswith("look it up first:"), odd

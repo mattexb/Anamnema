@@ -1,17 +1,21 @@
 """``remember`` through the real command line and ``anamnema serve``, the client holding no
-model: a stored advice note is linked and placed on the service's models; an interrupted lesson
-step is finished by the command its answer prints, and replaying the parent adds nothing; a
-step the service refuses before accepting it runs once the model is there, by the parent."""
+model: a stored advice note is linked and placed on the service's models, by the same command
+finishing in the background; an interrupted lesson step is finished by the command its answer
+prints, and replaying the parent adds nothing; a step the service refuses before accepting it
+runs once the model is there, by the parent."""
 
 import json
 import shlex
 from typing import Any
+from unittest.mock import Mock
 
+import pytest
 from extraction_fixtures import completion
 from test_lesson_workflow import answer as lesson_answer
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
 
+from anamnema import remember_background
 from anamnema.cli import main
 from anamnema.lesson_policy import lesson_policy
 
@@ -47,6 +51,20 @@ def run(argv: list[str], capsys: Any) -> dict[str, Any]:
     return json.loads(capsys.readouterr().out)
 
 
+def background(argv: list[str], capsys: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A first send stores the note and starts its finishing run; that run, the same command
+    with the request id and ``--finish``, is run here in its place and its answer returned."""
+    start = Mock()
+    monkeypatch.setattr(remember_background.process_start, "start", start)
+    monkeypatch.setattr("sys.argv", ["anamnema", *argv])
+    first = run(argv, capsys)
+    assert first["state"] == "stored"
+    assert first["advice_steps"]["state"] == "running in the background"
+    (command,) = [call.args[0] for call in start.call_args_list]
+    assert command[3:] == [*argv, "--request-id", first["request_id"], "--finish"]
+    return run(command[3:], capsys)
+
+
 def effects(memory_workflow: Any, note: str) -> tuple[int, int]:
     """How many concept links and lesson episodes the note has."""
     _, _, engine, *_ = memory_workflow
@@ -70,12 +88,16 @@ def printed(command: str, extra: list[str]) -> list[str]:
 
 
 def test_an_advice_note_is_linked_and_placed_and_an_interrupted_step_finished_once(
-    memory_workflow: Any, model_service: Any, tmp_path: Any, capsys: Any
+    memory_workflow: Any,
+    model_service: Any,
+    tmp_path: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     both = options(memory_workflow, model_service, tmp_path, models=True)
     model_service.chat_replies.append(completion(json.dumps(LINK)))
     model_service.chat_replies.append(completion("not json"))  # the lesson call is cut short
-    done = run([*REMEMBER, *both], capsys)
+    done = background([*REMEMBER, *both], capsys, monkeypatch)
     note = str(done["note"])
     assert done["state"] == "stored" and done["link_step"]["status"] == "complete"
     step = done["lesson_step"]
@@ -92,11 +114,15 @@ def test_an_advice_note_is_linked_and_placed_and_an_interrupted_step_finished_on
 
 
 def test_a_step_refused_before_it_is_accepted_runs_by_the_parent_once_the_model_is_there(
-    memory_workflow: Any, model_service: Any, tmp_path: Any, capsys: Any
+    memory_workflow: Any,
+    model_service: Any,
+    tmp_path: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     linking = options(memory_workflow, model_service, tmp_path / "a", models=False)
     model_service.chat_replies.append(completion(json.dumps(LINK)))
-    done = run([*REMEMBER, *linking], capsys)
+    done = background([*REMEMBER, *linking], capsys, monkeypatch)
     note, step = str(done["note"]), done["lesson_step"]
     assert step["state"] == "not_accepted" and "no model" in step["reason"]
     assert f"--request-id {done['request_id']} --finish" in step["next"]

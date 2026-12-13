@@ -219,6 +219,14 @@ entry is its own original). It takes its exact facets and is placed in its topic
 by hand, which every relink keeps; the card and lesson steps run on the memory service's own
 models or wait for the finishing chain. A local `--card-model-file` or `--lesson-model-file`
 cannot travel to the service and is refused before anything is sent. A text holding a secret is refused, and nothing is written before every name is known.
+Advice (a failure, principle or rule) is linked to its activities and placed in a
+lesson on the service's models, which takes from seconds to a minute. So the command answers
+once the note is stored, with any refusal shown at once. It then runs the two steps in the
+background as the same command with `--request-id ID --finish`, and the answer's
+`advice_steps.log` names the private file that run writes its answer to, under
+`$XDG_STATE_HOME/anamnema/remember/` (default `~/.local/state`), where the newest 50 are
+kept. Running that same `--finish` command by hand runs the steps in the foreground, and
+running them twice changes nothing.
 
 `anamnema decide --instance ASSISTANT --decision TEXT --for TEXT --risk TEXT [--risk TEXT]...
 --verdict TEXT --holds 0.0-1.0` keeps a challenged decision as one note of kind `decision`: the decision, the strongest case for it, each risk found against it,

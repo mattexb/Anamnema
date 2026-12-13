@@ -1,6 +1,5 @@
 """A fact, failure or principle by hand."""
 
-import json
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -10,6 +9,7 @@ import pytest
 from search_fixtures import SearchHTTP
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
+from test_remember_advice_cli import background
 
 from anamnema.archive_mongo import MongoArchive
 from anamnema.card_graph import CardGraph
@@ -158,7 +158,7 @@ def test_remember_takes_the_lesson_model_file() -> None:
 
 
 def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
-    memory_workflow: Any, tmp_path: Any, capsys: Any
+    memory_workflow: Any, tmp_path: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A model file is refused before anything is sent, so nothing is stored and the same
     entry sent without it makes one note; its lesson placement is asked of the service."""
@@ -179,10 +179,9 @@ def test_a_bad_lesson_model_file_refuses_remember_before_anything_is_written(
     )
     assert manual == 0
     # The same entry without the bad file is stored once: the counts above can see one.
-    assert main([*argv, *options]) == 0
-    # Placement is asked of the service, which has no lesson model here: the note stays
-    # stored and the step says how to finish it.
-    step = json.loads(capsys.readouterr().out)["lesson_step"]
+    # Placement is asked of the service by the finishing run, and the service has no lesson
+    # model here: the note stays stored and the step says how to finish it.
+    step = background([*argv, *options], capsys, monkeypatch)["lesson_step"]
     assert step["done"] is False and "no model" in step["reason"]
     assert step["next"].endswith("--finish") and step["state"] == "not_accepted"
     assert (
