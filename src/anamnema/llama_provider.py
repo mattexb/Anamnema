@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import os
+import ssl
 from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
@@ -16,13 +17,15 @@ from anamnema.extraction_config import ExtractionConfig
 from anamnema.model_attestation import RemoteModelAttestation, read_attestation
 from anamnema.model_provider import Provider
 from anamnema.readiness import ServiceNotReady
-from anamnema.setup_config import Endpoint, SetupError
+from anamnema.setup_config import Endpoint, RemoteEndpoint, SetupError
 
 OBJECT = TypeAdapter(dict[str, JsonValue])
 
 
 class LlamaProvider:
-    """Only the reviewed local native llama.cpp route; no proxy or redirect handling."""
+    """The reviewed llama.cpp route: the local endpoint, or the configured HTTPS model whose
+    certificate and host name are verified before any request (and its bearer) is sent;
+    no proxy or redirect handling."""
 
     def __init__(
         self,
@@ -31,8 +34,14 @@ class LlamaProvider:
         model_file: Path,
         token: str | None = None,
     ) -> None:
-        self.endpoint = endpoint
+        self.endpoint: Endpoint | RemoteEndpoint = config.model_https or endpoint
         self.config = config
+        self._tls: ssl.SSLContext | None = None
+        if config.model_https is not None:
+            try:
+                self._tls = ssl.create_default_context(cafile=config.model_ca_file)
+            except (OSError, ssl.SSLError) as exc:
+                raise SetupError(f"model CA file cannot be loaded ({type(exc).__name__})") from exc
         self._headers = {"Content-Type": "application/json"}
         if token:
             if any(not 33 <= ord(character) <= 126 for character in token):
@@ -43,8 +52,12 @@ class LlamaProvider:
         self._attestation: RemoteModelAttestation | None = None
         if config.model_identity == "operator-attested-remote":
             self._attestation = read_attestation(model_file, config.max_attestation_bytes)
-            if self._attestation.endpoint != endpoint:
-                raise SetupError("remote attestation endpoint differs from the configured tunnel")
+            attested = self._attestation.endpoint
+            if (self._attestation.transport == "https") != (self._tls is not None) or (
+                attested.host,
+                attested.port,
+            ) != (self.endpoint.host, self.endpoint.port):
+                raise SetupError("remote attestation endpoint differs from the configured route")
         self.identity = self._identify(model_file)
         if self._stamp_file() != self._model_stamp:
             raise SetupError("model file changed during provider identification")
@@ -163,8 +176,13 @@ class LlamaProvider:
             raise SetupError("model request is not valid finite JSON") from exc
         if data is not None and len(data) > self.config.max_request_bytes:
             raise SetupError("model request exceeds configured transport bound")
-        connection = http.client.HTTPConnection(
-            self.endpoint.host, self.endpoint.port, timeout=self.config.timeout_seconds
+        target, timeout = self.endpoint, self.config.timeout_seconds
+        connection = (
+            http.client.HTTPSConnection(
+                target.host, target.port, timeout=timeout, context=self._tls
+            )
+            if self._tls is not None
+            else http.client.HTTPConnection(target.host, target.port, timeout=timeout)
         )
         try:
             connection.request(method, path, body=data, headers=self._headers)

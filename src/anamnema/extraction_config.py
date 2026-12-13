@@ -6,7 +6,7 @@ from typing import Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from anamnema.setup_config import Nonempty, StrictModel, load_policy
+from anamnema.setup_config import Nonempty, RemoteEndpoint, StrictModel, load_policy
 
 
 class ExtractionConfig(StrictModel):
@@ -31,6 +31,8 @@ class ExtractionConfig(StrictModel):
     model_keyring_field: Nonempty | None
     model_identity: Literal["local-file", "operator-attested-remote"] = "local-file"
     max_attestation_bytes: int = Field(default=65536, gt=0)
+    model_https: RemoteEndpoint | None = None
+    model_ca_file: Path | None = None
 
     @field_validator("chunks_collection", "attempts_collection")
     @classmethod
@@ -55,6 +57,12 @@ class ExtractionConfig(StrictModel):
             raise ValueError("extraction collections must be distinct")
         if (self.model_keyring_entry is None) != (self.model_keyring_field is None):
             raise ValueError("model credential entry and field must be selected together")
+        if self.model_https is not None and self.model_identity != "operator-attested-remote":
+            raise ValueError("an HTTPS notes model needs operator-attested remote identity")
+        if self.model_ca_file is not None and (
+            self.model_https is None or not self.model_ca_file.is_absolute()
+        ):
+            raise ValueError("a model CA file needs an HTTPS notes model and an absolute path")
         return self
 
 

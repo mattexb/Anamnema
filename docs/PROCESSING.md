@@ -83,6 +83,16 @@ in arguments, logs, saved manifests or reuse identity. Credential-like keys in
 request options are refused. The token is read from the logged-in user's unlocked
 keyring; automated tests use a fixture lookup executable.
 
+A notes model on another machine can also be reached over HTTPS instead of the
+local endpoint: set `model_https` (`host`, `port`; no scheme, path or credentials)
+with `model_identity: "operator-attested-remote"`. The server certificate must
+chain to the system trust store, or, when `model_ca_file` (an absolute path) is
+set, to that file only; the host name is always checked. The connection is
+verified before any request is sent, so an untrusted or wrong-host server never
+receives the bearer. The attestation file then has `transport: "https"`, the same
+`endpoint`, and no `ssh_host_key_sha256`. Certificates and their renewal are the
+operator's, outside Anamnema.
+
 The model file must remain stable, regular and nonsymlink. Its path must match
 the server-reported path; its full hash, build and generation metadata define
 identity. File metadata and server properties are rechecked during execution
