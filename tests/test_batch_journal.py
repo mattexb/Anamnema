@@ -1,4 +1,4 @@
-"""Durable ordered operations foundation, not a claim of a complete nightly pipeline."""
+"""Durable ordered operations foundation, not a claim of a complete finishing pipeline."""
 
 import hashlib
 import json

@@ -28,14 +28,15 @@ from anamnema.claude_install import (
 )
 from anamnema.continuity_config import continuity_config
 from anamnema.database_install import DatabaseInstaller, DatabaseTargets, database_policy
+from anamnema.finish_names import PROFILE_NAMES, RECALL_NAMES, pending, rewrite
+from anamnema.finishing import finishing_config
+from anamnema.finishing_install import FinishingInstaller, finishing_timer_policy, render_finishing
 from anamnema.graph_store import connect_graph
 from anamnema.hook_merge import HookBinding, read_rule
-from anamnema.install_profile import InstallProfile
+from anamnema.install_profile import InstallProfile, install_profile
 from anamnema.judge_config import judge_deployment
 from anamnema.memory_config import load_memory
 from anamnema.native_commands import NativeProbe, NativeRunner
-from anamnema.nightly import nightly_config
-from anamnema.nightly_install import NightlyInstaller, nightly_timer_policy, render_nightly
 from anamnema.package_ledger import AptHistory
 from anamnema.readiness import ServiceNotReady, wait_ready
 from anamnema.recall_hook import recall_binding, recall_deployment, recall_policy
@@ -55,7 +56,9 @@ from anamnema.worker_unit import WorkerUnit, worker_unit_policy
 class NativeInstaller:
     """A failed stage retains its journal and stops dependent stages; no data rollback."""
 
-    def __init__(self, profile: InstallProfile, profile_path: Path) -> None:
+    def __init__(
+        self, profile: InstallProfile, profile_path: Path, *, migrate: bool = False
+    ) -> None:
         if not profile_path.is_absolute():
             raise SetupError("installation profile path must be absolute")
         if platform.system() != "Linux":
@@ -102,7 +105,7 @@ class NativeInstaller:
         self.worker_policy = worker_unit_policy(profile.worker_policy_file)
         self.continuity = continuity_config(profile.continuity_file)
         self.snapshot_worker = worker_config(profile.snapshot_worker_file)
-        self.recall = recall_deployment(profile.recall_deployment_file)
+        self.recall = recall_deployment(profile.recall_deployment_file, migrate=migrate)
         try:
             self.refresh = RefreshDeployment.model_validate_json(
                 profile.refresh_deployment_file.read_bytes()
@@ -111,16 +114,17 @@ class NativeInstaller:
             raise SetupError(
                 "installation briefing refresh deployment cannot be read or validated"
             ) from exc
-        self.nightly = nightly_config(profile.finish_file)
+        self.finishing = finishing_config(profile.finish_file)
         self.hook_policy = claude_hook_policy(profile.hook_policy_file)
         self.hooks = ClaudeHookInstaller(
             profile.claude_settings, profile.state_root / "hooks", self.hook_policy
         )
-        self.timer = NightlyInstaller(
+        self.timer = FinishingInstaller(
             profile.runtime.manager.units_directory,
+            # The folder keeps its 0.2.0 name: it holds the lock older installers also take.
             profile.state_root / "nightly-units",
             profile.runtime.manager.systemctl,
-            nightly_timer_policy(profile.finish_policy_file),
+            finishing_timer_policy(profile.finish_policy_file),
         )
         self.capture_install = capture_installation(
             profile.runtime.runtime.executable,
@@ -140,7 +144,7 @@ class NativeInstaller:
         self._validate_hooks()
         if self.refresh.continuity_config != self.profile.continuity_file:
             raise SetupError("briefing refresh uses a different continuity deployment")
-        self._validate_nightly()
+        self._validate_finishing()
         self._validate_ports()
         self._validate_registry()
 
@@ -153,7 +157,7 @@ class NativeInstaller:
                 self.continuity.instance,
                 self.recall.instance,
                 self.refresh.instance,
-                self.nightly.instance,
+                self.finishing.instance,
             )
         ):
             raise SetupError("installation deployment owners differ")
@@ -176,27 +180,27 @@ class NativeInstaller:
         ):
             raise SetupError("the capture must use the installed execution and memory service")
 
-    def _validate_nightly(self) -> None:
+    def _validate_finishing(self) -> None:
         p, runtime = self.profile, self.profile.runtime.runtime
-        if self.nightly.executable != runtime.executable or any(
+        if self.finishing.executable != runtime.executable or any(
             path != p.runtime.notes_identity_file
             for path in (
-                self.nightly.model_file,
-                self.nightly.card_model_file,
-                self.nightly.lesson_model_file,
+                self.finishing.model_file,
+                self.finishing.card_model_file,
+                self.finishing.lesson_model_file,
             )
         ):
             raise SetupError(
                 "finishing-chain command or notes identity differs from the installed runtime"
             )
-        briefings = self.nightly.briefings
+        briefings = self.finishing.briefings
         if briefings is not None and briefings.service_config not in (None, p.memory_service_file):
             raise SetupError("the briefing stage must compose on the installed memory service")
-        if tuple(self.nightly.common) != self._common():
+        if tuple(self.finishing.common) != self._common():
             raise SetupError("finishing-chain stages must use the installed store configuration")
         if (
-            self.nightly.extraction_config != p.runtime.extraction_file
-            or self.nightly.search_config != runtime.search_file
+            self.finishing.extraction_config != p.runtime.extraction_file
+            or self.finishing.search_config != runtime.search_file
         ):
             raise SetupError(
                 "finishing-chain stages must use the installed execution and search policies"
@@ -225,9 +229,9 @@ class NativeInstaller:
 
     def _validate_registry(self) -> None:
         registries = [self.continuity.registry, self.snapshot_worker.registry]
-        if self.nightly.briefings is not None:
+        if self.finishing.briefings is not None:
             judge = judge_deployment(
-                self.nightly.briefings.judge_config,
+                self.finishing.briefings.judge_config,
                 self.profile.max_profile_bytes,
                 "installed finishing-chain judge configuration is invalid",
             )
@@ -272,8 +276,8 @@ class NativeInstaller:
             )
             if path is not None
         )
-        if self.nightly.briefings is not None:
-            paths.add(self.nightly.briefings.judge_config)
+        if self.finishing.briefings is not None:
+            paths.add(self.finishing.briefings.judge_config)
         policy = batch_policy()
         return {str(path): input_digest(path, policy) for path in sorted(paths)}
 
@@ -371,11 +375,11 @@ class NativeInstaller:
     def _web_chain(self) -> tuple[str, ...]:
         """The arguments a web save passes to the detached extraction and store run.
 
-        The judge is the nightly briefings' judge; with none configured the capture says each
+        The judge is the finishing pass's own judge; with none configured the capture says each
         search waits for ``web-extract``. The store uses the installed notes model as its merge
         model, as the batch store does.
         """
-        briefings = self.nightly.briefings
+        briefings = self.finishing.briefings
         if briefings is None:
             return ()
         p, r = self.profile, self.profile.runtime.runtime
@@ -397,7 +401,9 @@ class NativeInstaller:
 
     def _timer_units(self) -> dict[str, str]:
         p, r = self.profile, self.profile.runtime.runtime
-        return render_nightly(r.executable, p.finish_file, self._common(), r.cwd, self.timer.policy)
+        return render_finishing(
+            r.executable, p.finish_file, self._common(), r.cwd, self.timer.policy
+        )
 
     def plan(self) -> dict[str, object]:
         return {
@@ -627,3 +633,28 @@ class NativeInstaller:
         if result.code:
             raise SetupError("installed finishing-chain timer is not active")
         return {"verified": True}
+
+
+def prepared(path: Path, *, apply: bool) -> tuple[NativeInstaller, dict[str, list[str]]]:
+    """The installer for the profile at ``path``, and the 0.2.0 names each file still holds.
+
+    Every file is read with its old names renamed in memory and every conflict refused first:
+    the profile, its recall deployment and the timer receipt. Only then, with ``apply``, are the
+    profile and the recall deployment rewritten; the receipt is renamed under the installer's
+    lock when its units are next changed. A dry run writes nothing.
+    """
+    installer = NativeInstaller(install_profile(path, migrate=True), path, migrate=True)
+    limit = installer.profile.max_profile_bytes
+    recall = installer.profile.recall_deployment_file
+    renames = {
+        str(path): list(pending(path, PROFILE_NAMES, limit)),
+        str(recall): list(pending(recall, RECALL_NAMES, limit)),
+    }
+    if installer.timer.legacy_pending():
+        renames[str(installer.timer.legacy)] = [installer.timer.receipt.name]
+    renames = {name: keys for name, keys in renames.items() if keys}
+    if not apply or not renames:
+        return installer, renames
+    rewrite(path, PROFILE_NAMES, limit)
+    rewrite(recall, RECALL_NAMES, limit)
+    return NativeInstaller(install_profile(path), path), renames

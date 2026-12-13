@@ -50,11 +50,11 @@ def test_each_line_counts_only_what_came_since_the_one_before(tmp_path: Path) ->
 def test_a_rebuild_is_told_once_and_never_what_came_before_the_line(tmp_path: Path) -> None:
     path = tmp_path / "s1.recall.json"
     save_session(path, SessionState())
-    folder = tmp_path / "nightly" / "rebuilds"
+    folder = tmp_path / "finishing" / "rebuilds"
     folder.mkdir(parents=True)
     record = folder / f"{digest(['aura', 's1'])}.100.json"
     record.write_text(json.dumps({"generation": "100", "status": "running", "members": ["b1"]}))
-    roots = (tmp_path / "nightly", "aura", "s1")
+    roots = (tmp_path / "finishing", "aura", "s1")
     assert owner_line(path, roots, (40_000, 4)) is None  # the first look tells nothing
     record.write_text(json.dumps({"generation": "100", "status": "done", "members": ["b1"]}))
     assert owner_line(path, roots, (40_000, 4)) == "memory: rebuild done"

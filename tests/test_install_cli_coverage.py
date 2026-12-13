@@ -81,7 +81,10 @@ def test_apply_hands_its_consent_and_stop_point_to_the_installer(
             seen.update(allow_downloads=allow_downloads, through=through)
             return {"complete": False}
 
-    monkeypatch.setattr("anamnema.install_cli.NativeInstaller", Recorder)
+    monkeypatch.setattr(
+        "anamnema.install_cli.prepared",
+        lambda path, *, apply: (Recorder(None, path), {"profile.json": ["nightly_file"]}),
+    )
     args = _parser().parse_args(
         [
             "install",
@@ -93,7 +96,7 @@ def test_apply_hands_its_consent_and_stop_point_to_the_installer(
             "services",
         ]
     )
-    assert run_install(args) == {"complete": False}
+    assert run_install(args) == {"complete": False, "renamed": {"profile.json": ["nightly_file"]}}
     assert seen == {
         "path": installation.profile_path,
         "allow_downloads": True,
@@ -114,7 +117,11 @@ def test_an_interrupted_service_install_is_undone_from_the_command_line(
         def __init__(self, profile: Any, path: Path) -> None:
             self.application_units = Units()
 
-    monkeypatch.setattr("anamnema.install_cli.NativeInstaller", Installer)
+    def prepared(path: Path, *, apply: bool) -> tuple[Installer, dict[str, list[str]]]:
+        assert apply is False, "a rollback renames nothing"
+        return Installer(None, path), {}
+
+    monkeypatch.setattr("anamnema.install_cli.prepared", prepared)
     args = _parser().parse_args(
         ["install", "--profile", str(installation.profile_path), "--rollback-services"]
     )

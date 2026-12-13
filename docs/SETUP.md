@@ -544,7 +544,7 @@ The installer refuses a profile that breaks one of these, before it changes anyt
 - Capture and recall `config` equal `runtime.setup_file` and their `archive_config` equals `runtime.archive_file`; capture `memory_config` equals `memory_file` and `search_config` equals `runtime.search_file`; recall `service_config` equals `memory_service_file`; both `cwd` equal `runtime.cwd`.
 - A capture `extraction_config` equals `runtime.extraction_file` and its `service_config` equals `memory_service_file`.
 - Refresh `continuity_config` equals `continuity_file`.
-- Nightly `executable` equals `runtime.executable`; its three model files equal `notes_identity_file`; `common` is exactly `--config <setup> --archive-config <archive> --memory-config <memory>`; `extraction_config` and `search_config` equal the runtime ones; a `briefings.service_config` equals `memory_service_file`.
+- The finishing pass's `executable` equals `runtime.executable`; its three model files equal `notes_identity_file`; `common` is exactly `--config <setup> --archive-config <archive> --memory-config <memory>`; `extraction_config` and `search_config` equal the runtime ones; a `briefings.service_config` equals `memory_service_file`.
 - Six distinct ports.
 - A local notes model: `notes_identity_file` equals `notes.file`, and `notes.credential` equals the extraction keyring selector.
 - The registry rules above.

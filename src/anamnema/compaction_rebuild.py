@@ -21,7 +21,7 @@ from anamnema.briefing_stack import session_state
 from anamnema.private_files import PrivateFiles
 
 if TYPE_CHECKING:
-    from anamnema.nightly import NightlyConfig
+    from anamnema.finishing import FinishingConfig
 
 RUNNING, DONE, FAILED, REPLACED = "running", "done", "failed", "replaced"
 FILES = PrivateFiles(0o700, 0o600, ".rebuild-")
@@ -64,7 +64,7 @@ def update(path: Path, **fields: Any) -> dict[str, Any]:
     return record
 
 
-def begin(config: NightlyConfig, session: str, generation: str) -> dict[str, Any] | None:
+def begin(config: FinishingConfig, session: str, generation: str) -> dict[str, Any] | None:
     """Record a rebuild for this compaction; None when the session holds no briefing, there is
     no briefing stage, or this compaction's rebuild was already recorded."""
     if config.briefings is None:
@@ -95,9 +95,9 @@ def start(config_path: Path, session: str, transcript: Path) -> bool:
     """At a compaction: record and launch the session's rebuild, detached; False when there is
     nothing to rebuild."""
     # The finishing chain loads the store driver; only a compaction start needs its config.
-    from anamnema.nightly import nightly_config
+    from anamnema.finishing import finishing_config
 
-    config = nightly_config(config_path)
+    config = finishing_config(config_path)
     generation = generation_of(transcript)
     if begin(config, session, generation) is None:
         return False

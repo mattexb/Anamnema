@@ -1,4 +1,4 @@
-"""The nightly oneshot and timer parse natively, never restart, and own only their two files."""
+"""The finishing oneshot and timer parse natively, never restart, and own only their two files."""
 
 import json
 import shutil
@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from anamnema import process_start
-from anamnema.nightly_install import NightlyInstaller, nightly_timer_policy, render_nightly
+from anamnema.finishing_install import FinishingInstaller, finishing_timer_policy, render_finishing
 from anamnema.setup_config import SetupError
 
 
@@ -18,17 +18,17 @@ def _bodies(tmp_path: Path, **policy: Any) -> dict[str, str]:
     executable.parent.mkdir(exist_ok=True)
     executable.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
     executable.chmod(0o700)
-    return render_nightly(
+    return render_finishing(
         executable,
-        tmp_path / "nightly %h.json",
+        tmp_path / "finish %h.json",
         ("--config", str(tmp_path / "setup.json")),
         tmp_path,
-        nightly_timer_policy().model_copy(update=policy),
+        finishing_timer_policy().model_copy(update=policy),
     )
 
 
 @pytest.fixture
-def installer(tmp_path: Path) -> NightlyInstaller:
+def installer(tmp_path: Path) -> FinishingInstaller:
     manager = tmp_path / "fixture-systemctl"
     manager.write_text(
         f"#!{sys.executable}\n"
@@ -40,7 +40,9 @@ def installer(tmp_path: Path) -> NightlyInstaller:
         encoding="utf-8",
     )
     manager.chmod(0o700)
-    return NightlyInstaller(tmp_path / "units", tmp_path / "state", manager, nightly_timer_policy())
+    return FinishingInstaller(
+        tmp_path / "units", tmp_path / "state", manager, finishing_timer_policy()
+    )
 
 
 def _calls(tmp_path: Path) -> list[list[str]]:
@@ -56,7 +58,7 @@ def test_the_oneshot_and_timer_pass_the_native_parser_and_never_restart(tmp_path
     assert "Type=oneshot" in service
     assert "Restart" not in service
     assert "[Install]" not in service
-    assert '/nightly %%h.json"' in service
+    assert '/finish %%h.json"' in service
     assert "OnCalendar=*-*-* 00/3:20:00" in timer
     assert "WantedBy=timers.target" in timer
     for name, body in bodies.items():
@@ -72,7 +74,7 @@ def test_the_oneshot_and_timer_pass_the_native_parser_and_never_restart(tmp_path
 
 
 def test_apply_repeat_upgrade_and_remove_touch_only_owned_files(
-    installer: NightlyInstaller, tmp_path: Path
+    installer: FinishingInstaller, tmp_path: Path
 ) -> None:
     bodies = _bodies(tmp_path)
     assert installer.plan(bodies)["changed"] is True
@@ -96,7 +98,7 @@ def test_apply_repeat_upgrade_and_remove_touch_only_owned_files(
 
 
 def test_a_foreign_or_hand_edited_unit_is_refused_without_change(
-    installer: NightlyInstaller, tmp_path: Path
+    installer: FinishingInstaller, tmp_path: Path
 ) -> None:
     bodies = _bodies(tmp_path)
     units = tmp_path / "units"
@@ -115,7 +117,7 @@ def test_a_foreign_or_hand_edited_unit_is_refused_without_change(
 
 
 def test_a_refused_systemctl_keeps_the_writing_receipt_and_a_retry_finishes(
-    installer: NightlyInstaller, tmp_path: Path
+    installer: FinishingInstaller, tmp_path: Path
 ) -> None:
     bodies = _bodies(tmp_path)
     (tmp_path / "fail").write_text("", encoding="utf-8")
@@ -128,9 +130,9 @@ def test_a_refused_systemctl_keeps_the_writing_receipt_and_a_retry_finishes(
 
 
 def test_relative_paths_and_separators_are_refused(tmp_path: Path) -> None:
-    policy = nightly_timer_policy()
+    policy = finishing_timer_policy()
     relative_executable = Path("anamnema")
     with pytest.raises(SetupError, match="absolute"):
-        render_nightly(relative_executable, tmp_path / "n.json", (), tmp_path, policy)
+        render_finishing(relative_executable, tmp_path / "n.json", (), tmp_path, policy)
     with pytest.raises(SetupError, match="';'"):
-        render_nightly(tmp_path / "a", tmp_path / "n.json", (";",), tmp_path, policy)
+        render_finishing(tmp_path / "a", tmp_path / "n.json", (";",), tmp_path, policy)

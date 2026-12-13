@@ -16,12 +16,13 @@ from typing import Literal, Self
 from pydantic import Field, ValidationError, model_validator
 
 from anamnema import process_start
-from anamnema.private_files import PrivateFiles
+from anamnema.finish_names import LEGACY_RECEIPT
+from anamnema.private_files import PrivateFiles, sync_directory
 from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_policy
 from anamnema.worker_unit import quoted
 
 
-class NightlyTimerPolicy(StrictModel):
+class FinishingTimerPolicy(StrictModel):
     unit_name: Nonempty = Field(pattern=r"^anamnema-[a-z0-9][a-z0-9-]*$")
     on_calendar: Nonempty
     randomized_delay_seconds: int = Field(ge=0)
@@ -37,31 +38,31 @@ class NightlyTimerPolicy(StrictModel):
         return self
 
 
-class NightlyReceipt(StrictModel):
+class FinishingReceipt(StrictModel):
     version: Literal[1]
     phase: Literal["writing", "active", "removing"]
     units: dict[str, str]
 
 
-def nightly_timer_policy(path: Path | None = None) -> NightlyTimerPolicy:
+def finishing_timer_policy(path: Path | None = None) -> FinishingTimerPolicy:
     return load_policy(
-        NightlyTimerPolicy,
+        FinishingTimerPolicy,
         "finish_timer.json",
         path,
         "invalid finishing-chain timer policy ({kind})",
     )
 
 
-def render_nightly(
+def render_finishing(
     executable: Path,
-    nightly_config: Path,
+    finish_config: Path,
     graph_options: tuple[str, ...],
     cwd: Path,
-    policy: NightlyTimerPolicy,
+    policy: FinishingTimerPolicy,
 ) -> dict[str, str]:
     """The service and timer bodies, keyed by unit file name; argv quoted, never a shell."""
-    command = (str(executable), "finish", "--finish-config", str(nightly_config), *graph_options)
-    paths = (executable, nightly_config, cwd)
+    command = (str(executable), "finish", "--finish-config", str(finish_config), *graph_options)
+    paths = (executable, finish_config, cwd)
     if any(not path.is_absolute() for path in paths):
         raise SetupError("finishing-chain unit paths must be absolute")
     for value in (*command, str(cwd)):
@@ -106,7 +107,7 @@ def render_nightly(
     return {f"{policy.unit_name}.service": service, f"{policy.unit_name}.timer": timer}
 
 
-class NightlyInstaller:
+class FinishingInstaller:
     """plan/apply/remove for the installer; it never edits any other unit or setting."""
 
     def __init__(
@@ -114,7 +115,7 @@ class NightlyInstaller:
         units_directory: Path,
         state_directory: Path,
         systemctl: Path,
-        policy: NightlyTimerPolicy,
+        policy: FinishingTimerPolicy,
     ) -> None:
         if any(not p.is_absolute() for p in (units_directory, state_directory, systemctl)):
             raise SetupError("finishing-chain installer paths must be absolute")
@@ -124,25 +125,57 @@ class NightlyInstaller:
             systemctl,
             policy,
         )
-        self.files = PrivateFiles(0o700, 0o600, ".nightly-units-")
-        self.receipt = state_directory / "nightly_units.json"
+        self.files = PrivateFiles(0o700, 0o600, ".finish-units-")
+        self.receipt = state_directory / "finish_units.json"
+        # 0.2.0's receipt, renamed once under the lock; the lock keeps its 0.2.0 name, so an older
+        # installer and this one never change the units at the same time.
+        self.legacy = state_directory / LEGACY_RECEIPT
+        self.lock = state_directory / ".nightly-units.lock"
         self.timer = f"{policy.unit_name}.timer"
 
     def plan(self, desired: dict[str, str]) -> dict[str, object]:
-        receipt = self._load()
+        renames = self.legacy_pending()
+        receipt = self._load(self.legacy if renames and not self.receipt.exists() else None)
         self._verify(receipt, desired)
         current = receipt.units if receipt else {}
         return {
             "changed": current != desired or (receipt is not None and receipt.phase != "active"),
             "units": sorted(desired),
+            "renames_receipt": renames,
         }
+
+    def legacy_pending(self) -> bool:
+        """Whether a 0.2.0 receipt waits to be renamed; one that disagrees with the current
+        receipt is refused before anything is written."""
+        if not self.legacy.exists():
+            return False
+        if self.receipt.exists() and self.files.read(
+            self.legacy, self.policy.max_state_bytes
+        ) != self.files.read(self.receipt, self.policy.max_state_bytes):
+            raise SetupError(
+                f"both {self.legacy.name} and {self.receipt.name} exist and differ; "
+                "nothing was changed"
+            )
+        return True
+
+    def _rename_legacy(self) -> None:
+        """Under the lock: the 0.2.0 receipt takes its current name in one atomic rename, so an
+        interruption leaves one receipt or the other and a retry finishes the move."""
+        if not self.legacy_pending():
+            return
+        if self.receipt.exists():
+            self.legacy.unlink()
+        else:
+            os.replace(self.legacy, self.receipt)
+        sync_directory(self.state)
 
     def apply(self, desired: dict[str, str]) -> dict[str, object]:
         if os.getuid() == 0:
             raise SetupError("the finishing-chain user timer must not be installed as root")
         self.files.directory(self.state)
         self.units.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with self.files.locked(self.state / ".nightly-units.lock"):
+        with self.files.locked(self.lock):
+            self._rename_legacy()
             receipt = self._load()
             if receipt is not None and (
                 receipt.phase == "removing" or set(receipt.units) != set(desired)
@@ -167,16 +200,17 @@ class NightlyInstaller:
             return {"changed": True, "units": sorted(desired)}
 
     def remove(self) -> dict[str, object]:
-        if not self.receipt.exists():
+        if not self.receipt.exists() and not self.legacy.exists():
             return {"removed": 0}
-        with self.files.locked(self.state / ".nightly-units.lock"):
+        with self.files.locked(self.lock):
+            self._rename_legacy()
             receipt = self._load()
             if receipt is None:
                 return {"removed": 0}
             self._retire(receipt)
             return {"removed": len(receipt.units)}
 
-    def _retire(self, receipt: NightlyReceipt) -> None:
+    def _retire(self, receipt: FinishingReceipt) -> None:
         """Disable and stop exactly the units the receipt names, whatever they are called now,
         then delete them and the receipt."""
         self._verify(receipt, receipt.units)
@@ -194,7 +228,7 @@ class NightlyInstaller:
         self._command("daemon-reload")
         self.receipt.unlink()
 
-    def _verify(self, receipt: NightlyReceipt | None, desired: dict[str, str]) -> None:
+    def _verify(self, receipt: FinishingReceipt | None, desired: dict[str, str]) -> None:
         """A target holds the recorded body or the desired one; anything else is not ours."""
         for name in desired:
             path = self.units / name
@@ -210,18 +244,18 @@ class NightlyInstaller:
                     "an owned finishing-chain unit was edited by hand; nothing replaced"
                 )
 
-    def _load(self) -> NightlyReceipt | None:
+    def _load(self, path: Path | None = None) -> FinishingReceipt | None:
         try:
-            raw = self.files.read(self.receipt, self.policy.max_state_bytes)
+            raw = self.files.read(path or self.receipt, self.policy.max_state_bytes)
         except FileNotFoundError:
             return None
         try:
-            return NightlyReceipt.model_validate_json(raw)
+            return FinishingReceipt.model_validate_json(raw)
         except ValidationError as exc:
             raise SetupError("finishing-chain unit receipt is invalid") from exc
 
     def _save(self, phase: Literal["writing", "active", "removing"], units: dict[str, str]) -> None:
-        receipt = NightlyReceipt(version=1, phase=phase, units=units)
+        receipt = FinishingReceipt(version=1, phase=phase, units=units)
         self.files.save(self.receipt, receipt.model_dump_json().encode("utf-8"))
 
     def _command(self, *arguments: str) -> None:

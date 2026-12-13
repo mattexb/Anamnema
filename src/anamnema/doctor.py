@@ -84,7 +84,7 @@ def _lines() -> list[Line]:
         _check("databases", fix, lambda: _databases(installer), "both databases are installed"),
         _check("background services", fix, lambda: _units(installer), "every service is running"),
         _check("hooks", fix, lambda: _hooks(installer), "the assistant's hooks are as installed"),
-        _check("finishing chain", fix, lambda: _timer(installer), "the nightly timer is active"),
+        _check("finishing chain", fix, lambda: _timer(installer), "the finishing timer is active"),
     ]
 
 

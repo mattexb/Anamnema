@@ -1,7 +1,7 @@
 """The finishing chain after a window batch has stored its notes.
 
 Its timer runs it every three hours, day and night, and catches up after the machine was off
-(``nightly_timer.json``): no work waits for a night the machine may not be on. A capture's own
+(``finish_timer.json``): no work waits for a night the machine may not be on. A capture's own
 advice notes do not wait for it at all: the capture worker places them at once.
 
 Each stage runs the installed command a person would run by hand, so the chain adds no second
@@ -34,7 +34,7 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel, load_config
 from anamnema.snapshot_worker import run_command as bounded_command
 
 
-class NightlyBriefings(StrictModel):
+class FinishingBriefings(StrictModel):
     """Where held briefings live and the judge that rebuilds them; absent means no stage."""
 
     briefing_root: Path
@@ -46,7 +46,7 @@ class NightlyBriefings(StrictModel):
     max_replacements_bytes: int = Field(default=1048576, gt=0)
 
 
-class NightlyConfig(StrictModel):
+class FinishingConfig(StrictModel):
     """Written by the installer: the command, the shared configuration and the model files."""
 
     instance: Nonempty
@@ -76,7 +76,7 @@ class NightlyConfig(StrictModel):
         default=4096, gt=0, description="stderr kept privately from a failed stage, at most"
     )
     history: int = Field(gt=0)
-    briefings: NightlyBriefings | None = None
+    briefings: FinishingBriefings | None = None
     # Hours an advice note may stay in no lesson before the run fails on it (24: one
     # working day covers a session that runs all day without
     # compacting and one outage). Null turns the check off; the record then says not checked.
@@ -99,31 +99,27 @@ class NightlyConfig(StrictModel):
         return self
 
 
-def add_nightly(parser: argparse.ArgumentParser) -> None:
-    """``anamnema finish --finish-config FILE``; the graph options locate the store to select.
-
-    ``nightly`` and ``--nightly-config`` stay accepted: timers installed by 0.2.0 still call them.
-    """
-    parser.add_argument(
-        "--finish-config", "--nightly-config", dest="finish_config", type=Path, required=True
-    )
+def add_finishing(parser: argparse.ArgumentParser) -> None:
+    """``--finish-config FILE`` and the graph options locating the store, for ``finish`` and
+    ``rebuild-session``."""
+    parser.add_argument("--finish-config", dest="finish_config", type=Path, required=True)
     for option in ("config", "archive-config", "memory-config"):
         parser.add_argument(f"--{option}", type=Path)
 
 
-def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
-    config = nightly_config(args.finish_config)
+def run_finishing(args: argparse.Namespace) -> dict[str, Any]:
+    config = finishing_config(args.finish_config)
     setup, archive = load_config(args.config), archive_settings(args.archive_config)
     graph = connect_graph(setup, archive, load_memory(args.memory_config))
     try:
-        return Nightly(config, graph).run()
+        return FinishingPass(config, graph).run()
     finally:
         graph.close()
 
 
-def nightly_config(path: Path) -> NightlyConfig:
+def finishing_config(path: Path) -> FinishingConfig:
     try:
-        return NightlyConfig.model_validate_json(path.read_text(encoding="utf-8"))
+        return FinishingConfig.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValidationError) as exc:
         raise SetupError(f"invalid finishing-chain configuration ({type(exc).__name__})") from exc
 
@@ -272,15 +268,15 @@ def overdue_unplaced(
     return [row["id"] for row in rows]
 
 
-class Nightly:
+class FinishingPass:
     """Sequential stages under one lock; the run record is the only state this module owns."""
 
     def __init__(
-        self, config: NightlyConfig, graph: GraphStore | None, runner: Runner = run_command
+        self, config: FinishingConfig, graph: GraphStore | None, runner: Runner = run_command
     ) -> None:
         """``graph`` is None for a compaction rebuild, which only locks and builds briefings."""
         self.config, self._store, self.runner = config, graph, runner
-        self.files = PrivateFiles(0o700, 0o600, ".nightly-")
+        self.files = PrivateFiles(0o700, 0o600, ".finish-")
 
     @property
     def graph(self) -> GraphStore:
@@ -315,6 +311,7 @@ class Nightly:
     def run(self) -> dict[str, Any]:
         c = self.config
         self.files.directory(c.state_directory)
+        # The lock keeps its 0.2.0 name, so a pass of an older version is excluded too.
         with self.files.locked(c.state_directory / ".nightly.lock"):
             started = datetime.now(UTC).isoformat()
             stages = [
@@ -445,6 +442,7 @@ class Nightly:
         """The chain's own lock: one chain or compaction rebuild at a time per state folder."""
         c = self.config
         self.files.directory(c.state_directory)
+        # The lock keeps its 0.2.0 name, so a pass of an older version is excluded too.
         with self.files.locked(c.state_directory / ".nightly.lock"):
             yield
 

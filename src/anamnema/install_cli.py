@@ -6,8 +6,7 @@ from typing import Any
 
 from anamnema.batch_journal import BatchJournal
 from anamnema.batch_models import batch_policy
-from anamnema.install_profile import install_profile
-from anamnema.installation import NativeInstaller
+from anamnema.installation import prepared
 from anamnema.setup_config import SetupError
 
 
@@ -73,9 +72,10 @@ def run_install(args: argparse.Namespace) -> dict[str, Any]:
         raise SetupError("install requires an explicit absolute --profile")
     if args.state_root is not None or args.instance is not None:
         raise SetupError("install owner and state come from its profile, not status overrides")
-    installer = NativeInstaller(install_profile(args.profile), args.profile)
+    installer, renames = prepared(args.profile, apply=args.apply and not args.rollback_services)
     if args.rollback_services:
         return {"mode": "rollback-services", **installer.application_units.rollback()}
     if not args.apply:
-        return installer.plan()
-    return installer.apply(allow_downloads=args.allow_downloads, through=args.through)
+        return {**installer.plan(), "renames": renames}
+    done = installer.apply(allow_downloads=args.allow_downloads, through=args.through)
+    return {**done, "renamed": renames}

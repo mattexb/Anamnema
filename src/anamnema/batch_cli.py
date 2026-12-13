@@ -1,4 +1,4 @@
-"""Prepare, execute and inspect the local three-stage window pipeline; not nightly finishing."""
+"""Prepare, execute and inspect the local three-stage window pipeline; not the finishing pass."""
 
 import argparse
 from pathlib import Path

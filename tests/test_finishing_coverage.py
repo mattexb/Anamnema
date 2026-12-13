@@ -1,4 +1,4 @@
-"""Nightly chain: an unreadable config, an owner with nothing to do, rebuilds and a real command."""
+"""The finishing pass: an unreadable config, an owner with nothing to do, rebuilds, a command."""
 
 import json
 import sys
@@ -6,29 +6,29 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_finishing import Recorder, _config
+from test_finishing import owner as owner
 from test_memory_workflow import _cli_options
 from test_memory_workflow import memory_workflow as memory_workflow
-from test_nightly import Recorder, _config
-from test_nightly import owner as owner
 
 from anamnema.briefing_refresh import load_replacements
 from anamnema.cli import main
-from anamnema.nightly import Nightly, NightlyBriefings, nightly_config
+from anamnema.finishing import FinishingBriefings, FinishingPass, finishing_config
 from anamnema.setup_config import SetupError
 
 UNUSED = ("--search-config", "--retrieval-config")
 
 
 @pytest.mark.parametrize("content", [None, b"\xff\xfe", b'{"unknown": 1}'])
-def test_a_nightly_configuration_that_cannot_be_read_is_refused(tmp_path: Path, content) -> None:
-    path = tmp_path / "nightly.json"
+def test_a_finishing_configuration_that_cannot_be_read_is_refused(tmp_path: Path, content) -> None:
+    path = tmp_path / "finish.json"
     if content is not None:
         path.write_bytes(content)
     with pytest.raises(SetupError, match="invalid finishing-chain configuration"):
-        nightly_config(path)
+        finishing_config(path)
 
 
-def briefings(tmp_path: Path, **changes: Any) -> NightlyBriefings:
+def briefings(tmp_path: Path, **changes: Any) -> FinishingBriefings:
     values: dict[str, Any] = {
         "briefing_root": tmp_path / "bundles",
         "stack_root": tmp_path / "stacks",
@@ -36,14 +36,14 @@ def briefings(tmp_path: Path, **changes: Any) -> NightlyBriefings:
         "service_config": tmp_path / "service.json",
         "max_rebuilds": 5,
     }
-    return NightlyBriefings(**{**values, **changes})
+    return FinishingBriefings(**{**values, **changes})
 
 
 def test_an_owner_with_nothing_pending_runs_neither_naming_nor_lessons(
     graph: Any, tmp_path: Path
 ) -> None:
     recorder = Recorder()
-    record = Nightly(_config(tmp_path, "nightly-empty-owner"), graph, recorder).run()
+    record = FinishingPass(_config(tmp_path, "finishing-empty-owner"), graph, recorder).run()
     verbs = [command[1] for command in recorder.commands]
     assert "name-notes" not in verbs
     assert "build-lessons" not in verbs
@@ -55,7 +55,7 @@ def test_a_compaction_rebuild_runs_the_named_bundles_under_the_chain_lock(
 ) -> None:
     recorder = Recorder()
     config = _config(tmp_path, owner, briefings=briefings(tmp_path))
-    results = Nightly(config, graph, recorder).rebuild(["bundle-a", "bundle-b"])
+    results = FinishingPass(config, graph, recorder).rebuild(["bundle-a", "bundle-b"])
     assert [r["exit"] for r in results] == [0, 0]
     rebuilt = [c[c.index("--rebuild") + 1] for c in recorder.commands]
     assert rebuilt == ["bundle-a", "bundle-b"]
@@ -70,7 +70,7 @@ def test_a_rebuild_kept_behind_is_recorded_for_the_session_to_hear(
         summary = {"status": "partial", "unchanged": True, "behind": "two notes changed"}
         return {"exit": 0, "seconds": 0.0, "summary": summary}
 
-    Nightly(config, graph, runner).rebuild(["bundle-a"])
+    FinishingPass(config, graph, runner).rebuild(["bundle-a"])
     recorded = load_replacements(config.state_directory, owner, 4096)
     assert recorded.behind == {"bundle-a": "two notes changed"}
     assert recorded.replaced == {}
@@ -80,12 +80,12 @@ def test_a_briefing_stage_builds_one_request_and_needs_a_stage_to_do_it(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     request = tmp_path / "request.json"
-    plain = Nightly(_config(tmp_path, owner), graph, Recorder())
+    plain = FinishingPass(_config(tmp_path, owner), graph, Recorder())
     with pytest.raises(SetupError, match="no briefing stage"):
         plain.brief_stage("window", request)
     recorder = Recorder()
     config = _config(tmp_path, owner, briefings=briefings(tmp_path))
-    result = Nightly(config, graph, recorder).brief_stage("window", request)
+    result = FinishingPass(config, graph, recorder).brief_stage("window", request)
     assert result["exit"] == 0
     command = recorder.commands[0]
     assert command[1] == "brief"
@@ -95,14 +95,14 @@ def test_a_briefing_stage_builds_one_request_and_needs_a_stage_to_do_it(
     assert command[command.index("--briefing-root") + 1] == str(tmp_path / "bundles")
     unserved = _config(tmp_path, owner, briefings=briefings(tmp_path, service_config=None))
     with pytest.raises(SetupError, match="needs the memory service"):
-        Nightly(unserved, graph, Recorder()).brief_stage("window", request)
+        FinishingPass(unserved, graph, Recorder()).brief_stage("window", request)
 
 
 def test_a_chain_opened_without_its_graph_refuses_the_stages_that_read_it(
     tmp_path: Path, owner: str
 ) -> None:
     with pytest.raises(SetupError, match="opened without the graph"):
-        _ = Nightly(_config(tmp_path, owner), None, Recorder()).graph
+        _ = FinishingPass(_config(tmp_path, owner), None, Recorder()).graph
 
 
 def test_the_command_runs_the_chain_with_real_child_processes(
@@ -123,9 +123,9 @@ def test_the_command_runs_the_chain_with_real_child_processes(
         else:
             kept.append(value)
     config = _config(tmp_path, instance, executable=child, lesson_model_file=child)
-    path = tmp_path / "nightly.json"
+    path = tmp_path / "finish.json"
     path.write_text(config.model_dump_json(), encoding="utf-8")
-    assert main(["nightly", "--finish-config", str(path), *kept]) == 0
+    assert main(["finish", "--finish-config", str(path), *kept]) == 0
     record = json.loads(capsys.readouterr().out)
     assert record["failed"] == []
     assert any(stage["stage"] == "links" for stage in record["stages"])

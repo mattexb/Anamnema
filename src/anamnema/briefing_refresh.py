@@ -1,4 +1,4 @@
-"""Refresh held briefings: the nightly rebuild records replacements, the next prompt delivers them.
+"""Refresh held briefings: the finishing pass records replacements, the next prompt delivers them.
 
 A held page whose bundle was rebuilt on changed notes is replaced in the session through the
 stack's own ``deliver`` (a new required read) and ``drop`` of the old page, so read debt and
@@ -90,7 +90,7 @@ def record_replacements(
     behind: dict[str, str] | None = None,
 ) -> int:
     """Merge newly rebuilt identities, and the bundles kept behind; the caller holds the
-    nightly lock."""
+    finishing pass's lock."""
     if not new and not behind:
         return 0
     current = load_replacements(state_directory, instance, limit)

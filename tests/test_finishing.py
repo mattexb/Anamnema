@@ -13,10 +13,10 @@ from test_graph import note
 from anamnema import cli
 from anamnema.card_graph import CardGraph
 from anamnema.card_policy import card_policy
-from anamnema.nightly import (
+from anamnema.finishing import (
     STDERR_KEY,
-    Nightly,
-    NightlyConfig,
+    FinishingConfig,
+    FinishingPass,
     diagnostic,
     lesson_notes,
     run_command,
@@ -25,11 +25,11 @@ from anamnema.private_files import PrivateStateBusy
 from anamnema.setup_config import SetupError
 
 
-def _config(tmp_path: Path, owner: str, **changes: Any) -> NightlyConfig:
+def _config(tmp_path: Path, owner: str, **changes: Any) -> FinishingConfig:
     values: dict[str, Any] = {
         "instance": owner,
         "executable": tmp_path / "anamnema",
-        "state_directory": tmp_path / "nightly",
+        "state_directory": tmp_path / "finishing",
         "common": ("--config", str(tmp_path / "setup.json")),
         "model_file": tmp_path / "notes.gguf",
         "card_model_file": tmp_path / "cards.gguf",
@@ -42,7 +42,7 @@ def _config(tmp_path: Path, owner: str, **changes: Any) -> NightlyConfig:
         "max_output_bytes": 65536,
         "history": 2,
     }
-    return NightlyConfig(**{**values, **changes})
+    return FinishingConfig(**{**values, **changes})
 
 
 class Recorder:
@@ -58,7 +58,7 @@ class Recorder:
 
 @pytest.fixture
 def owner(graph: Any) -> str:
-    name = "nightly-" + uuid.uuid4().hex
+    name = "finishing-" + uuid.uuid4().hex
     graph.put(name, (note(name, kind="failure"), note(name, "note-two", kind="fact")))
     cards = CardGraph(graph, card_policy())
     cards.create(name, "Andie", "person", "fixture person")
@@ -71,7 +71,7 @@ def test_due_stages_run_in_order_with_their_selected_inputs(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     recorder = Recorder()
-    record = Nightly(_config(tmp_path, owner), graph, recorder).run()
+    record = FinishingPass(_config(tmp_path, owner), graph, recorder).run()
     verbs = [command[1] for command in recorder.commands]
     assert verbs == [
         "link-entities",
@@ -104,7 +104,7 @@ def test_a_failed_stage_is_recorded_and_the_independent_stages_still_run(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     recorder = Recorder(fail="link-entities")
-    record = Nightly(_config(tmp_path, owner), graph, recorder).run()
+    record = FinishingPass(_config(tmp_path, owner), graph, recorder).run()
     assert record["failed"] == ["links"]
 
 
@@ -118,7 +118,7 @@ def test_a_failed_stage_is_recorded_and_the_independent_stages_still_run(
         {"error": "timeout"},
     ],
 )
-def test_a_zero_exit_with_failed_work_fails_the_saved_nightly_run(
+def test_a_zero_exit_with_failed_work_fails_the_saved_finishing_run(
     graph: Any, owner: str, tmp_path: Path, summary: dict[str, Any]
 ) -> None:
     recorder = Recorder()
@@ -130,7 +130,7 @@ def test_a_zero_exit_with_failed_work_fails_the_saved_nightly_run(
         return result
 
     config = _config(tmp_path, owner)
-    record = Nightly(config, graph, runner).run()
+    record = FinishingPass(config, graph, runner).run()
     assert record["failed"] == ["concept-links"]
     assert recorder.commands[-1][1] == "build-lessons"
     (run,) = (config.state_directory / "runs").glob("*.json")
@@ -149,7 +149,7 @@ def test_naming_stops_at_its_first_failure_and_runs_are_pruned_to_history(
 ) -> None:
     config = _config(tmp_path, owner)
     for _ in range(3):
-        Nightly(config, graph, Recorder(fail="name-notes")).run()
+        FinishingPass(config, graph, Recorder(fail="name-notes")).run()
     runs = sorted((config.state_directory / "runs").glob("*.json"))
     assert len(runs) == 2
     assert '"naming"' in runs[-1].read_text(encoding="utf-8")
@@ -157,11 +157,11 @@ def test_naming_stops_at_its_first_failure_and_runs_are_pruned_to_history(
 
 def test_one_chain_at_a_time(graph: Any, owner: str, tmp_path: Path) -> None:
     config = _config(tmp_path, owner)
-    nightly = Nightly(config, graph, Recorder())
+    finishing = FinishingPass(config, graph, Recorder())
     config.state_directory.mkdir(mode=0o700)
-    with nightly.files.locked(config.state_directory / ".nightly.lock"):
+    with finishing.files.locked(config.state_directory / ".nightly.lock"):
         with pytest.raises(PrivateStateBusy):
-            nightly.run()
+            finishing.run()
 
 
 def test_the_real_runner_bounds_time_and_output(tmp_path: Path) -> None:
@@ -188,7 +188,7 @@ def test_a_changed_held_briefing_is_rebuilt_and_recorded_as_its_replacement(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     from anamnema.briefing_refresh import load_replacements
-    from anamnema.nightly import NightlyBriefings
+    from anamnema.finishing import FinishingBriefings
 
     stacks = tmp_path / "stacks"
     folder = stacks / "session-digest"
@@ -201,7 +201,7 @@ def test_a_changed_held_briefing_is_rebuilt_and_recorded_as_its_replacement(
         encoding="utf-8",
     )
     state.chmod(0o600)
-    briefings = NightlyBriefings(
+    briefings = FinishingBriefings(
         briefing_root=tmp_path / "bundles",
         stack_root=stacks,
         judge_config=tmp_path / "judge.json",
@@ -217,7 +217,7 @@ def test_a_changed_held_briefing_is_rebuilt_and_recorded_as_its_replacement(
             return {"exit": 0, "seconds": 0.0, "summary": summary}
         return {"exit": 0, "seconds": 0.0, "summary": {}}
 
-    record = Nightly(config, graph, runner).run()
+    record = FinishingPass(config, graph, runner).run()
     assert record["stages"][-1]["stage"] == "briefing:old-bundle"
     replacements = load_replacements(config.state_directory, owner, 4096)
     assert replacements.current("old-bundle") == "new-bundle"
@@ -244,7 +244,7 @@ def _cli_parser(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
 def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
     graph: Any, owner: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from anamnema.nightly import NightlyBriefings
+    from anamnema.finishing import FinishingBriefings
 
     stacks = tmp_path / "stacks"
     folder = stacks / "session-digest"
@@ -256,7 +256,7 @@ def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
         json.dumps({"instance": owner, "session": "s1", "held": held}), encoding="utf-8"
     )
     state.chmod(0o600)
-    briefings = NightlyBriefings(
+    briefings = FinishingBriefings(
         briefing_root=tmp_path / "bundles",
         stack_root=stacks,
         judge_config=tmp_path / "judge.json",
@@ -272,7 +272,7 @@ def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
         briefings=briefings,
     )
     recorder = Recorder()
-    Nightly(config, graph, recorder).run()
+    FinishingPass(config, graph, recorder).run()
     parser = _cli_parser(monkeypatch)
     verbs = {command[1] for command in recorder.commands}
     assert verbs == {
@@ -295,7 +295,7 @@ def test_execution_and_search_profiles_reach_only_the_commands_that_take_them(
 
 def test_without_the_profiles_no_option_is_added(graph: Any, owner: str, tmp_path: Path) -> None:
     recorder = Recorder()
-    Nightly(_config(tmp_path, owner), graph, recorder).run()
+    FinishingPass(_config(tmp_path, owner), graph, recorder).run()
     assert "build-cards" in {command[1] for command in recorder.commands}
     for command in recorder.commands:
         assert "--extraction-config" not in command
@@ -344,7 +344,7 @@ def test_a_failed_stage_reason_stays_in_the_private_run_file(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     config = _config(tmp_path, owner)
-    record = Nightly(config, graph, Failing()).run()
+    record = FinishingPass(config, graph, Failing()).run()
     lessons = record["stages"][-1]
     assert record["failed"] == ["lessons"]
     assert lessons["diagnostic_kept"] is True
@@ -369,33 +369,33 @@ def test_an_advice_note_past_the_placement_deadline_fails_the_run(
     graph: Any, owner: str, tmp_path: Path
 ) -> None:
     """an unplaced advice note is a fault, never silent."""
-    default = Nightly(_config(tmp_path, owner), graph, Recorder()).run()
+    default = FinishingPass(_config(tmp_path, owner), graph, Recorder()).run()
     assert default["placement"]["deadline_hours"] == 24.0
     assert default["failed"] == []
     off = _config(tmp_path, owner, placement_deadline_hours=None)
-    unchecked = Nightly(off, graph, Recorder()).run()
+    unchecked = FinishingPass(off, graph, Recorder()).run()
     assert unchecked["placement"] == {"checked": False}
     assert unchecked["failed"] == []
     config = _config(tmp_path, owner, placement_deadline_hours=0.0001)
-    record = Nightly(config, graph, Recorder()).run()
+    record = FinishingPass(config, graph, Recorder()).run()
     assert record["placement"]["notes"] == ["note-one"]
     assert record["failed"] == ["placement"]
     patient = _config(tmp_path, owner, placement_deadline_hours=24.0)
-    assert Nightly(patient, graph, Recorder()).run()["placement"]["overdue"] == 0
+    assert FinishingPass(patient, graph, Recorder()).run()["placement"]["overdue"] == 0
 
 
 def test_a_placement_check_that_cannot_run_keeps_the_record_and_fails_the_run(
     graph: Any, owner: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A store read failing in the check never loses the night's record."""
-    from anamnema import nightly as module
+    from anamnema import finishing as module
 
     def unreadable(*_args: Any) -> list[str]:
         raise SetupError("graph read failed (ServiceUnavailable)")
 
     monkeypatch.setattr(module, "overdue_unplaced", unreadable)
     config = _config(tmp_path, owner)
-    record = Nightly(config, graph, Recorder()).run()
+    record = FinishingPass(config, graph, Recorder()).run()
     assert record["placement"] == {
         "checked": False,
         "error": "graph read failed (ServiceUnavailable)",

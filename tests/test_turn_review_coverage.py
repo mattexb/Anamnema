@@ -59,7 +59,7 @@ def refresh_for(tmp_path: Path) -> RefreshDeployment:
         instance="aura",
         briefing_root=tmp_path / "briefings",
         stack_root=tmp_path / "stacks",
-        state_directory=tmp_path / "nightly",
+        state_directory=tmp_path / "finishing",
         continuity_config=tmp_path / "continuity.json",
     )
 
