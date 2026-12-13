@@ -150,15 +150,15 @@ def test_configured_external_system_scope_is_not_a_private_project_catalogue(les
 def test_correction_during_evidence_read_refuses_mixed_current_snapshot(lessons, monkeypatch):
     owner, graph = lessons
     reader = saved(owner, graph)
-    original = graph.store.note
+    original = reader._evidence
 
-    def changed(instance, identity):
-        monkeypatch.setattr(graph.store, "note", original)
-        value = original(instance, identity)
+    def changed(note, evidence):
+        monkeypatch.setattr(reader, "_evidence", original)
+        value = original(note, evidence)
         correct(graph.store, owner, check("read-race", outcome=Outcome.OUTDATED))
         return value
 
-    monkeypatch.setattr(graph.store, "note", changed)
+    monkeypatch.setattr(reader, "_evidence", changed)
     with pytest.raises(LessonPending, match="while evidence was read"):
         reader.read(owner, "lesson-one")
 
