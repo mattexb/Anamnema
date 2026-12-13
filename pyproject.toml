@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.scripts]
-anamnema = "anamnema.cli:main"
+anamnema = "anamnema.entrypoint:main"
 
 [project.optional-dependencies]
 reranker = [

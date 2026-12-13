@@ -1,6 +1,6 @@
 {
   "src/anamnema/action_hook.py::pass-through": 1,
-  "src/anamnema/action_hook.py::single-caller": 3,
+  "src/anamnema/action_hook.py::single-caller": 2,
   "src/anamnema/action_lessons.py::pass-through": 1,
   "src/anamnema/action_targets.py::single-caller": 5,
   "src/anamnema/archive_access.py::pass-through": 2,
