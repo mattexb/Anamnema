@@ -132,6 +132,35 @@ goes in the release evidence.
 - Default to localhost. Test the service's own access tokens and record ownership
   independently of any optional proxy. Unsupported paths fail explicitly.
 
+## Working In Pairs
+
+A change made by two sessions has a coordinator and a coder. Each step says who acts
+next, what runs now and when to stop.
+
+1. **Task, coordinator.** The goal, the scope, the check that proves it done, and the
+   cases that would make a green result wrong: a failure, an interruption, two writers,
+   stale state, a wrong scope.
+2. **Candidate, coder.** The complete change, release metadata included. Before sending
+   it: the fast checks on the touched files (lint, types, the ratchets, focused tests
+   with coverage) and a regression test for each listed case, shown failing without the
+   fix where that evidence matters; a documentation edit needs no manufactured failure.
+   When the changed-file gate would itself run the full suite, say so and review with
+   narrow checks. A minute is the target, never a reason to skip a check. Send the base,
+   the staged tree (`git write-tree`) and each command with its exit status.
+3. **Review, coordinator.** The whole candidate, before the expensive gate. Every known
+   finding goes back in one message, and the coder fixes them together; the coordinator
+   then reviews the fixes and what they reach. A changed tree is reviewed again,
+   unchanged code is not.
+4. **Gate, checkpoint owner.** Follow the scope in "Gates" above. At a full-gate
+   checkpoint, run it once on the final reviewed tree. Report a failure and its cause
+   before any rerun; use a focused test to demonstrate a narrow correction.
+5. **Ship, whoever holds the grant.** `HEAD` and the tree still match the review; then the
+   commit, and the push when it is granted.
+6. **Closeout.** Wall time, gate time and the wait between handoffs, once.
+
+The person who decides gets the verified facts and one plain question; the working
+detail stays between the pair.
+
 ## Commit Procedure
 
 1. Complete applicable gates and record evidence in project-local notes.
