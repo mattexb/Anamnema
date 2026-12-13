@@ -3,8 +3,9 @@
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import AliasChoices, Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 
+from anamnema.finish_names import PROFILE_NAMES, read_named
 from anamnema.native_commands import NativeCommandPolicy
 from anamnema.runtime_install import RuntimeInstallation
 from anamnema.setup_config import Nonempty, SetupError, StrictModel
@@ -42,13 +43,11 @@ class InstallProfile(StrictModel):
     capture_policy_file: Path
     recall_deployment_file: Path
     refresh_deployment_file: Path
-    # The finishing chain's file; profiles written for 0.2.0 still name it nightly_file.
-    finish_file: Path = Field(validation_alias=AliasChoices("finish_file", "nightly_file"))
+    # The finishing pass's file (0.2.0 profiles are renamed once by finish_names).
+    finish_file: Path
     claude_settings: Path
     worker_policy_file: Path | None = None
-    finish_policy_file: Path | None = Field(
-        default=None, validation_alias=AliasChoices("finish_policy_file", "nightly_policy_file")
-    )
+    finish_policy_file: Path | None = None
     hook_policy_file: Path | None = None
     # The folders the operator made for this installation (configuration, data, state):
     # `anamnema uninstall --apply` deletes them whole, after everything it removes by receipt.
@@ -104,13 +103,15 @@ class InstallProfile(StrictModel):
         return self
 
 
-def install_profile(path: Path) -> InstallProfile:
+def install_profile(path: Path, *, migrate: bool = False) -> InstallProfile:
+    """The profile; with ``migrate`` its 0.2.0 names are read renamed, in memory only."""
     try:
         with path.open("rb") as stream:
             raw = stream.read(1048577)
         if len(raw) > 1048576:
             raise SetupError("installation profile exceeds bootstrap read bound")
-        profile = InstallProfile.model_validate_json(raw)
+        named = read_named(raw, PROFILE_NAMES, "installation profile", migrate=migrate)
+        profile = InstallProfile.model_validate_json(named)
         if len(raw) > profile.max_profile_bytes:
             raise SetupError("installation profile exceeds its configured read bound")
         return profile

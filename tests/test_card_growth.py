@@ -25,9 +25,9 @@ from anamnema.card_growth import (
 )
 from anamnema.card_growth_store import GrowthStore
 from anamnema.card_policy import card_policy
+from anamnema.finishing import due_entities
 from anamnema.marked_capture import CaptureMark
 from anamnema.native_judge import Judgement, NativeJudge
-from anamnema.nightly import due_entities
 from anamnema.setup_config import SetupError, StrictModel
 from anamnema.speech_policy import speech_policy
 

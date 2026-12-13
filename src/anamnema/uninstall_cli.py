@@ -4,8 +4,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from anamnema.install_profile import install_profile
-from anamnema.installation import NativeInstaller
+from anamnema.installation import prepared
 from anamnema.setup_config import SetupError
 from anamnema.uninstallation import (
     NativeUninstaller,
@@ -39,5 +38,8 @@ def run_uninstall(args: argparse.Namespace) -> dict[str, Any]:
             return {"mode": "dry-run", "resumes": str(path), "folders": folders}
         removed = finish_folders(manifest, path)
         return {"mode": "apply", "resumed": True, "folders_removed": removed, "complete": True}
-    uninstaller = NativeUninstaller(NativeInstaller(install_profile(args.profile), args.profile))
-    return uninstaller.apply() if args.apply else uninstaller.plan()
+    installer, renames = prepared(args.profile, apply=args.apply)
+    uninstaller = NativeUninstaller(installer)
+    if not args.apply:
+        return {**uninstaller.plan(), "renames": renames}
+    return {**uninstaller.apply(), "renamed": renames}

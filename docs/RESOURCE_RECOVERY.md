@@ -1,4 +1,4 @@
-# Pinned Downloads and Nightly Outcomes
+# Pinned Downloads and Finishing-Pass Outcomes
 
 ## Downloads
 
@@ -27,7 +27,7 @@ separate and must not be removed as part of this cleanup.
 Range response handling follows RFC 9110 sections 14 and 15.3.7:
 https://www.rfc-editor.org/rfc/rfc9110.html
 
-## Nightly
+## Finishing pass
 
 A stage fails on a nonzero/missing exit, a runner error, or a structured report
 of failed/partial work. A concept-link batch error (even an empty error string)
@@ -48,5 +48,5 @@ existing files. A loopback HTTP server exercises urllib's real truncated-body
 and Range behavior across a fresh downloader. These fixtures do not establish
 remote CDN performance or a complete installation on a fresh machine.
 
-Nightly tests exercise the command's status, CLI exit and saved run's failed
+Finishing-pass tests exercise the command's status, CLI exit and saved run's failed
 list using disposable graph state and synthetic model replies.

@@ -18,13 +18,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol, Self, TextIO, cast
 
-from pydantic import AliasChoices, Field, JsonValue, ValidationError, model_validator
+from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from anamnema import check_queue, delivery_receipt
 from anamnema.briefing_stack import over_aim
 from anamnema.carryover import Carry, carry_context
 from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
 from anamnema.dialogue import recent_dialogue, split_quoted
+from anamnema.finish_names import RECALL_NAMES, read_named
 from anamnema.hook_merge import HookBinding
 from anamnema.hook_session import (
     MissedSearch,
@@ -150,10 +151,8 @@ class RecallDeployment(StrictModel):
     # Where the session's briefings are held, so the subject question names them.
     briefing_root: Path | None = None
     stack_root: Path | None = None
-    # The nightly chain's configuration, so a compaction rebuilds the held briefings.
-    finish_config: Path | None = Field(
-        default=None, validation_alias=AliasChoices("finish_config", "nightly_config")
-    )
+    # The finishing pass's configuration, so a compaction rebuilds the held briefings.
+    finish_config: Path | None = None
     # The continuity deployment the session's briefing reads are owed under (carry-over).
     continuity_config: Path | None = None
     # Where the loop check of each window closed by a compaction is written.
@@ -194,9 +193,11 @@ def recall_policy(path: Path | None = None) -> RecallPolicy:
     )
 
 
-def recall_deployment(path: Path) -> RecallDeployment:
+def recall_deployment(path: Path, *, migrate: bool = False) -> RecallDeployment:
+    """The deployment; with ``migrate`` its 0.2.0 names are read renamed, in memory only."""
     try:
-        return RecallDeployment.model_validate_json(path.read_text(encoding="utf-8"))
+        raw = read_named(path.read_bytes(), RECALL_NAMES, "recall deployment", migrate=migrate)
+        return RecallDeployment.model_validate_json(raw)
     except (OSError, UnicodeError, ValidationError) as exc:
         raise SetupError(f"invalid recall deployment ({type(exc).__name__})") from exc
 

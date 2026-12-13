@@ -17,17 +17,17 @@ from anamnema.batch_cli import add_window_batch, run_window_batch
 from anamnema.briefing_delivery_cli import add_briefing_delivery, run_briefing_delivery
 from anamnema.briefing_refresh import add_briefing_refresh, run_briefing_refresh
 from anamnema.capture_event_cli import add_capture_events, run_capture_events
-from anamnema.compaction_rebuild_cli import add_rebuild_session, run_rebuild_session
+from anamnema.compaction_rebuild_cli import run_rebuild_session
 from anamnema.config_cli import add_config, run_config
 from anamnema.continuity_cli import add_continuity, run_continuity
 from anamnema.doctor import add_doctor, run_doctor
+from anamnema.finishing import add_finishing, run_finishing
 from anamnema.import_cli import run_import
 from anamnema.install_cli import add_install, run_install
 from anamnema.installed import complete
 from anamnema.keyring_cli import add_keyring, run_keyring
 from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
 from anamnema.native_judge import safe_details
-from anamnema.nightly import add_nightly, run_nightly
 from anamnema.oddities import (
     add_oddities_arguments,
     add_oddity_arguments,
@@ -89,20 +89,17 @@ def _parser() -> argparse.ArgumentParser:
     add_link_entities(
         commands.add_parser("link-entities", help="link due notes to entities; dry-run default")
     )
-    add_nightly(
-        commands.add_parser(
-            "finish", aliases=["nightly"], help="run the finishing chain after stored windows"
-        )
-    )
+    add_finishing(commands.add_parser("finish", help="run the finishing pass after stored windows"))
     add_usage(commands.add_parser("usage", help="the day's hook runs, times and failures"))
     add_windows(
         commands.add_parser("windows", help="a session's closed windows, or those around one")
     )
-    add_rebuild_session(
-        commands.add_parser(
-            "rebuild-session", help="rebuild a session's held briefings after a compaction"
-        )
+    rebuild = commands.add_parser(
+        "rebuild-session", help="rebuild a session's held briefings after a compaction"
     )
+    add_finishing(rebuild)
+    rebuild.add_argument("--session", required=True)
+    rebuild.add_argument("--generation", required=True)
     add_install(
         commands.add_parser("install", help="plan or apply the native logged-in-user profile")
     )
@@ -292,8 +289,8 @@ def _web_extract(args: argparse.Namespace) -> _Outcome:
     return result, 2, _failed(result)
 
 
-def _nightly(args: argparse.Namespace) -> _Outcome:
-    record = run_nightly(args)
+def _finishing(args: argparse.Namespace) -> _Outcome:
+    record = run_finishing(args)
     return record, 2, _failed(record)
 
 
@@ -317,8 +314,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "web-extract": _web_extract,
     "link-entities": lambda a: (run_remote(a), 2, 0),
     "rebuild-session": lambda a: (run_rebuild_session(a), 2, 0),
-    "finish": _nightly,
-    "nightly": _nightly,
+    "finish": _finishing,
     "usage": lambda a: (run_usage(a), 2, 0),
     "windows": lambda a: (run_windows(a), 2, 0),
     "flag": lambda a: (run_flag(a), None, 0),

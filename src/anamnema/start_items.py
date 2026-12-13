@@ -12,9 +12,9 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from anamnema.finishing import overdue_unplaced
 from anamnema.graph_store import GraphStore
 from anamnema.memory_rating import effective_trust, priority, rating_of
-from anamnema.nightly import overdue_unplaced
 from anamnema.setup_config import Nonempty, StrictModel
 
 ACTIVE = "active"

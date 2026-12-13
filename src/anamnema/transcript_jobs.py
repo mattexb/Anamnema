@@ -22,6 +22,7 @@ from anamnema.card_growth import CardGrowth, GrowthAnswer, Turn, prompt
 from anamnema.chunks import Chunk, chunks
 from anamnema.extraction_config import ExtractionConfig
 from anamnema.extraction_store import ExtractionStore, selector_of
+from anamnema.finishing import lesson_notes
 from anamnema.graph_store import GraphStore, MemoryDenied
 from anamnema.graph_topics import GraphTopics
 from anamnema.ingest_config import ArchiveSettings
@@ -30,7 +31,6 @@ from anamnema.memory_loader import MemoryLoader, finish
 from anamnema.memory_models import MemoryInputError
 from anamnema.memory_sources import SourceLookup
 from anamnema.model_jobs import ModelJob, model_command, need_model
-from anamnema.nightly import lesson_notes
 from anamnema.note_echo import NoteEcho, moment
 from anamnema.notes_policy import NotesPolicy
 from anamnema.notes_response import validate_response

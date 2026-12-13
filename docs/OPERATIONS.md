@@ -153,10 +153,16 @@ The chain does not automatically plan new transcript windows: `batch-window` rem
 explicit operation over closed, prepared inputs.
 
 Versions up to 0.2.0 called the chain `nightly`: the command `anamnema nightly`, the option
-`--nightly-config`, the timer `anamnema-nightly.timer` and the profile fields `nightly_file`
-and `nightly_policy_file`. The old command, option and fields are still accepted. The next
-`anamnema install --apply` disables and removes the old timer and its service, then installs
-`anamnema-finish.timer`, so the two never run together.
+`--nightly-config`, the timer `anamnema-nightly.timer`, the profile fields `nightly_file` and
+`nightly_policy_file`, the recall deployment's `nightly_config` and the timer's receipt
+`nightly_units.json`. The old command and option are gone. After upgrading, run
+`anamnema install --profile "$C/installation.json" --apply` once: it checks every file first,
+refuses a name set twice to different values without writing anything, then renames the old
+fields and the receipt in place, and disables and removes the old timer and its service before
+installing `anamnema-finish.timer`, so the two never run together. Until then every command that
+meets an old name refuses it and says so; `--dry-run` lists the renames and writes nothing. The
+lock files keep their old names, so a pass of an older version and one of this version never run
+at once.
 
 ### Check, stop, change and run it
 

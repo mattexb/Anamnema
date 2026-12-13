@@ -185,7 +185,7 @@ def _deployment(stack: Any, tmp_path: Path, instance: str = "example") -> Refres
         instance=instance,
         briefing_root=stack.bundles.root,
         stack_root=stack.root,
-        state_directory=tmp_path / "nightly",
+        state_directory=tmp_path / "finishing",
         continuity_config=config,
     )
 
@@ -197,13 +197,13 @@ def test_a_refresh_deployment_names_absolute_paths(stack: Any, tmp_path: Path) -
             instance="example",
             briefing_root=relative_root,
             stack_root=tmp_path / "stack",
-            state_directory=tmp_path / "nightly",
+            state_directory=tmp_path / "finishing",
             continuity_config=tmp_path / "continuity.json",
         )
 
 
 def test_a_damaged_or_oversized_replacement_record_is_never_used(tmp_path: Path) -> None:
-    folder = tmp_path / "nightly"
+    folder = tmp_path / "finishing"
     folder.mkdir(mode=0o700)
     FILES.save(folder / REPLACEMENTS, b"{broken")
     with pytest.raises(SetupError, match="replacement record is invalid"):

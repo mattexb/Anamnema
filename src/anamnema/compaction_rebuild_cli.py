@@ -35,27 +35,16 @@ from anamnema.compaction_rebuild import (
     session_bundles,
     update,
 )
-from anamnema.nightly import Nightly, NightlyConfig, nightly_config
+from anamnema.finishing import FinishingConfig, FinishingPass, finishing_config
 from anamnema.remote_cli import client_for, resolved_subject, selected_notes
 from anamnema.setup_config import SetupError
 
 ERROR_CHARACTERS = 300
 
 
-def add_rebuild_session(parser: argparse.ArgumentParser) -> None:
-    """``anamnema rebuild-session --nightly-config FILE --session ID --generation G``."""
-    parser.add_argument(
-        "--finish-config", "--nightly-config", dest="finish_config", type=Path, required=True
-    )
-    parser.add_argument("--session", required=True)
-    parser.add_argument("--generation", required=True)
-    for option in ("config", "archive-config", "memory-config"):
-        parser.add_argument(f"--{option}", type=Path)
-
-
 def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
     """Rebuild the recorded members by groups, recording what became of each."""
-    config = nightly_config(args.finish_config)
+    config = finishing_config(args.finish_config)
     path = record_path(config.state_directory, config.instance, args.session, args.generation)
     record = update(path, pid=os.getpid())
     names = [str(m) for m in cast(list[object], record.get("members") or [])]
@@ -84,7 +73,7 @@ def run_rebuild_session(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _rebuild(
-    config: NightlyConfig, args: argparse.Namespace, names: list[str], path: Path
+    config: FinishingConfig, args: argparse.Namespace, names: list[str], path: Path
 ) -> dict[str, Any]:
     """The subjects are looked up and the briefings composed on the memory service, for the
     bearer; the records, requests and bundle files stay in this machine's folders."""
@@ -101,10 +90,10 @@ def _rebuild(
             archive_config=args.archive_config,
         )
     )
-    nightly = Nightly(config, None)
+    finishing = FinishingPass(config, None)
     files = BriefFiles(b.briefing_root, brief_file_policy())
     policy = rebuild_policy()
-    with nightly.locked():
+    with finishing.locked():
         members: dict[str, Member] = {n: member_of(files, config.instance, n) for n in names}
         try:
             plans = {
@@ -136,7 +125,7 @@ def _rebuild(
             }
             FILES.save(request, json.dumps(body).encode("utf-8"))
             try:
-                return nightly.brief_stage("briefing", request)
+                return finishing.brief_stage("briefing", request)
             finally:
                 request.unlink(missing_ok=True)
 
@@ -147,7 +136,7 @@ def _rebuild(
 
 
 def _publish(
-    config: NightlyConfig, session: str, path: Path, names: list[str], outcome: dict[str, Any]
+    config: FinishingConfig, session: str, path: Path, names: list[str], outcome: dict[str, Any]
 ) -> bool:
     """Publish only while this rebuild is the session's newest and every member is held."""
     b = config.briefings

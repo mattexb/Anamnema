@@ -13,9 +13,9 @@ from test_runtime_install import installer as installer
 
 from anamnema import settings_files
 from anamnema.database_install import Ran
+from anamnema.finishing import FinishingBriefings, FinishingConfig
 from anamnema.installation import NativeInstaller
 from anamnema.judge_config import JudgeConfig
-from anamnema.nightly import NightlyBriefings, NightlyConfig
 from anamnema.setup_config import SetupError
 
 
@@ -91,8 +91,8 @@ def test_the_memory_service_cannot_share_a_port_with_a_runtime_service(installat
 
 def with_briefings(installation, tmp_path: Path, judge: Path, service: Path | None = None) -> None:
     path = installation.profile.finish_file
-    current = NightlyConfig.model_validate_json(path.read_bytes())
-    briefings = NightlyBriefings(
+    current = FinishingConfig.model_validate_json(path.read_bytes())
+    briefings = FinishingBriefings(
         briefing_root=tmp_path / "briefings",
         stack_root=tmp_path / "stacks",
         judge_config=judge,
@@ -102,7 +102,7 @@ def with_briefings(installation, tmp_path: Path, judge: Path, service: Path | No
     path.write_text(current.model_copy(update={"briefings": briefings}).model_dump_json())
 
 
-def test_a_nightly_judge_that_cannot_be_read_is_refused(installation, tmp_path):
+def test_a_finishing_judge_that_cannot_be_read_is_refused(installation, tmp_path):
     with_briefings(installation, tmp_path, tmp_path / "absent-judge.json")
     with pytest.raises(SetupError, match="finishing-chain judge configuration is invalid"):
         rebuild(installation)
@@ -476,7 +476,7 @@ def test_a_judge_adds_the_web_chain_to_the_registered_hooks(
     )
 
 
-def test_the_schedule_installs_the_nightly_timer(system):
+def test_the_schedule_installs_the_finishing_timer(system):
     report = system.apply(allow_downloads=False, through="schedule")
     assert report["completed"][-1] == "schedule"
     units = sorted(p.name for p in system.profile.runtime.manager.units_directory.iterdir())

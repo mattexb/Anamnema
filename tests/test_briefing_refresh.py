@@ -31,7 +31,7 @@ def _deployment(stack: Any, tmp_path: Path) -> RefreshDeployment:
         instance="example",
         briefing_root=stack.bundles.root,
         stack_root=stack.root,
-        state_directory=tmp_path / "nightly",
+        state_directory=tmp_path / "finishing",
         continuity_config=config,
     )
 
@@ -78,7 +78,7 @@ def test_a_merged_page_replaces_its_members_once_and_only_in_its_own_session(
 
 
 def test_replacements_chain_and_refuse_a_cycle_or_another_assistant(tmp_path: Path) -> None:
-    folder = tmp_path / "nightly"
+    folder = tmp_path / "finishing"
     folder.mkdir(mode=0o700)
     record_replacements(folder, "example", {"a": "b"}, 4096)
     record_replacements(folder, "example", {"b": "c"}, 4096)

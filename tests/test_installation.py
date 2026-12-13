@@ -10,11 +10,11 @@ from test_runtime_install import installer as installer
 from anamnema.briefing_refresh import RefreshDeployment
 from anamnema.capture_queue_config import CaptureDeployment, capture_queue_policy
 from anamnema.continuity_config import ContinuityConfig
+from anamnema.finishing import FinishingBriefings, FinishingConfig
 from anamnema.install_profile import InstallProfile
 from anamnema.installation import NativeInstaller
 from anamnema.judge_config import JudgeConfig
 from anamnema.memory_config import load_memory
-from anamnema.nightly import NightlyBriefings, NightlyConfig
 from anamnema.onnx_ranker import load_onnx
 from anamnema.recall_hook import RecallDeployment
 from anamnema.service_config import Access, load_service
@@ -87,16 +87,16 @@ def installation(installer, tmp_path):
             instance="fixture",
             briefing_root=tmp_path / "briefings",
             stack_root=tmp_path / "stacks",
-            state_directory=tmp_path / "nightly",
+            state_directory=tmp_path / "finishing",
             continuity_config=continuity_file,
         ),
     )
-    nightly_file = save(
-        "nightly",
-        NightlyConfig(
+    finish_file = save(
+        "finishing",
+        FinishingConfig(
             instance="fixture",
             executable=r.executable,
-            state_directory=tmp_path / "nightly",
+            state_directory=tmp_path / "finishing",
             common=(
                 "--config",
                 str(r.setup_file),
@@ -138,7 +138,7 @@ def installation(installer, tmp_path):
         capture_policy_file=capture_policy_file,
         recall_deployment_file=recall_file,
         refresh_deployment_file=refresh_file,
-        nightly_file=nightly_file,
+        finish_file=finish_file,
         claude_settings=tmp_path / "settings.json",
     )
     profile_file = save("installation-profile", profile)
@@ -225,7 +225,9 @@ def test_configuration_change_is_refused_before_another_effect(installation, mon
     "field",
     ["card_model_file", "lesson_model_file", "common", "extraction_config", "search_config"],
 )
-def test_nightly_cannot_change_the_installed_models_or_profiles(installation, field, tmp_path):
+def test_the_finishing_pass_cannot_change_the_installed_models_or_profiles(
+    installation, field, tmp_path
+):
     path = installation.profile.finish_file
     data = json.loads(path.read_bytes())
     data[field] = (
@@ -282,11 +284,11 @@ def test_installer_refuses_split_registry_or_cleanup_ownership(installation, mis
             ).model_dump_json()
         )
         path = installation.profile.finish_file
-        current = NightlyConfig.model_validate_json(path.read_bytes())
+        current = FinishingConfig.model_validate_json(path.read_bytes())
         path.write_text(
             current.model_copy(
                 update={
-                    "briefings": NightlyBriefings(
+                    "briefings": FinishingBriefings(
                         briefing_root=tmp_path / "briefings",
                         stack_root=tmp_path / "stacks",
                         judge_config=judge_file,

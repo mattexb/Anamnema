@@ -53,7 +53,7 @@ def commands(folder: Path) -> dict[str, list[str]]:
             "--judge-config",
             config,
         ],
-        "nightly": ["nightly", "--finish-config", config],
+        "finish": ["finish", "--finish-config", config],
         "briefing-refresh": ["briefing-refresh", "--deployment", deployment],
         "web-capture": ["web-capture", "--web-dir", str(folder / "web")],
     }
@@ -71,8 +71,8 @@ def commands(folder: Path) -> dict[str, list[str]]:
         ("install", "run_install", {"changed": False}, 0),
         ("web-extract", "run_web_extract", {"failed": 0}, 0),
         ("web-extract", "run_web_extract", {"failed": 2}, 2),
-        ("nightly", "run_nightly", {"failed": []}, 0),
-        ("nightly", "run_nightly", {"failed": ["link"]}, 2),
+        ("finish", "run_finishing", {"failed": []}, 0),
+        ("finish", "run_finishing", {"failed": ["link"]}, 2),
     ],
 )
 def test_a_command_prints_what_its_runner_returned_and_exits_by_its_failures(

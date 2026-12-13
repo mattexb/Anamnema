@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_nightly import _config
+from test_finishing import _config
 
 from anamnema import compaction_rebuild, compaction_rebuild_cli
 from anamnema.archive_models import digest
@@ -17,7 +17,7 @@ from anamnema.briefing_refresh import load_replacements
 from anamnema.briefing_stack import HeldBrief, StackState
 from anamnema.compaction_merge import Member
 from anamnema.compaction_rebuild import DONE, FAILED, REPLACED, RUNNING, begin, lines, read_record
-from anamnema.nightly import NightlyBriefings
+from anamnema.finishing import FinishingBriefings
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
 from anamnema.window_hook import run_window, window_hook_policy
@@ -35,8 +35,8 @@ def _held(tmp_path: Path, owner: str, session: str, names: list[str]) -> Path:
     return stack
 
 
-def _nightly(tmp_path: Path, owner: str) -> Any:
-    briefings = NightlyBriefings(
+def _finishing(tmp_path: Path, owner: str) -> Any:
+    briefings = FinishingBriefings(
         briefing_root=tmp_path / "briefings",
         stack_root=_held(tmp_path, owner, "s1", ["b1", "b2"]),
         judge_config=tmp_path / "judge.json",
@@ -47,7 +47,7 @@ def _nightly(tmp_path: Path, owner: str) -> Any:
 
 
 def test_a_compaction_records_the_held_set_once_and_replaces_an_older_one(tmp_path: Path) -> None:
-    config = _nightly(tmp_path, "aura")
+    config = _finishing(tmp_path, "aura")
     first = begin(config, "s1", "100")
     assert first is not None
     assert first["members"] == ["b1", "b2"]
@@ -60,7 +60,7 @@ def test_a_compaction_records_the_held_set_once_and_replaces_an_older_one(tmp_pa
 
 
 def test_the_session_is_told_each_state_once(tmp_path: Path) -> None:
-    config = _nightly(tmp_path, "aura")
+    config = _finishing(tmp_path, "aura")
     begin(config, "s1", "100")
     path = compaction_rebuild.record_path(config.state_directory, "aura", "s1", "100")
     compaction_rebuild.update(path, pid=os.getpid())
@@ -86,8 +86,8 @@ def test_the_session_is_told_each_state_once(tmp_path: Path) -> None:
 def test_the_window_hook_starts_the_rebuild_detached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _nightly(tmp_path, "aura")
-    config_path = tmp_path / "nightly.json"
+    config = _finishing(tmp_path, "aura")
+    config_path = tmp_path / "finish.json"
     config_path.write_text(config.model_dump_json(), encoding="utf-8")
     started: list[list[str]] = []
 
@@ -132,8 +132,8 @@ def test_the_window_hook_starts_the_rebuild_detached(
 def test_the_job_records_what_became_of_each_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _nightly(tmp_path, "aura")
-    config_path = tmp_path / "nightly.json"
+    config = _finishing(tmp_path, "aura")
+    config_path = tmp_path / "finish.json"
     config_path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
 
@@ -180,14 +180,14 @@ def _job(
     monkeypatch.setattr(compaction_rebuild_cli, "member_of", member)
     monkeypatch.setattr(compaction_rebuild_cli, "resolved_subject", no_lookup)
     monkeypatch.setattr(compaction_rebuild_cli, "change_of", lambda _n, m, _p: changes[m.identity])
-    monkeypatch.setattr(compaction_rebuild_cli.Nightly, "brief_stage", brief)
+    monkeypatch.setattr(compaction_rebuild_cli.FinishingPass, "brief_stage", brief)
 
 
 def test_a_moved_group_is_merged_and_published_for_its_session_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _nightly(tmp_path, "aura")
-    config_path = tmp_path / "nightly.json"
+    config = _finishing(tmp_path, "aura")
+    config_path = tmp_path / "finish.json"
     config_path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_compaction_rebuild import _job, _nightly
+from test_compaction_rebuild import _finishing, _job
 from test_memory_workflow import memory_workflow as memory_workflow
 
 from anamnema import compaction_rebuild, compaction_rebuild_cli
@@ -28,8 +28,8 @@ def arguments(path: Path) -> argparse.Namespace:
 
 
 def prepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    config = _nightly(tmp_path, "aura")
-    path = tmp_path / "nightly.json"
+    config = _finishing(tmp_path, "aura")
+    path = tmp_path / "finish.json"
     path.write_text(config.model_dump_json(), encoding="utf-8")
     begin(config, "s1", "100")
     changes = {"b1": Change("", 0, 100), "b2": Change("", 0, 100)}
