@@ -28,7 +28,8 @@ gitleaks dir --no-banner .
 private name in a public file, the settings page's style rules, and the layers
 ratchet (`tools/layers.py`). The ratchet counts, per file, functions that only
 forward a call, small helpers with one caller and modules only one other module
-imports; a count may fall but never rise. When you remove such a layer, record the
+imports; a count may fall but never rise, and a renamed file keeps its old counts
+under its new path. When you remove such a layer, record the
 lower count with `uv run python tools/layers.py --write` in the same change.
 
 The repository is a uv workspace. A tool useful on its own lives in

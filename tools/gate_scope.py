@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from importlib.util import resolve_name
 from pathlib import Path
+from typing import cast
 
 
 def script_targets(old: str, new: str) -> set[str] | None:
@@ -24,6 +25,36 @@ def script_targets(old: str, new: str) -> set[str] | None:
     if not all(isinstance(t, str) and re.fullmatch(r"anamnema(?:\.\w+)+:\w+", t) for t in targets):
         return None
     return {t.split(":")[0] for t in targets}
+
+
+def baseline_refusal(old: object, new: object, moves: dict[str, str]) -> str | None:
+    """Why the layers baseline change is refused, or None when it is allowed. Both baselines
+    must be whole objects of text keys (``file::kind``) and non-negative integer counts. A count may
+    only fall, except that a file git reports as moved one-to-one (``moves``: new path to old
+    path) may carry its old path's count of the same finding kind, once, never higher, and only
+    when the old key is gone."""
+    for name, counts in (("old", old), ("new", new)):
+        if not isinstance(counts, dict):
+            return f"invalid: the {name} baseline is not an object"
+        for key, count in cast(dict[object, object], counts).items():
+            if not isinstance(key, str):
+                return f"invalid: {name} key {key!r} is not text"
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                return f"invalid: {name} count {key} = {count!r}"
+    before, after = cast(dict[str, int], old), cast(dict[str, int], new)
+    spent: set[str] = set()
+    for key, count in after.items():
+        path, _, kind = key.rpartition("::")
+        limit = before.get(key, 0)
+        if key not in before and path in moves:
+            source = f"{moves[path]}::{kind}"
+            if source in after or source in spent:
+                return f"increased: {key} claims {source}, which is kept or already claimed"
+            spent.add(source)
+            limit = before.get(source, 0)
+        if count > limit:
+            return f"increased: {key} = {count}, allowed {limit}"
+    return None
 
 
 def module(path: Path) -> str:
