@@ -15,7 +15,7 @@ from typing import Any, Literal, TextIO, cast
 
 from pydantic import Field
 
-from anamnema import recall_hook
+from anamnema import delivery_receipt, recall_hook
 from anamnema.action_targets import only_reads, target_of
 from anamnema.concepts import load_vocabulary
 from anamnema.delivery_log import ACTION_CHANNEL, record_delivery
@@ -257,6 +257,7 @@ def run_action(
         command = str(tool_input.get("command") or "") or None
         rest = _rest_file(payload, deployment, policy)
         session = load_session(rest) if rest is not None else SessionState()
+        before = delivery_receipt.mark(rest)
         still = rest is not None and resting(session)
         service = load_service(deployment.service_config)
         base = service.bind.url()
@@ -270,17 +271,32 @@ def run_action(
         # A held briefing the action names by its words is announced, as a message's would be.
         embed = (f"{base}{service.embed_path}", bearer, ask, policy)
         session_id = str(data.get(policy.native_fields["session"]))
-        reached = (
+        carry = (
             recall_hook.carry_part(rest, deployment, session_id, embed, (said, set()), False, False)
             if rest and not still and said
-            else ""
+            else recall_hook.Carried()
         )
+        reached = carry.text
         cards = "\n\n".join(part for part in (reached, cards) if part) or None
+        notice = reached if carry.failed else None
+
+        def told(answer: dict[str, Any]) -> dict[str, Any]:
+            """The answer with the run's receipt, and the carry-over's failure notice if any.
+            The foreground-gate warning is a local rule, not memory: it is never counted. With
+            the call's id the receipt waits for the hook after the call, which a client shows."""
+            if notice:
+                answer = {**answer, "systemMessage": notice}
+            other = {"briefing title": carry.titles}
+            line = delivery_receipt.receipt(delivery_receipt.since(rest, before, other))
+            if delivery_receipt.hold(rest, str(data.get("tool_use_id") or ""), line):
+                return answer
+            return delivery_receipt.with_receipt(answer, line)
+
         if only_reads(command, policy.read_commands, policy.write_words):
-            return _context(cards or "", policy)
+            return told(_context(cards or "", policy))
         warning = _gate_warning(tool, tool_input, data, policy)
         if still:
-            return _context(warning or "", policy)
+            return told(_context(warning or "", policy))
         key = target_of(tool, tool_input, data.get(policy.native_fields["cwd"])).key()
         url = f"{base}{service.advice_path}"
         body = _advice_body(action, deployment, (tool, tool_input, key), session, policy)
@@ -288,12 +304,12 @@ def run_action(
             context = _advice_context(ask, (url, body, bearer), (rest, session, key), policy)
             context = "\n\n".join(part for part in (warning, context, cards) if part)
         except SetupError as exc:
-            return _advice_failed(exc, rest, (warning, cards), policy)
+            return told(_advice_failed(exc, rest, (warning, cards), policy))
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"action ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Lessons before this action skipped: {exc}"}
     print("action SUCCESS", file=sys.stderr)
-    return _context(context, policy)
+    return told(_context(context, policy))
 
 
 def _advice_failed(

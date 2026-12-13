@@ -449,6 +449,18 @@ carry-over. At each turn end the Stop hook prints one line in the owner's chat (
 since the line before, the tokens of notes this turn and since the compaction against the
 session budget, what was held back or faded, the searches still waiting, and each compaction
 rebuild that started or ended; a turn in which the memory sent nothing prints nothing.
+Each delivery also shows at once, under the message or tool call that brought it, as that
+hook's `systemMessage`: a receipt such as `memory: brought 2 notes, 1 card`, counted by kind
+from the delivery-log rows and entity cards that one hook run recorded, never the content. Each
+row a run writes carries the run's id (`run`) and each card it brings is named in the run's own
+list, so two hooks of one session that overlap never count each other's deliveries. A
+note or card already brought in the session is not brought again, so it is not counted again;
+a run that brought nothing, or a recall that failed, shows no receipt, and a failure keeps its
+own notice, with the receipt after it when part of the run did arrive. The subject reminder
+that comes with every message is not counted. A client may not show a message from a hook
+before a tool runs (Claude Code drops it on an allowed call), so when the call has a
+`tool_use_id` the lessons' receipt is held for it (`<session>.receipts.json`, 0600) and shown by
+`result-hook` after the call, on success or failure.
 `anamnema turn --session ID --deployment RECALL.json [--back N]` shows what stands behind a
 line: one message's rows by road, each note with its text. When the recall deployment names
 `loop_reports`, the window hook starts `anamnema loop-check` detached for the window the

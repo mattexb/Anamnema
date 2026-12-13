@@ -16,11 +16,11 @@ import urllib.parse
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal, Protocol, Self, TextIO, cast
+from typing import Any, Literal, NamedTuple, Protocol, Self, TextIO, cast
 
 from pydantic import AliasChoices, Field, JsonValue, ValidationError, model_validator
 
-from anamnema import check_queue
+from anamnema import check_queue, delivery_receipt
 from anamnema.briefing_stack import over_aim
 from anamnema.carryover import Carry, carry_context
 from anamnema.delivery_log import PROMPT_CHANNEL, record_delivery
@@ -533,6 +533,15 @@ def session_context(
     return "\n".join([policy.header, *lines]) if lines else ""
 
 
+class Carried(NamedTuple):
+    """A prompt's carry-over: its text, the held briefings it showed as titles only, and whether
+    it failed (then the text is the notice)."""
+
+    text: str = ""
+    titles: int = 0
+    failed: bool = False
+
+
 def carry_part(
     path: Path,
     deployment: RecallDeployment,
@@ -541,11 +550,11 @@ def carry_part(
     turn: tuple[str, set[str]],
     owner: bool = True,
     meaning: bool = True,
-) -> str:
+) -> Carried:
     """The carry-over of this prompt; a failure leaves the prompt as it was and says so."""
     roots = (deployment.briefing_root, deployment.stack_root, deployment.continuity_config)
     if any(root is None for root in roots):
-        return ""
+        return Carried()
     url, bearer, ask, policy = embed
 
     def vectors(texts: list[str]) -> list[list[float]]:
@@ -565,10 +574,11 @@ def carry_part(
             session,
             vectors,
         )
-        return carry_context(path, carry, *turn, owner, meaning)
+        text = carry_context(path, carry, *turn, owner, meaning)
+        return Carried(text, carry.titles)
     except (SetupError, OSError) as exc:
         print(f"carry-over ERROR: {exc}", file=sys.stderr)
-        return f"Briefing carry-over skipped: {exc}"
+        return Carried(f"Briefing carry-over skipped: {exc}", failed=True)
 
 
 def run_recall(
@@ -577,8 +587,10 @@ def run_recall(
     policy: RecallPolicy,
     ask: Fetch = fetch,
 ) -> dict[str, Any]:
-    """Native output: context, nothing, or a visible non-blocking notice on failure."""
+    """Native output: context, nothing, or a visible non-blocking notice on failure; with what
+    the prompt brought shown under it as a receipt."""
     started = time.monotonic()
+    notice: str | None = None
     try:
         payload = read_hook_input(stream, policy.max_input_bytes)
         question = question_of(payload, deployment, policy)
@@ -597,7 +609,11 @@ def run_recall(
             if question is None:
                 return {}
             context = render(ask(url, {"question": question}, bearer, policy), policy)
+            # Without a session state nothing is logged: the rendered note lines are the count.
+            lines = context.count("\n")
+            delivered = delivery_receipt.Delivered(notes=lines)
         else:
+            recorded = delivery_receipt.mark(path)
             search = Search(url, bearer, ask, started)
             session = str(payload.get(policy.native_fields["session"]))
             roots = (deployment.briefing_root, deployment.stack_root)
@@ -620,7 +636,8 @@ def run_recall(
                 policy,
             )
             brought = set(load_session(path).pushed) - before
-            carried = carry_part(path, deployment, session, embed, (prompt, brought), not peer)
+            carry = carry_part(path, deployment, session, embed, (prompt, brought), not peer)
+            carried = carry.text
             cards = first_mentions(
                 prompt[: policy.max_question_characters],
                 path,
@@ -633,15 +650,21 @@ def run_recall(
                 None,
             )
             context = "\n\n".join(part for part in (carried, reminder, notes, cards) if part)
+            # The subject reminder comes with every message and is not a memory: never counted.
+            other = {"briefing title": carry.titles}
+            delivered = delivery_receipt.since(path, recorded, other)
+            notice = carried if carry.failed else None
     except (SetupError, json.JSONDecodeError) as exc:
         print(f"recall ERROR: {exc}", file=sys.stderr)
         return {"systemMessage": f"Memory recall skipped: {exc}"}
     print("recall SUCCESS", file=sys.stderr)
-    if not context:
-        return {}
-    return {
-        "hookSpecificOutput": {"hookEventName": policy.native_event, "additionalContext": context}
-    }
+    answer: dict[str, Any] = {"systemMessage": notice} if notice else {}
+    if context:
+        answer["hookSpecificOutput"] = {
+            "hookEventName": policy.native_event,
+            "additionalContext": context,
+        }
+    return delivery_receipt.with_receipt(answer, delivery_receipt.receipt(delivered))
 
 
 def add_recall_hook(parser: argparse.ArgumentParser) -> None:

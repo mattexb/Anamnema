@@ -266,11 +266,14 @@ def test_carry_over_asks_the_service_for_one_vector_per_question(
         asked.append(body["texts"])
         return {"vectors": [by_text[text] for text in body["texts"]]}
 
-    told = carry_part(
+    carried = carry_part(
         path, roots_for(found, tmp_path), "session-one", embed_with(ask), ("go", set())
     )
+    told = carried.text
     assert "(retention) came back after the compaction" in told
     assert "is held, not loaded: hearing" in told
+    # The briefing left held is told as a title line: context the delivery log has no row for.
+    assert (carried.titles, carried.failed) == (1, False)
     assert len(asked) == 1
     assert sorted(asked[0]) == ["hearing", "retention"]
 
@@ -283,7 +286,8 @@ def test_a_carry_over_answer_that_is_not_one_vector_per_question_loads_everythin
     for answer in ({"vectors": "none"}, {"vectors": [RETENTION]}, {"vectors": [RETENTION, 7]}):
         after_compaction(found, path)
         told = carry_part(path, deployment, "session-one", embed_with(fixed(answer)), ("go", set()))
-        assert told.count("came back after the compaction") == 2
+        assert told.text.count("came back after the compaction") == 2
+        assert told.titles == 0
 
 
 def test_a_carry_over_that_cannot_be_built_is_a_notice_on_the_prompt(
@@ -291,9 +295,10 @@ def test_a_carry_over_that_cannot_be_built_is_a_notice_on_the_prompt(
 ) -> None:
     found, path = carry
     wrong = roots_for(found, tmp_path).model_copy(update={"instance": "someone-else"})
-    told = carry_part(path, wrong, "session-one", embed_with(fixed({})), ("go", set()))
-    assert told.startswith("Briefing carry-over skipped:")
-    assert "differs from the continuity deployment" in told
+    carried = carry_part(path, wrong, "session-one", embed_with(fixed({})), ("go", set()))
+    assert carried.failed and carried.titles == 0
+    assert carried.text.startswith("Briefing carry-over skipped:")
+    assert "differs from the continuity deployment" in carried.text
 
 
 def test_the_loop_reports_folder_needs_the_stores_memory_configuration(tmp_path: Path) -> None:
