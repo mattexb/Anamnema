@@ -97,10 +97,11 @@ def prepare_capture(args: argparse.Namespace) -> CaptureInput:
     memory = load_memory(args.memory_config)
     if policy.max_text_characters > memory.max_note_characters:
         raise SetupError("capture text bound exceeds graph bound")
-    snapshot = ClaudeAdapter(archive_settings(args.archive_config)).read(
-        args.file, args.instance, args.session
-    )
     selected = getattr(args, "selection", None)
+    # A pinned selection is a queued capture of a transcript its host is still writing.
+    snapshot = ClaudeAdapter(archive_settings(args.archive_config)).read(
+        args.file, args.instance, args.session, live=selected is not None
+    )
     selection = None
     if selected is not None:
         if args.whole or args.last_turn:

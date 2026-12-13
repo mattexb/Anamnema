@@ -174,13 +174,16 @@ detail stays between the pair.
 5. Make one coherent Conventional Commit per granted commit. End its body with:
 
    ```text
-   Signed-by: maintainer
+   Signed-by: <commit signer>
    Commit-mode: direct
    ```
 
-   The signer is a role, never a person's or an assistant's name, and the git author
-   is the neutral `Anamnema maintainers` (worktree config); the merge passes
-   `--signed-by maintainer`. The gate checks every commit message for private names.
+   Replace the placeholder with the public name of the person or assistant making
+   the commit. For a merge, the integrator passes their own public name to
+   `--signed-by`. Keep the neutral Git author `Anamnema maintainers` in the
+   worktree config; the trailer identifies the signer. The private-name check
+   still applies. For paired work, set `--reply-to` to the coordinator's session
+   so the person responsible for integration receives the result.
 
 6. Scan the resulting commit. Record hash/subject, gate results, unresolved
    findings and final `git status --short --branch`.
