@@ -1,10 +1,15 @@
-"""The gate kin-commit runs at every integration: the CONTRIBUTING.md checks, in order.
+"""The gate kin-commit runs at every integration: the CONTRIBUTING.md checks, scoped to a change.
 
-With no argument it is the full gate. With ``--changed <base>`` (git-lines.json, integration.gate)
-it checks only what the branch changed against ``base``: ruff, format and pyright on the touched
-Python files, and the tests of the touched modules with their coverage. A change it cannot map to
-modules or a known checker runs the full gate. The full gate runs
-before ``kin-commit promote`` (SHIP.md, Gates).
+``--changed <base>`` (git-lines.json, integration.gate) checks only what the branch changed
+against ``base``: ruff, format and pyright on the touched Python files, and the tests the change
+reaches with their coverage. The whole suite is never run, for any reason. A gate with no base, a
+base git cannot resolve, an input it cannot tie to tests, or a selection that comes to every test
+file is refused before any test runs, naming what it could not bound. ``--explain`` prints the
+selection and its reasons and runs nothing.
+
+Every run writes a small evidence record (base, fork point, HEAD, the candidate's content
+identity, the selection with its reasons, every command and its exit) under ``build/gate/``. A
+run whose inputs change while it runs fails.
 
 It stops at the first failing check and exits with its code, so a red gate leaves the line
 where it was.
@@ -12,13 +17,16 @@ where it was.
 
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
+import time
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from subprocess import CalledProcessError
+from typing import Any
 
 from anamnema import process_start
 
@@ -28,25 +36,41 @@ import layers  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import public_names  # noqa: E402 - a sibling tool, found once tools/ is on the path
 import style_check  # noqa: E402 - a sibling tool, found once tools/ is on the path
 
-FULL = (
-    ("ruff", "check", "src", "tests", "packages"),
-    ("ruff", "format", "--check", "src", "tests", "packages"),
-    ("pyright",),
-    ("pytest", "--cov=anamnema", "--cov=secret_tool_store", "--cov-report=term-missing", "-q"),
-)
 SOURCE = "src/"
 TESTS = "tests/"
+EVIDENCE = Path("build") / "gate"
+REFUSED = 2
 
 
-def _git(*arguments: str) -> str:
+class Refused(Exception):
+    """The gate cannot bound the change; the message names why and nothing has run."""
+
+
+def _git(*arguments: str, environment: dict[str, str] | None = None) -> str:
     return process_start.run(
-        ["git", *arguments], check=True, capture_output=True, text=True, encoding="utf-8"
+        ["git", *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=environment,
     ).stdout
 
 
 def fork_point(base: str) -> str:
     """Where the branch left ``base``; the tree is compared with it, uncommitted work included."""
     return _git("merge-base", base, "HEAD").strip()
+
+
+def trusted(base: str | None) -> str:
+    """The fork point of a base git resolves to a commit HEAD shares history with."""
+    if not base:
+        raise Refused("no base: the gate checks a change, never the whole suite")
+    try:
+        _git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
+        return fork_point(base)
+    except CalledProcessError:
+        raise Refused(f"base {base!r} is not a commit HEAD shares history with") from None
 
 
 def changed_files(base: str) -> list[str]:
@@ -56,32 +80,51 @@ def changed_files(base: str) -> list[str]:
     return sorted(set((listed + extra).split("\0")) - {""})
 
 
-def focused(
-    files: Sequence[str], root: Path, base: str | None = None
-) -> list[tuple[str, ...]] | None:
-    """The checks for ``files``; None when a change needs the full gate."""
-    seeds: set[str] = set()
-    extra: list[tuple[str, ...]] = []
+def identity() -> dict[str, str]:
+    """The candidate's content: the working tree as git would store it (staged, unstaged,
+    deleted and untracked non-ignored files alike), and the index as it stands."""
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+        _git("read-tree", "HEAD", environment=scratch)
+        _git("add", "--all", "--", ".", environment=scratch)
+        worktree = _git("write-tree", environment=scratch).strip()
+    return {"worktree": worktree, "index": _git("write-tree").strip()}
+
+
+def _baseline_scope(files: list[str], root: Path, base: str) -> list[str]:
+    """Check a layers baseline change by its own rule and take it out of the files."""
     baseline = "tools/layers_baseline.json"
-    if baseline in files and base and (root / baseline).is_file():
-        old = json.loads(_git("show", f"{fork_point(base)}:{baseline}"))
-        new = json.loads((root / baseline).read_text())
-        # Moves git detects one-to-one (-M, never copies): status R, old path, new path.
-        listed = iter(_git("diff", "-M", "--name-status", "-z", fork_point(base)).split("\0"))
-        moves: dict[str, str] = {}
-        for status in listed:
-            if status.startswith("R"):
-                source = next(listed)
-                moves[next(listed)] = source
-            elif status:
-                next(listed)
-        refusal = gate_scope.baseline_refusal(old, new, moves)
-        if refusal:
-            raise ValueError(f"layers baseline {refusal}")
-        print("gate: layers baseline: checked by the layers ratchet", flush=True)
-        files = [path for path in files if path != baseline]
+    if baseline not in files or not (root / baseline).is_file():
+        return files
+    old = json.loads(_git("show", f"{fork_point(base)}:{baseline}"))
+    new = json.loads((root / baseline).read_text())
+    # Moves git detects one-to-one (-M, never copies): status R, old path, new path.
+    listed = iter(_git("diff", "-M", "--name-status", "-z", fork_point(base)).split("\0"))
+    moves: dict[str, str] = {}
+    for status in listed:
+        if status.startswith("R"):
+            source = next(listed)
+            moves[next(listed)] = source
+        elif status:
+            next(listed)
+    refusal = gate_scope.baseline_refusal(old, new, moves)
+    if refusal:
+        raise ValueError(f"layers baseline {refusal}")
+    print("gate: layers baseline: checked by the layers ratchet", flush=True)
+    return [path for path in files if path != baseline]
+
+
+def focused(
+    files: Sequence[str], root: Path, base: str
+) -> tuple[list[tuple[str, ...]], gate_scope.Selection]:
+    """The checks for ``files`` and the selection behind them; Refused when an input cannot be
+    tied to tests or the selection is every test file."""
+    files = _baseline_scope(list(files), root, base)
+    seeds: dict[str, str] = {}
+    extra: list[tuple[str, ...]] = []
+    unbounded: list[str] = []
     for path in files:
-        if path == "pyproject.toml" and base and (root / path).is_file():
+        if path == "pyproject.toml" and (root / path).is_file():
             try:
                 targets = gate_scope.script_targets(
                     _git("show", f"{fork_point(base)}:{path}"), (root / path).read_text()
@@ -95,46 +138,58 @@ def focused(
                     else "gate: manifest: metadata unchanged",
                     flush=True,
                 )
-                seeds.update(targets)
+                seeds.update(dict.fromkeys(targets, path))
                 if targets:
                     # Check the real installed launcher, including its import target.
                     extra += [("python", "tools/check_launcher.py"), ("anamnema", "--help")]
                 continue
+            unbounded.append(f"{path}: a dependency or build change reaches every module")
+            continue
         if (path.endswith(".md") and not path.startswith((SOURCE, "packages/"))) or path in {
             "LICENSE",
             "NOTICE",
         }:
             continue
-        if (
-            not path.startswith((SOURCE, TESTS))
-            or not path.endswith(".py")
-            or not (root / path).is_file()
-            or Path(path).name == "conftest.py"
-        ):
-            print(f"gate: full: cannot bound the impact of {path}", flush=True)
-            return None
+        if path.startswith(SOURCE) and not path.endswith(".py"):
+            names = gate_scope.readers(root, path)
+            if not names:
+                unbounded.append(f"{path}: no source module names this file")
+            seeds.update(dict.fromkeys(names, path))
+            continue
+        if not path.startswith((SOURCE, TESTS, "tools/")) or not path.endswith(".py"):
+            unbounded.append(f"{path}: no rule ties this file to tests")
     python = [path for path in files if path.endswith(".py") and path.startswith((SOURCE, TESTS))]
-    if not python and not seeds:
-        return extra
-    sources = [path for path in python if path.startswith(SOURCE)]
+    tools = [path for path in files if path.endswith(".py") and path.startswith("tools/")]
     wrapper = "src/anamnema/__main__.py"
     if wrapper in python:
-        seeds.add("anamnema.cli")
-    tests = gate_scope.affected(root, [p for p in python if p != wrapper], seeds)
-    if tests is None:
-        print("gate: full: shared fixture or unmapped test dependency", flush=True)
-        return None
+        seeds["anamnema.cli"] = wrapper
+    deleted = [path for path in python + tools if not (root / path).is_file()]
+    lines = {
+        path: None if path in deleted else added_lines(base, path, removals=True)
+        for path in python + tools
+        if path != wrapper
+    }
+    selection = gate_scope.affected(root, lines, seeds, deleted)
+    unbounded += selection.unresolved
+    if selection.tests and len(selection.tests) >= selection.total:
+        unbounded.append(
+            f"the selection is all {selection.total} test files: the whole suite, not a bound"
+        )
+    if unbounded:
+        raise Refused("\n".join(unbounded))
+    linted = [path for path in python + tools if (root / path).is_file()]
+    sources = [path for path in linted if path.startswith(SOURCE)]
     checks: list[tuple[str, ...]] = extra + (
         [
-            ("ruff", "check", *python),
-            ("ruff", "format", "--check", *python),
+            ("ruff", "check", *linted),
+            ("ruff", "format", "--check", *linted),
             ("pyright", *sources) if sources else ("pyright", "--version"),
         ]
-        if python
+        if linted
         else []
     )
-    if tests:
-        print(f"gate: {len(tests)} affected test files (changed modules and callers)", flush=True)
+    if selection.tests:
+        print(f"gate: {len(selection.tests)} affected test files", flush=True)
         checks.append(
             (
                 "pytest",
@@ -143,16 +198,17 @@ def focused(
                 "--cov-report=",
                 "--cov-fail-under=0",
                 "-q",
-                *tests,
+                *selection.tests,
             )
         )
     if wrapper in python:
         checks.append(("coverage", "run", "--append", "-m", "anamnema", "--help"))
-    return checks
+    return checks, selection
 
 
-def added_lines(base: str, path: str) -> set[int]:
-    """The line numbers ``path`` gained or changed since the branch left ``base``."""
+def added_lines(base: str, path: str, removals: bool = False) -> set[int]:
+    """The line numbers ``path`` gained or changed since the branch left ``base``; with
+    ``removals``, also the two lines around each place lines were only taken out."""
     diff = _git("diff", "-U0", fork_point(base), "--", path)
     if not diff and path in _git(
         "ls-files", "--others", "--exclude-standard", "-z", "--", path
@@ -162,15 +218,13 @@ def added_lines(base: str, path: str) -> set[int]:
     for start, count in re.findall(r"^@@ [^+]*\+(\d+)(?:,(\d+))? @@", diff, re.MULTILINE):
         first = int(start)
         lines.update(range(first, first + (1 if count == "" else int(count))))
+        if removals and count == "0":
+            lines.update((first, first + 1))
     return lines
 
 
 def uncovered_changes(base: str, sources: Sequence[str]) -> dict[str, list[int]]:
-    """Each touched source file's changed lines the tests left uncovered.
-
-    The coverage floor in pyproject.toml is a total over the full suite, and a file's old
-    misses are that gate's business; here only the lines this branch wrote must run.
-    """
+    """Each touched source file's changed lines the selected tests left uncovered."""
     with tempfile.TemporaryDirectory() as folder:
         report = Path(folder) / "coverage.json"
         process_start.run(
@@ -197,27 +251,21 @@ def uncovered_changes(base: str, sources: Sequence[str]) -> dict[str, list[int]]
     return found
 
 
-def abstract(base: str | None, root: Path) -> int:
-    """The golden rule (2026-12-07): no private name in a public file.
-
-    The full gate reads every tracked file; ``--changed`` the lines and commit messages the
-    branch wrote.
-    """
+def abstract(base: str, root: Path) -> int:
+    """The golden rule (2026-12-07): no private name in a public file, in the lines and commit
+    messages the branch wrote."""
     try:
         found = public_names.pattern(public_names.load_terms(public_names.list_path()))
     except FileNotFoundError as missing:
         print(f"gate: failed at public names: {missing}", flush=True)
         return 1
-    if base is None:
-        texts = public_names.readable(root, _git("ls-files").splitlines())
-    else:
-        texts: list[tuple[str, str]] = []
-        for path, text in public_names.readable(root, changed_files(base)):
-            written = added_lines(base, path)
-            # Lines the branch did not write are blanked, so a finding keeps its real number.
-            kept = [line if n in written else "" for n, line in enumerate(text.splitlines(), 1)]
-            texts.append((path, "\n".join(kept)))
-        texts.append(("commit messages", _git("log", "--format=%B", f"{fork_point(base)}..HEAD")))
+    texts: list[tuple[str, str]] = []
+    for path, text in public_names.readable(root, changed_files(base)):
+        written = added_lines(base, path)
+        # Lines the branch did not write are blanked, so a finding keeps its real number.
+        kept = [line if n in written else "" for n, line in enumerate(text.splitlines(), 1)]
+        texts.append((path, "\n".join(kept)))
+    texts.append(("commit messages", _git("log", "--format=%B", f"{fork_point(base)}..HEAD")))
     hits = public_names.findings(found, texts)
     for hit in hits:
         print(f"gate: private name: {hit}", flush=True)
@@ -254,12 +302,13 @@ def layered(root: Path) -> int:
     return 0
 
 
-def run(checks: Sequence[tuple[str, ...]]) -> int:
+def run(checks: Sequence[tuple[str, ...]], record: list[dict[str, Any]]) -> int:
     """Run every check through the project's environment; the first failure ends the gate."""
     for check in checks:
         command = ["uv", "run", "--no-sync", *check]
         print("gate:", " ".join(command), flush=True)
         code = process_start.run(command, check=False).returncode
+        record.append({"command": command, "exit": code})
         if code:
             print(f"gate: failed at {check[0]} (exit {code})", flush=True)
             return code
@@ -267,47 +316,94 @@ def run(checks: Sequence[tuple[str, ...]]) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """The focused gate for ``--changed <base>``, otherwise the full one."""
-    parser = argparse.ArgumentParser(prog="gate")
-    parser.add_argument("--changed", metavar="BASE", help="check only what changed since BASE")
-    parser.add_argument(
-        "--explain", action="store_true", help="print the selected checks without running them"
-    )
-    arguments = parser.parse_args(argv)
-    if arguments.explain:
-        files = changed_files(arguments.changed) if arguments.changed else []
-        checks = focused(files, Path.cwd(), arguments.changed) if arguments.changed else None
-        print("gate: public names, style and layers")
-        for check in FULL if checks is None else checks:
-            print("gate:", " ".join(check))
+def keep(evidence: dict[str, Any]) -> Path:
+    """Write the run's evidence record whole, or not at all."""
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    path = EVIDENCE / f"{stamp}-{evidence['head'][:12]}.json"
+    partial = path.with_suffix(".part")
+    partial.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    partial.replace(path)
+    print(f"gate: evidence {path}", flush=True)
+    return path
+
+
+def _checked(
+    base: str, root: Path, checks: list[tuple[str, ...]], record: list[dict[str, Any]]
+) -> int:
+    """The repository checks, the selected checks and the changed lines' coverage."""
+    for name, code in (
+        ("public names", abstract(base, root)),
+        ("style", styled(root)),
+        ("layers", layered(root)),
+    ):
+        record.append({"command": [name], "exit": code})
+        if code:
+            return code
+    if code := run(checks, record):
+        return code
+    sources = [p for p in changed_files(base) if p.startswith(SOURCE) and p.endswith(".py")]
+    if not sources or not any(check[0] == "pytest" for check in checks):
         return 0
-    if code := abstract(arguments.changed, Path.cwd()):
-        return code
-    if code := styled(Path.cwd()):
-        return code
-    if code := layered(Path.cwd()):
-        return code
-    if arguments.changed is None:
-        return run(FULL)
-    files = changed_files(arguments.changed)
-    checks = focused(files, Path.cwd(), arguments.changed)
-    if checks is None:
-        print("gate: the change reaches the project files; running the full gate", flush=True)
-        return run(FULL)
-    print(f"gate: focused on {len(files)} changed files", flush=True)
-    code = run(checks)
-    sources = [path for path in files if path.startswith(SOURCE) and path.endswith(".py")]
-    if code or not sources or not any(check[0] == "pytest" for check in checks):
-        return code
-    missed = uncovered_changes(arguments.changed, sources)
+    missed = uncovered_changes(base, sources)
     for path, lines in missed.items():
         print(f"gate: {path}: changed lines not covered: {lines}", flush=True)
+    record.append({"command": ["changed-line coverage"], "exit": int(bool(missed))})
     if missed:
         print("gate: failed at coverage of the changed lines", flush=True)
         return 1
     print("gate: changed lines covered", flush=True)
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """The gate for ``--changed <base>``; refused without a bounded change."""
+    parser = argparse.ArgumentParser(prog="gate")
+    parser.add_argument("--changed", metavar="BASE", help="check only what changed since BASE")
+    parser.add_argument(
+        "--explain", action="store_true", help="print the selection and its reasons; run nothing"
+    )
+    arguments = parser.parse_args(argv)
+    root = Path.cwd()
+    try:
+        fork = trusted(arguments.changed)
+        base: str = arguments.changed
+        before = identity()
+        files = changed_files(base)
+        checks, selection = focused(files, root, base)
+    except Refused as refusal:
+        for line in str(refusal).splitlines():
+            print(f"gate: unbounded: {line}", flush=True)
+        print("gate: refused before any test ran", flush=True)
+        # The bounded invocation the repository declares (git-lines.json, integration.gate).
+        declared = root / "git-lines.json"
+        if declared.is_file():
+            lines = json.loads(declared.read_text(encoding="utf-8"))
+            print(f"gate: the bounded run is: {' '.join(lines['integration']['gate'])}")
+        return REFUSED
+    print(f"gate: focused on {len(files)} changed files", flush=True)
+    for test, reasons in selection.tests.items():
+        print(f"gate: select {test}: {', '.join(reasons)}", flush=True)
+    if arguments.explain:
+        print("gate: public names, style and layers")
+        for check in checks:
+            print("gate:", " ".join(check))
+        return 0
+    evidence: dict[str, Any] = {
+        "base": base,
+        "fork_point": fork,
+        "head": _git("rev-parse", "HEAD").strip(),
+        "candidate": before,
+        "selection": selection.tests,
+        "commands": [],
+    }
+    code = _checked(base, root, checks, evidence["commands"])
+    if identity() != before:
+        print("gate: failed: the inputs changed while the gate ran", flush=True)
+        code = code or 1
+    evidence["exit"] = code
+    keep(evidence)
+    return code
 
 
 if __name__ == "__main__":

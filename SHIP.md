@@ -53,23 +53,40 @@ hook bypass. A guard refusal is a stopping condition, not a reason to bypass it.
 
 ## Gates
 
-Run focused checks while iterating and full relevant gates once at a coherent
-checkpoint. Record exact commands/results and unavailable evidence. Required
-gate failure or unexpected skipping blocks the corresponding commit/release;
-silence does not accept a finding.
+The whole test suite is never run, for any reason, a release included (Matteo,
+2026-12-14). Every gate is scoped to a change. Record exact commands/results and
+unavailable evidence. Required gate failure or unexpected skipping blocks the
+corresponding commit/release; silence does not accept a finding.
 
 During development, run focused lint, format, type and test checks on the
 affected code. Compare against the base of the change, not a development ref
 that already contains it. Preview changed-path selection with `--explain`.
 Do not repeat a broad run just because a different person takes the handoff.
-Source edits select tests through their callers and test helpers.
-A console-target-only edit checks the installed launcher and affected tests;
-a layer-baseline reduction runs its checker; a file git reports as moved one-to-one
-may carry its old path's counts, once and never higher. Dependency, fixture, checker, and
-unmapped changes widen to the full gate. The full gate (`uv run python
-tools/gate.py`, about nine minutes) runs once on `development` before
-`kin-commit promote --line staging`, which runs no gate of its own, and its result
-goes in the release evidence.
+Source edits select tests through the definitions they change: each changed function,
+class or name is followed through the code that uses it, test helpers included, to
+the tests. A use inside a command table entry (`"flag": run_flag`) or a statement that
+adds that command's parser reaches only the tests that name the command, so a shared
+dispatcher does not pull in every sibling command. Code that runs at import reaches
+every importer; whatever the reading cannot narrow stays wide.
+A packaged file (a template, a config, a guide) selects the tests of the modules that
+name it; a changed `conftest.py` selects every test under its folder; a deleted module
+nothing imports needs no test. A console-target-only edit checks the installed launcher
+and affected tests; a layer-baseline reduction runs its checker; a file git reports as
+moved one-to-one may carry its old path's counts, once and never higher.
+
+The gate refuses, before any test runs, a call with no base or a base git cannot
+resolve, an input it cannot tie to tests (a dependency or build change, a file nothing
+names, a path no rule covers), and a selection that comes to every test file. It names
+each unbounded input and the bounded invocation; narrow the change, or add the test
+that ties it, and run again. Every run keeps a small evidence record under
+`build/gate/`: base, fork point, HEAD, the candidate's content identity (staged,
+unstaged, deleted and untracked files alike), the selection with its reasons, each
+command and its exit. A run whose inputs change while it runs fails.
+
+Before `kin-commit promote --line staging`, which runs no gate of its own, gate the
+exact development revision against the previous staging tip:
+`uv run --no-sync python tools/gate.py --changed origin/staging`. Its evidence record
+goes in the release evidence. Promotion runs nothing a second time.
 
 ### Every Commit
 
@@ -108,9 +125,9 @@ goes in the release evidence.
 - Test the actual changed path, including relevant failures, interruption,
   replay/idempotency, source attribution and ownership. Keep databases disposable;
   no fallback to a real store or source-project credentials.
-- At a module checkpoint run its full tests, lint, type and package checks in
-  Anamnema's own declared environment. At final integration run all application
-  gates once. Passing private-source tests does not prove the neutralized copy.
+- At a module checkpoint run the gate scoped to the module's change, in Anamnema's own
+  declared environment. Passing private-source tests does not prove the neutralized
+  copy.
 - The first setup foundation's test/lint/type/build commands are declared in
   [docs/SETUP.md](docs/SETUP.md) and pyproject.toml. Expand them as modules arrive;
   absent commands are unfinished work, never a passing gate.
@@ -140,16 +157,16 @@ next, what runs now and when to stop.
    it: the fast checks on the touched files (lint, types, the ratchets, focused tests
    with coverage) and a regression test for each listed case, shown failing without the
    fix where that evidence matters; a documentation edit needs no manufactured failure.
-   When the changed-file gate would itself run the full suite, say so and review with
-   narrow checks. A minute is the target, never a reason to skip a check. Send the base,
-   the staged tree (`git write-tree`) and each command with its exit status.
+   When the gate refuses an unbounded input, narrow the change or add the test that
+   ties it. A minute is the target, never a reason to skip a check. Send the gate's
+   evidence record: base, candidate identity and each command with its exit status.
 3. **Review, coordinator.** The whole candidate, before the expensive gate. Every known
    finding goes back in one message, and the coder fixes them together; the coordinator
    then reviews the fixes and what they reach. A changed tree is reviewed again,
    unchanged code is not.
-4. **Gate, checkpoint owner.** Follow the scope in "Gates" above. At a full-gate
-   checkpoint, run it once on the final reviewed tree. Report a failure and its cause
-   before any rerun; use a focused test to demonstrate a narrow correction.
+4. **Gate, checkpoint owner.** Follow the scope in "Gates" above: run the scoped gate
+   once on the final reviewed tree. Report a failure and its cause before any rerun;
+   use a focused test to demonstrate a narrow correction.
 5. **Ship, whoever holds the grant.** `HEAD` and the tree still match the review; then the
    commit, and the push when it is granted.
 6. **Closeout.** Wall time, gate time and the wait between handoffs, once.

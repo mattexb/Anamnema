@@ -24,7 +24,8 @@ uv build
 gitleaks dir --no-banner .
 ```
 
-`uv run python tools/gate.py` runs all of these, plus three repository checks: no
+`uv run python tools/gate.py --changed <base>` runs these on what changed since
+`<base>`, never on the whole suite, plus three repository checks: no
 private name in a public file, the settings page's style rules, and the layers
 ratchet (`tools/layers.py`). The ratchet counts, per file, functions that only
 forward a call, small helpers with one caller and modules only one other module
@@ -36,8 +37,8 @@ The repository is a uv workspace. A tool useful on its own lives in
 `packages/<name>/` with its own `pyproject.toml`, README and tests, and can be
 installed without Anamnema; Anamnema depends on it. The first is
 `packages/secret-tool-store`, the keyring store Anamnema's credentials go through.
-The gate checks the packages with the rest, and any change under `packages/` runs
-the full gate.
+The gate refuses a change under `packages/` it cannot tie to tests, and says so before
+any test runs.
 
 The archive tests need a `mongod` executable and the memory tests need Docker,
 which they use to start a disposable Neo4j; both start, use and remove their own

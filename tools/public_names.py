@@ -7,8 +7,8 @@ the maintainer's machine, never in the repository, since the list would publish 
 a tree that cannot be checked is not passed. An empty file opts out, for a contributor who has
 nothing private to keep out.
 
-The full gate reads every tracked text file; ``--changed`` reads the lines the branch wrote and
-its commit messages, so a new name is stopped while the cleaning of old ones is its own work.
+The gate reads the lines the branch wrote and its commit messages, so a new name is stopped
+while the cleaning of old ones is its own work.
 """
 
 import os
