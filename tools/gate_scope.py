@@ -22,6 +22,30 @@ from pathlib import Path
 from typing import cast
 
 
+def release_version_only(old: tuple[str, str], new: tuple[str, str]) -> bool:
+    """Only matching project and local package version changes need no runtime tests."""
+    pairs = []
+    for manifest, lock in (old, new):
+        project, resolved = tomllib.loads(manifest), tomllib.loads(lock)
+        metadata = project.get("project", {})
+        entries = [
+            item
+            for item in resolved.get("package", [])
+            if item.get("name") == "anamnema" and item.get("source") == {"editable": "."}
+        ]
+        if metadata.get("name") != "anamnema" or len(entries) != 1:
+            return False
+        version = metadata.pop("version", None)
+        if (
+            not isinstance(version, str)
+            or not version
+            or entries[0].pop("version", None) != version
+        ):
+            return False
+        pairs.append((project, resolved))
+    return pairs[0] == pairs[1]
+
+
 def script_targets(old: str, new: str) -> set[str] | None:
     """Only a change to the existing anamnema console target is narrowly understood."""
     before, after = tomllib.loads(old), tomllib.loads(new)

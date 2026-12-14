@@ -120,6 +120,18 @@ def focused(
     """The checks for ``files`` and the selection behind them; Refused when an input cannot be
     tied to tests or the selection is every test file."""
     files = _baseline_scope(list(files), root, base)
+    if "pyproject.toml" in files and "uv.lock" in files:
+        try:
+            fork = fork_point(base)
+            version_only = gate_scope.release_version_only(
+                (_git("show", f"{fork}:pyproject.toml"), _git("show", f"{fork}:uv.lock")),
+                ((root / "pyproject.toml").read_text(), (root / "uv.lock").read_text()),
+            )
+        except CalledProcessError, OSError, tomllib.TOMLDecodeError:
+            version_only = False
+        if version_only:
+            print("gate: matching project version bump; no dependency changes", flush=True)
+            files = [path for path in files if path not in {"pyproject.toml", "uv.lock"}]
     seeds: dict[str, str] = {}
     extra: list[tuple[str, ...]] = []
     unbounded: list[str] = []

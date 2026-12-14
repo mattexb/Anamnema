@@ -14,6 +14,17 @@ import gate_scope  # noqa: E402
 GIT_LINES = '{"integration": {"gate": ["gate", "--changed", "origin/development"]}}'
 
 
+def test_release_version_only_preserves_lock_and_manifest():
+    manifest = '[project]\nname="anamnema"\nversion="1"\n'
+    lock = '[[package]]\nname="anamnema"\nsource={editable="."}\nversion="1"\n'
+    old = manifest, lock
+    new = manifest.replace('"1"', '"2"'), lock.replace('"1"', '"2"')
+    assert gate_scope.release_version_only(old, new)
+    assert not gate_scope.release_version_only(old, (new[0], lock))
+    assert not gate_scope.release_version_only(old, (new[0], new[1] + "extra = true\n"))
+    assert not gate_scope.release_version_only(old, (new[0] + 'dependencies=["x"]\n', new[1]))
+
+
 def put(root, path, text):
     dest = root / path
     dest.parent.mkdir(parents=True, exist_ok=True)
