@@ -394,8 +394,8 @@ Paths, endpoints, models and limits live in configuration files, not in the code
 Failures are always visible: an unavailable service is reported as unavailable,
 never as an empty search, and a partial run is never reported as complete.
 
-Every release passes the full gate: tests, lint and type checks (checks that read
-the code without running it). The tests use synthetic conversations and
+Every release passes the gate scoped to its change: the tests that change reaches,
+lint and type checks (checks that read the code without running it). The tests use synthetic conversations and
 disposable databases, so they cover attribution, correction, replay,
 interruption and instance ownership without anyone's personal memories.
 
