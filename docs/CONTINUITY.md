@@ -402,7 +402,7 @@ also asks what the memory did oddly since the last one: an outdated note deliver
 about the wrong person, a concept firing on the wrong action, a briefing missing the
 obvious. `anamnema oddity --kind KIND --what TEXT [--note ID]` appends
 each as one JSON line to `oddity_log_file` in the deployment's state folder (append-only:
-nothing written is rewritten), and the oddity is named in one line of the reply; nothing
+nothing written is rewritten), and the reply lists them under the line `Memory oddities:`; nothing
 odd stays silent. The report shows where the memory does not work yet; turn it off with
 `anamnema config set turn_review.json oddity_report false`. `anamnema oddities` counts them by kind and ISO week,
 newest first, so a pattern shows over time. Kinds are an open list.
@@ -433,7 +433,7 @@ assistant itself, never brings a card.
 A name the owner writes always brings its card, even in a prompt too short to search;
 the assistant's own actions bring at most `mention_cards_per_message` cards at once and
 `mention_cards_per_window` in the window. A card that cannot come never fails the hook.
-`anamnema install` registers all six. The tool hooks rest `retry_seconds` after the
+`anamnema install` registers them all. The tool hooks rest `retry_seconds` after the
 memory service failed, so an outage costs one wait; a prompt never rests. Each hook
 answers in every folder Claude works in: the deployment `cwd` is where the services
 and workers run, not the one project the memory serves. The clean VM test of 0.3.0
@@ -461,6 +461,15 @@ that comes with every message is not counted. A client may not show a message fr
 before a tool runs (Claude Code drops it on an allowed call), so when the call has a
 `tool_use_id` the lessons' receipt is held for it (`<session>.receipts.json`, 0600) and shown by
 `result-hook` after the call, on success or failure.
+Everything the memory says on the owner's screen has that one yellow. A hook's own message,
+a failure notice included, is coloured where the command prints its answer. The lines the
+assistant writes for the memory (`Memory oddities:` with its items, and `memory housekeeping
+performed`) are coloured by `anamnema display-hook --state-dir FOLDER` on Claude Code's
+`MessageDisplay` event, which changes only what is drawn: the transcript and the assistant's
+copy keep the plain text. The first ordinary line after a list is drawn as usual, text in a code
+fence is never coloured, and any problem leaves the original text. It colours the interactive
+terminal only, because a `claude -p` or SDK run would carry the colour codes into its result. The
+client draws the original text in its verbose view.
 `anamnema turn --session ID --deployment RECALL.json [--back N]` shows what stands behind a
 line: one message's rows by road, each note with its text. When the recall deployment names
 `loop_reports`, the window hook starts `anamnema loop-check` detached for the window the

@@ -162,7 +162,9 @@ SET n.trust_positive=n.trust_positive+$positive,
 FOREACH (_ IN CASE WHEN provenance_changed THEN [1] ELSE [] END |
  SET n.subject_state='pending', n.subject_vector=n.passage_vector, n.subject=null,
      n.subject_records=null, n.subject_model=null, n.subject_version=null,n.subject_at=null,
-     n.naming_attempts=0)
+     n.naming_attempts=0,
+     n.lesson_state=CASE WHEN n.lesson_state='refused' THEN null ELSE n.lesson_state END,
+     n.lesson_refusals=null, n.lesson_refusal_token=null)
 REMOVE n.correction_lock
 WITH n
 OPTIONAL MATCH (n)-[:IN_GROUP]->(g:{settings.group_label})
@@ -210,7 +212,7 @@ MATCH (n:{s.note_label} {{id:$key}})
 SET n.text=$text, n.query_vector=$query_vector, n.passage_vector=$passage_vector,
     n.embedded_with=$model, n.superseded_by=null, n.status='active',
     n.subject_vector=$passage_vector, n.subject=null, n.subject_state='pending',
-    n.lesson_state=null, n.naming_attempts=0,
+    n.lesson_state=null, n.lesson_refusals=null, n.lesson_refusal_token=null, n.naming_attempts=0,
     n.subject_records=null, n.subject_model=null, n.subject_version=null, n.subject_at=null,
     n.rewritten_at=datetime(), n.rewritten_by_check=$check
 WITH n

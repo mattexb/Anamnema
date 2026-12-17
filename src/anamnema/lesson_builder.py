@@ -114,7 +114,7 @@ class LessonBuilder:
                     "a lesson changed since the build was planned; nothing applied"
                 )
         judged = self._judged(instance, notes, existing)
-        # A note whose lesson was refused stays pending, to be judged again next time.
+        # Count refused placements only at commit, once for the complete batch of pages.
         waiting = set(judged.retry)
         settled = [note for note in notes if str(note["note"]) not in waiting]
         if settled:
@@ -125,6 +125,11 @@ class LessonBuilder:
             "new": [item.id for item in judged.lessons if item.revision == 0],
             "unresolved": judged.unresolved,
             "judge_again": judged.retry,
+            "refused_tokens": {
+                note["note"]: note["token"]
+                for note in notes
+                if not rejudge and note["note"] in judged.refused_notes
+            },
             "problems": judged.problems,
             **self._proposal_report(judged),
             "held_back": held,
@@ -190,6 +195,7 @@ class LessonBuilder:
             "new": [],
             "unresolved": [],
             "judge_again": sorted(owed),
+            "refused_tokens": {},
             "stale_lessons": moved,
         }
 
@@ -207,8 +213,6 @@ class LessonBuilder:
         """
         first = drafts[0]
         judged = [d["judgement"] for d in drafts if d.get("judgement")]
-        if not judged:
-            return {**first, "pages": len(drafts)}
 
         def notes_of(write: dict[str, Any]) -> set[str]:
             return {str(e["note"]) for e in write["lesson"]["episodes"]}
@@ -242,8 +246,8 @@ class LessonBuilder:
             "lessons": [*existing, *fresh],
             "unresolved": unresolved,
             "source_tokens": {n: t for n, t in tokens.items() if n in decided},
-            "model": judged[0]["model"],
-            "pending_only": judged[0].get("pending_only", False),
+            "model": first["model"],
+            "pending_only": bool(judged and judged[0].get("pending_only", False)),
         }
         return {
             **first,
@@ -251,6 +255,12 @@ class LessonBuilder:
             "new": [w["lesson"]["id"] for w in fresh],
             "unresolved": unresolved,
             "judge_again": sorted(again),
+            "refused_tokens": {
+                note: token
+                for draft in drafts
+                for note, token in draft.get("refused_tokens", {}).items()
+                if note in again and note not in dropped
+            },
             "problems": [p for d in drafts for p in d.get("problems", [])],
             "pages": len(drafts),
         }
@@ -261,15 +271,30 @@ class LessonBuilder:
         """Write a drafted judgement in one transaction, refused when a lesson's revision or a
         source token moved since the draft; the report as the build or rebuild gives it.
         ``graph`` is this builder's graph bound to a transaction the caller holds."""
+        target = graph or self.graph
+        judgement = (
+            LessonJudgement.model_validate_json(json.dumps(draft["judgement"]))
+            if draft["judgement"] is not None
+            else None
+        )
+        report = {
+            k: v for k, v in draft.items() if k not in ("kind", "judgement", "refused_tokens")
+        }
         written: list[dict[str, Any]] = []
-        if draft["judgement"] is not None:
-            judgement = LessonJudgement.model_validate_json(json.dumps(draft["judgement"]))
-            versions = (graph or self.graph).write_judgement(instance, judgement)
+        versions: list[int] = []
+        if refused := draft.get("refused_tokens"):
+            versions, stopped = target.write_with_refusals(
+                instance, judgement, refused, draft["model"], self.writer.policy.refusal_limit
+            )
+            report["refused"] = stopped
+            report["judge_again"] = [n for n in draft["judge_again"] if n not in stopped]
+        elif judgement is not None:
+            versions = target.write_judgement(instance, judgement)
+        if judgement is not None:
             written = [
                 {"lesson": item.lesson.id, "version": version}
                 for item, version in zip(judgement.lessons, versions, strict=True)
             ]
-        report = {k: v for k, v in draft.items() if k not in ("kind", "judgement")}
         if draft["kind"] == "rebuild":
             return {**report, "status": "success", "written": written}
         return {**report, "status": "success", "lessons": written}

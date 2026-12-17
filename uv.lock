@@ -10,7 +10,7 @@ members = [
 
 [[package]]
 name = "anamnema"
-version = "0.3.3.dev14"
+version = "0.3.3.dev15"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

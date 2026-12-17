@@ -131,6 +131,7 @@ class Judgement:
     rejected: list[dict[str, Any]]
     retry: list[str] = field(default_factory=list[str])
     problems: list[str] = field(default_factory=list[str])
+    refused_notes: list[str] = field(default_factory=list[str])
 
 
 class LessonWriter:
@@ -319,7 +320,13 @@ class LessonWriter:
             )
         except ValidationError as exc:
             raise SetupError("lesson writer returned an invalid structured answer") from exc
-        return Judgement(lessons, unresolved, rejected, retry, problems)
+        # A missing answer is not a rejected placement. Only count actual proposals.
+        attempted = [
+            str(note["note"])
+            for i, note in enumerate(notes, 1)
+            if note["note"] in retry and answer.notes.get(f"n{i}")
+        ]
+        return Judgement(lessons, unresolved, rejected, retry, problems, attempted)
 
     def _refused_labels(
         self, answer: LessonAnswer, old: dict[str, Any], problems: list[str]

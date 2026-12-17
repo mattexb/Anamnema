@@ -1,4 +1,4 @@
-"""Start deadline-bound tool advice without loading unrelated CLI workflows."""
+"""Start the deadline-bound hooks (tool advice, notice display) without unrelated workflows."""
 
 import argparse
 import json
@@ -7,6 +7,13 @@ import sys
 
 def main(argv: list[str] | None = None) -> int:
     words = sys.argv[1:] if argv is None else argv
+    if words[:1] == ["display-hook"]:
+        from anamnema.notice_display import add_display_hook, run_display_hook
+
+        parser = argparse.ArgumentParser(prog="anamnema display-hook")
+        add_display_hook(parser)
+        print(json.dumps(run_display_hook(parser.parse_args(words[1:]), sys.stdin)))
+        return 0
     if words[:1] != ["action-hook"]:
         from anamnema.cli import main as full_cli
 
@@ -14,6 +21,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from anamnema.action_hook import add_action_hook, run_action_hook
     from anamnema.installed import complete
+    from anamnema.notice_display import coloured
     from anamnema.setup_config import SetupError
     from anamnema.usage_cli import hook_bound, timed_hook
 
@@ -24,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         complete(args)
         answer = timed_hook(args, "pre-tool", run_action_hook, sys.stdin, hook_bound(args))
-        print(json.dumps(answer))
+        print(json.dumps(coloured(answer)))
         return 0
     except KeyboardInterrupt:
         print(

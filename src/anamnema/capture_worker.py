@@ -54,6 +54,7 @@ class LessonChainReport(BaseModel):
     unresolved: list[JsonValue]
     already_judged: list[JsonValue] = []
     judge_again: list[JsonValue] = []
+    refused: list[JsonValue] = []
     held_back: list[JsonValue] = []
 
 
@@ -343,6 +344,7 @@ def chain_lessons(
         "unresolved": len(built.unresolved),
         "already_judged": len(built.already_judged),
         "judge_again": len(built.judge_again),
+        "refused": len(built.refused),
         "held_back": len(built.held_back),
         "membership": "not read here",
     }

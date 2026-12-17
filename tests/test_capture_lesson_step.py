@@ -90,6 +90,7 @@ def test_a_capture_places_its_own_advice_notes_at_once(
         "unresolved": 0,
         "already_judged": 0,
         "judge_again": 0,
+        "refused": 0,
         "held_back": 0,
         "membership": "not read here",
     }
@@ -182,19 +183,28 @@ def test_a_partial_link_reports_its_failed_calls_by_class_only(
             {"error": CANARY},
         ],
     }
-    built = {**BUILT, "lessons": [], "unresolved": ["n1"], "already_judged": ["n2"]}
+    built = {
+        **BUILT,
+        "lessons": [],
+        "unresolved": ["n1"],
+        "already_judged": ["n2"],
+        "refused": [CANARY],
+    }
 
     def step(command: list[str], *_: object) -> CommandResult:
         output = built if command[3] == "build-lessons" else partial
         return done_with(output)
 
     monkeypatch.setattr("anamnema.capture_worker.run_command", step)
-    report = chain_lessons(("n1", "n2"), deployment, event_queue.policy, time.monotonic() + 30)
+    report = chain_lessons(
+        ("n1", "n2", CANARY), deployment, event_queue.policy, time.monotonic() + 30
+    )
     assert report["link"] == "partial"
     assert report["link_failed_calls"] == 2
     assert report["link_reason"] == {"kind": "JudgeWorkerError"}
     assert (report["build"], report["lessons_written"], report["unresolved"]) == ("done", 0, 1)
     assert report["already_judged"] == 1
+    assert report["refused"] == 1
     assert report["membership"] == "not read here"
     assert CANARY not in json.dumps(report)
 

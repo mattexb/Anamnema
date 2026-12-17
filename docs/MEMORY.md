@@ -432,6 +432,13 @@ is reported as pending derived work and dirty cards are not served as current.
 A check runs with the models the service was started with; a local `--card-model-file` or
 `--lesson-model-file` is refused before anything is sent.
 Outages leave visible pending results, and replay retries only derived work.
+The client uses `check_timeout_seconds` (70 seconds by default) for this command
+only. If the reply is lost, it reads the same assistant's check history once.
+Only one matching check id, note and content fingerprint proves the vote is
+recorded. The result then says `recorded: true`, `reconciled: "history"`,
+`applied: null` and `rebuilds: "unknown"`: history cannot tell if this attempt
+added the vote or finished the rebuilds. No vote is resent and the review clock
+is not advanced. Without that proof the original uncertainty remains visible.
 
 Repeat comparison is off by default (`config/merge.json`, `"enabled": false`).
 Turn it on with your own policy file through `serve --merge-config` and select
@@ -509,6 +516,12 @@ lesson model (`serve --lesson-model-file`; a local one is refused). `lesson --le
 Normal builds skip committed episode/unresolved decisions without model or encoder
 calls. `build-lessons --note NOTE --rejudge` explicitly re-evaluates those inputs.
 An unresolved-only judgement is durable too, never a silently discarded answer.
+When every proposed placement for a note fails validation, the build lists the
+note under `judge_again`. After `refusal_limit` such attempts on the same input
+(default 3), the build lists it under `refused`, with the reasons in `problems`.
+This is not a placement. Automatic passes skip that note; correct its source or
+use `build-lessons --note NOTE --rejudge` to reconsider it. An omitted answer,
+a failed call, a changed plan and a receipt replay do not count as refusals.
 `lesson --historical` explicitly inspects pending content and history. `--cwd PATH`
 supplies activity scope for admission. `--lessons-config` selects complete policy,
 including the concept vocabulary, evidence categories, event minimum and external

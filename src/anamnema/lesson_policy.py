@@ -18,6 +18,8 @@ class LessonPolicy(StrictModel):
     row_characters: Annotated[int, Field(gt=0)]
     answer_tokens: Annotated[int, Field(gt=0)]
     max_lessons: Annotated[int, Field(gt=0)]
+    # A refused placement is not evidence. After this many attempts require explicit rejudging.
+    refusal_limit: Annotated[int, Field(gt=0)] = 3
     minimum_events: Annotated[int, Field(gt=0)]
     word_kinds: tuple[Nonempty, ...]
     system_projects: dict[str, tuple[Nonempty, ...]]

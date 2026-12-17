@@ -111,8 +111,9 @@ def prompt() -> str:
         "Memory: name anything the memory did oddly since the last review ("
         + EXAMPLES
         + '): one `anamnema oddity --kind <kind> --what "..." [--note <id>]` '
-        "per oddity, and say each in one line of the reply (this is the one review answer that "
-        "is not housekeeping). "
+        "per oddity, and list them in the reply under the line `Memory oddities:`, exactly so and "
+        "on its own, one `- ` item each (this is the one review answer that is not "
+        "housekeeping). "
         "Say what happened in a few words and name the note by its id; never copy a "
         "note's text. Nothing odd: write nothing about it, and never invent one."
     )

@@ -8,16 +8,22 @@ from typing import Any
 
 import pytest
 from extraction_fixtures import completion
+from test_lesson_job_pins import edit_note
 from test_memory_workflow import memory_workflow as memory_workflow
+from test_model_jobs import lesson_build_command
 
 from anamnema.extraction_config import extraction_config
+from anamnema.finishing import lesson_notes, overdue_unplaced
 from anamnema.graph_store import MemoryConflict
 from anamnema.lesson_builder import LessonBuilder
 from anamnema.lesson_graph import LessonGraph
 from anamnema.lesson_policy import lesson_policy
 from anamnema.lesson_writer import LessonWriter
 from anamnema.llama_provider import LlamaProvider
-from anamnema.setup_config import Endpoint
+from anamnema.memory_models import RewordRequest
+from anamnema.model_jobs import LessonBuildCommand
+from anamnema.service_http import Delivery
+from anamnema.setup_config import Endpoint, SetupError
 
 __all__ = ["memory_workflow"]
 
@@ -131,6 +137,97 @@ def test_a_new_lesson_may_not_cite_any_stored_evidence(joined: Any) -> None:
     )
     result = builder.build(instance, (second,))
     assert result["lessons"] == [] and result["judge_again"] == [second]
+
+
+def test_repeated_bad_routes_stop_without_placement_and_can_be_rejudged(joined: Any) -> None:
+    instance, _, engine, model, builder, lesson, (_, second, third) = joined
+    store = engine.store
+    kinds = (store.note(instance, second)["kind"],)
+    request = LessonBuildCommand(notes=(second,))
+    limit = builder.writer.policy.refusal_limit
+    assert limit == 3
+    assert second in lesson_notes(store, instance, kinds, 10)
+    for attempt in range(1, limit + 1):
+        reply(model, "E1", [route("Unrelated", [third])])
+        delivery = Delivery(f"refusal{attempt}", False)
+        result = lesson_build_command(store, builder, instance, request, delivery)
+        assert result["lessons"] == [] and result["unresolved"] == []
+        assert result["problems"] == ["E1: lesson route cites unknown or unrelated evidence"]
+        assert result["judge_again"] == ([second] if attempt < limit else [])
+        assert result["refused"] == ([] if attempt < limit else [second])
+        assert "refused_tokens" not in result
+        replay = lesson_build_command(store, builder, instance, request, delivery)
+        assert replay == {**result, "replayed": True}
+        assert store.note(instance, second)["lesson_refusals"] == attempt
+    assert store.note(instance, second)["lesson_state"] == "refused"
+    assert second not in lesson_notes(store, instance, kinds, 10)
+    assert second not in overdue_unplaced(store, instance, kinds, 0)
+    assert builder.graph.get(instance, lesson)["version"] == 1
+    assert builder.build(instance, (second,))["already_judged"] == [second]
+    reply(model, "E1", [route("Verified", ["n1"])])
+    assert builder.build(instance, (second,), rejudge=True)["lessons"][0]["lesson"] == lesson
+    after = store.note(instance, second)
+    assert after["lesson_state"] == "episode" and "lesson_refusals" not in after
+
+
+def test_only_completed_refusals_of_unchanged_sources_count(joined: Any) -> None:
+    instance, _, engine, model, builder, _, (_, second, third) = joined
+    model.chat_replies.append(completion(json.dumps({"lessons": {}, "notes": {}})))
+    assert builder.build(instance, (second,))["judge_again"] == [second]
+    assert "lesson_refusals" not in engine.store.note(instance, second)
+    reply(model, "E1", [route("Unrelated", [third])])
+    draft = builder.draft_build(instance, (second,))
+    builder.commit(instance, builder.owed_again(draft, 1))
+    assert "lesson_refusals" not in engine.store.note(instance, second)
+    builder.commit(instance, builder.merge_pages([draft, draft]))
+    assert engine.store.note(instance, second)["lesson_refusals"] == 1
+    edit_note(engine, instance, second)
+    with pytest.raises(MemoryConflict, match="evidence changed"):
+        builder.commit(instance, draft)
+    reply(model, "E1", [route("Unrelated", [third])])
+    builder.build(instance, (second,))
+    assert engine.store.note(instance, second)["lesson_refusals"] == 1
+
+
+def test_one_refusal_does_not_discard_a_valid_decision_in_the_batch(joined: Any) -> None:
+    instance, _, engine, model, builder, _, (_, second, third) = joined
+    body = {
+        "lessons": {"E1": {"statement": "Rule", "routes": [route("Bad", ["n2"])], **CONTENT}},
+        "notes": {
+            "n1": [{"lesson": "E1", "evidence": "ruling", "event": "ev1", "event_reason": ""}],
+            "n2": [],
+        },
+    }
+    model.chat_replies.append(completion(json.dumps(body)))
+    result = builder.build(instance, (second, third))
+    assert result["unresolved"] == [third] and result["judge_again"] == [second]
+    assert engine.store.note(instance, third)["lesson_state"] == "unresolved"
+    assert engine.store.note(instance, second)["lesson_refusals"] == 1
+
+
+def test_reword_reopens_only_the_refused_note(joined: Any) -> None:
+    instance, _, engine, model, builder, _, (first, second, third) = joined
+    builder.writer.policy = builder.writer.policy.model_copy(update={"refusal_limit": 1})
+    reply(model, "E1", [route("Unrelated", [third])])
+    assert builder.build(instance, (second,))["refused"] == [second]
+    for note in (first, second):
+        engine.reword(
+            instance,
+            RewordRequest(
+                note=note, text="A corrected formulation.", reason="Clarify.", by=instance
+            ),
+        )
+    assert builder.graph.pending(instance, (first, second)) == (second,)
+    assert "lesson_refusals" not in engine.store.note(instance, second)
+
+
+def test_refusals_share_the_batch_bound_with_other_decisions(joined: Any, monkeypatch: Any) -> None:
+    instance, _, engine, _, builder, _, (_, second, third) = joined
+    settings = engine.store.settings.model_copy(update={"max_items": 1})
+    monkeypatch.setattr(engine.store, "settings", settings)
+    with pytest.raises(SetupError, match="item bounds"):
+        builder.graph.write_with_refusals(instance, None, {second: "a", third: "b"}, "test", 1)
+    assert "lesson_refusals" not in engine.store.note(instance, second)
 
 
 def test_kept_evidence_gone_from_the_lesson_before_the_commit_is_refused_without_a_write(
