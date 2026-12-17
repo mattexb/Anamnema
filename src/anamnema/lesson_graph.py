@@ -195,7 +195,63 @@ class LessonGraph:
     ) -> list[int]:
         """The judgement's writes inside a transaction the caller owns (a merge commits its
         kept lesson, the absorbs and the flags together); ``checked`` comes first."""
-        sources = self._sources_in(tx, instance, judgement)
+        sources = self._sources_in(tx, instance, judgement.source_tokens, judgement.pending_only)
+        return self._write_locked(tx, instance, judgement, sources)
+
+    def write_with_refusals(
+        self,
+        instance: str,
+        judgement: LessonJudgement | None,
+        refused: dict[str, str],
+        model: str,
+        limit: int,
+    ) -> tuple[list[int], list[str]]:
+        """Commit valid placements and count refused notes under the same evidence locks.
+
+        A receipt replay never gets here. A changed source starts a fresh count and a note
+        that reached the limit stays visible as refused, not placed or silently discarded.
+        """
+        tokens = dict(refused)
+        if judgement is not None:
+            self.checked(instance, judgement)
+            tokens.update(judgement.source_tokens)
+        if len(tokens) > self.store.settings.max_items:
+            raise SetupError("lesson judgement exceeds configured item bounds")
+
+        def apply(tx: ManagedTransaction) -> tuple[list[int], list[str]]:
+            sources = self._sources_in(tx, instance, tokens, True)
+            stopped: list[str] = []
+            for identity, token in sorted(refused.items()):
+                note = sources[identity]
+                count = 1
+                if note.get("lesson_refusal_token") == token:
+                    count += note["lesson_refusals"]
+                if count >= limit:
+                    stopped.append(identity)
+                query(
+                    tx,
+                    f"MATCH (n:{self.store.settings.note_label} {{id:$id,instance:$instance}}) "
+                    "SET n.lesson_refusals=$count, n.lesson_refusal_token=$token, "
+                    "n.lesson_state=$state, n.lesson_at=datetime(), n.lesson_model=$model",
+                    id=digest([instance, identity]),
+                    instance=instance,
+                    count=count,
+                    token=token,
+                    state="refused" if count >= limit else None,
+                    model=model,
+                )
+            versions = self._write_locked(tx, instance, judgement, sources) if judgement else []
+            return versions, stopped
+
+        return self.store.write(apply)
+
+    def _write_locked(
+        self,
+        tx: ManagedTransaction,
+        instance: str,
+        judgement: LessonJudgement,
+        sources: dict[str, Any],
+    ) -> list[int]:
         versions = {
             item.lesson.id: self._write_in(tx, instance, item, sources)
             for item in sorted(judgement.lessons, key=lambda item: item.lesson.id)
@@ -278,11 +334,11 @@ class LessonGraph:
             raise SetupError("lesson text exceeds configured graph bound")
 
     def _sources_in(
-        self, tx: ManagedTransaction, instance: str, judgement: LessonJudgement
+        self, tx: ManagedTransaction, instance: str, tokens: dict[str, str], pending_only: bool
     ) -> dict[str, Any]:
         # Lock every input before any derived node, in one order across the whole batch.
         sources: dict[str, Any] = {}
-        for identity, token in sorted(judgement.source_tokens.items()):
+        for identity, token in sorted(tokens.items()):
             rows = query(
                 tx,
                 f"MATCH (n:{self.store.settings.note_label} {{id:$id,instance:$instance}}) "
@@ -297,7 +353,7 @@ class LessonGraph:
                 raise MemoryConflict("lesson evidence changed during generation; rebuild pending")
             if note["wrong_open"] or note["status"] != "active":
                 raise MemoryDenied("wrong or historical evidence cannot support a current lesson")
-            if judgement.pending_only and note.get("lesson_state") is not None:
+            if pending_only and note.get("lesson_state") is not None:
                 raise MemoryConflict("lesson input was already judged; retry pending selection")
             sources[identity] = note
             query(
@@ -330,7 +386,7 @@ class LessonGraph:
                 tx,
                 f"MATCH (n:{self.store.settings.note_label} {{instance:$instance}}) "
                 "WHERE n.id IN $ids SET n.lesson_state=$state,n.lesson_model=$model,"
-                "n.lesson_at=datetime()",
+                "n.lesson_at=datetime() REMOVE n.lesson_refusals,n.lesson_refusal_token",
                 instance=instance,
                 ids=[digest([instance, identity]) for identity in identities],
                 state=state,

@@ -27,14 +27,24 @@ class SourceDisplay:
         self, instance: str, note: dict[str, Any], cited: tuple[Record, ...], lookup: Lookup
     ) -> dict[str, JsonValue]:
         """Show bounded context or an explicit unavailable reason, never a guessed window."""
-        if note.get("substrate") == MANUAL_SUBSTRATE:
+        substrate = note.get("substrate")
+        # Older notes lack this field. Only a consistent, verified citation set can
+        # supply it; a standalone original never replaces a missing window.
+        if substrate is None and not note.get("window") and cited:
+            substrate = cited[0].substrate
+            if any(r.instance != instance or r.substrate != substrate for r in cited):
+                return unavailable("cited originals do not share an owner and substrate")
+            by = {MANUAL_SUBSTRATE: "author", WEB_SUBSTRATE: "source"}.get(substrate)
+            if by and not all(r.source.get(by) and r.source.get("text") for r in cited):
+                return unavailable("a cited original lacks attribution or text")
+        if substrate == MANUAL_SUBSTRATE:
             return manual_rows(cited)
-        if note.get("substrate") == WEB_SUBSTRATE:
+        if substrate == WEB_SUBSTRATE:
             return web_rows(cited)
         if not note.get("window"):
             if (
                 note.get("capture_mode") == "marked"
-                and note.get("substrate") == self.windows.archive.settings.substrate
+                and substrate == self.windows.archive.settings.substrate
             ):
                 return self.cited_only(cited)
             return unavailable("note has no captured conversation window")

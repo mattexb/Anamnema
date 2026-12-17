@@ -27,6 +27,7 @@ from anamnema.briefing_select import brief_selector
 from anamnema.capture_cli import prepare_capture
 from anamnema.card_cli import card_request, entity_request
 from anamnema.decide_cli import decision_args
+from anamnema.graph_corrections import check_fingerprint
 from anamnema.identity_boot import export_boot
 from anamnema.ingest_config import archive_settings
 from anamnema.lesson_cli import ROUTES
@@ -401,14 +402,54 @@ def _check(
         f"read it with `anamnema history --note {correction.note}` (check {correction.id}); "
         "the same check file sent again applies nothing twice"
     )
-    result = client.write(
-        service.check_command_path,
-        correction.model_dump(mode="json", exclude_none=True),
-        Write(None, state_hint=hint, expect=("check", "note", "applied")),
-    )
+    try:
+        result = client.write(
+            service.check_command_path,
+            correction.model_dump(mode="json", exclude_none=True),
+            Write(None, state_hint=hint, expect=("check", "note", "applied")),
+        )
+        if (
+            result["check"] != correction.id
+            or result["note"] != correction.note
+            or type(result["applied"]) is not bool
+        ):
+            raise Unresolved(f"outcome unknown (inconsistent check reply); {hint}")
+    except Unresolved:
+        if not _recorded_check(client, args.instance, correction):
+            raise
+        # History proves the vote is present, not whether this attempt added it or
+        # whether derived work finished. Do not refresh review pace on a possible replay.
+        return {
+            "check": correction.id,
+            "note": correction.note,
+            "recorded": True,
+            "reconciled": "history",
+            "applied": None,
+            "rebuilds": "unknown",
+        }
     if args.state_dir is not None and result.get("applied"):
         review_pace.record_verdict(args.state_dir, str(result["note"]))
     return result
+
+
+def _recorded_check(client: MemoryClient, instance: str, correction: Correction) -> bool:
+    """One authenticated read after an uncertain write. An id alone can name other content."""
+    try:
+        checks: object = client.read(client.service.history_path, {"note": correction.note}).get(
+            "checks"
+        )
+    except SetupError:
+        return False
+    if not isinstance(checks, list):
+        return False
+    events = [cast(dict[str, object], e) for e in cast(list[object], checks) if isinstance(e, dict)]
+    matches = [event for event in events if event.get("id") == correction.id]
+    return (
+        len(matches) == 1
+        and matches[0].get("instance") == instance
+        and matches[0].get("note") == correction.note
+        and matches[0].get("fingerprint") == check_fingerprint(correction)
+    )
 
 
 def _remember(

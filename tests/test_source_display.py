@@ -248,6 +248,51 @@ def test_no_guess_for_missing_window_foreign_citation_or_unsupported_substrate(c
     assert "outside" in result["context"]["reason"]
 
 
+@pytest.mark.parametrize(("substrate", "by"), [("manual", "author"), ("web", "source")])
+def test_legacy_note_uses_verified_original_without_rewriting_it(context_archive, substrate, by):
+    archive, window, lookup, display, _ = context_archive
+    original = replace(
+        window.records[8], substrate=substrate, source={by: "Reporter", "text": "Original words"}
+    )
+    archive.write([original])
+    cited = lookup.records(original.instance, (original.identity,))
+    note = {"text": "Paraphrase"}
+    result = display.read(original.instance, note, cited, lookup.records)
+    assert result["context"]["source_only"] is True
+    assert result["context"]["status"] == "partial"
+    assert len(result["rows"]) == 1
+    row = result["rows"][0]
+    assert (row["speaker"], row["text"], row["cited"]) == ("Reporter", "Original words", True)
+    assert note == {"text": "Paraphrase"}
+
+
+def test_legacy_note_never_guesses_or_overrides_a_conflicting_source(context_archive):
+    _, window, lookup, display, _ = context_archive
+    native = window.records[8]
+    manual = replace(native, substrate="manual", source={"author": "Writer", "text": "Original"})
+    for note, cited in [
+        ({}, ()),
+        ({}, (native,)),
+        ({}, (manual, native)),
+        ({}, (replace(manual, instance="different"),)),
+        ({}, (replace(manual, source={"text": "No author"}),)),
+        ({}, (replace(manual, source={"author": "Writer"}),)),
+        ({"substrate": "unsupported"}, (manual,)),
+        ({"window": "missing"}, (manual,)),
+    ]:
+        result = display.read(native.instance, note, cited, lookup.records)
+        assert result["context"]["status"] == "unavailable"
+        assert result["rows"] == []
+
+
+def test_legacy_marked_note_uses_only_the_cited_native_row(context_archive):
+    _, window, lookup, display, _ = context_archive
+    native = window.records[8]
+    shown = display.read(native.instance, {"capture_mode": "marked"}, (native,), lookup.records)
+    assert shown["context"]["source_only"] is True
+    assert [row["record"] for row in shown["rows"]] == [native.identity]
+
+
 def test_reference_lookup_uses_primary_key(context_archive):
     archive, window, _, display, _ = context_archive
     plan = (

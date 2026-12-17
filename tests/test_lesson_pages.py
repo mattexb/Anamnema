@@ -96,6 +96,13 @@ def test_pages_that_decided_nothing_merge_to_no_judgement() -> None:
     assert merged["judgement"] is None and merged["pages"] == 2
 
 
+def test_a_valid_later_placement_wins_over_the_first_pages_refusal() -> None:
+    refused = {**draft([], again=["a"]), "refused_tokens": {"a": "t-a"}}
+    merged = LessonBuilder.merge_pages([refused, draft([write("E1", 1, "a")])])
+    assert merged["refused_tokens"] == {} and merged["judge_again"] == []
+    assert merged["judgement"]["source_tokens"] == {"a": "t-a"}
+
+
 class Provider:
     identity = {"alias": "fixture"}
 

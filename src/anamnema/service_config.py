@@ -103,6 +103,8 @@ class ServiceSettings(StrictModel):
     max_inflight: Annotated[int, Field(gt=0)]
     # How long a typed command waits for one answer before its outcome is reported unknown.
     client_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 30.0
+    # A check also waits for any card and lesson rebuilds following the correction.
+    check_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 70.0
     access: tuple[Access, ...]
 
     @model_validator(mode="after")

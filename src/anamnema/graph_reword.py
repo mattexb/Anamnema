@@ -106,7 +106,9 @@ MATCH (n:{s.note_label} {{id:$key, instance:$instance}})
 WHERE n.text=$before AND coalesce(n.kind,'')<>$web
 SET n.text_history=coalesce(n.text_history,[])+[$previous],
     n.text=$text, n.query_vector=$query_vector, n.passage_vector=$passage_vector,
-    n.embedded_with=$model, n.reworded_at=datetime(), n.reworded_by=$by
+    n.embedded_with=$model, n.reworded_at=datetime(), n.reworded_by=$by,
+    n.lesson_state=CASE WHEN n.lesson_state='refused' THEN null ELSE n.lesson_state END,
+    n.lesson_refusals=null, n.lesson_refusal_token=null
 WITH n
 OPTIONAL MATCH (old:{s.piece_label})-[:PART_OF]->(n)
 DETACH DELETE old

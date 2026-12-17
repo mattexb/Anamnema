@@ -9,6 +9,7 @@
   "row_characters": 500,
   "answer_tokens": 4096,
   "max_lessons": 80,
+  "refusal_limit": 3,
   "minimum_events": 2,
   "word_kinds": ["ruling", "principle"],
   "system_projects": {},

@@ -195,9 +195,10 @@ class MemoryClient:
         kind = (
             http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
         )
-        connection = kind(
-            parts.hostname or "", parts.port, timeout=self.service.client_timeout_seconds
-        )
+        timeout = self.service.client_timeout_seconds
+        if method == "POST" and path == self.service.check_command_path:
+            timeout = self.service.check_timeout_seconds
+        connection = kind(parts.hostname or "", parts.port, timeout=timeout)
         headers = {
             "Authorization": f"Bearer {self.bearer}",
             API_HEADER: str(API_VERSION),

@@ -63,6 +63,7 @@ class Gateway:
         # With ``lose``, only the answers of this path are lost; None loses every answer.
         self.lose_only: str | None = None
         self.status: int | None = None
+        self.status_only: str | None = None
         self.version: str | None = None
         self.forwarded: list[str] = []
         gateway = self
@@ -95,9 +96,9 @@ class Gateway:
             handler.close_connection = True
             handler.connection.close()
             return
-        status = self.status or answer.status
-        handler.send_response(status)
-        if self.status is None and version is not None:
+        override = self.status if self.status_only in (None, handler.path) else None
+        handler.send_response(override or answer.status)
+        if override is None and version is not None:
             handler.send_header(API_HEADER, self.version or version)
         handler.send_header("Content-Type", "application/json")
         handler.send_header("Content-Length", str(len(payload)))
