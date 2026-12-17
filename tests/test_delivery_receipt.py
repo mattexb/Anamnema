@@ -20,8 +20,9 @@ from anamnema.delivery_log import (
     RUN_CARDS,
     record_delivery,
 )
-from anamnema.delivery_receipt import Delivered, paint, receipt, since, with_receipt
+from anamnema.delivery_receipt import Delivered, receipt, since, with_receipt
 from anamnema.hook_session import record_cards
+from anamnema.notice_display import paint
 from anamnema.recall_hook import Carried, RecallDeployment, recall_policy, run_recall
 from anamnema.result_hook import result_hook_policy, run_result
 from anamnema.setup_config import SetupError

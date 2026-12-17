@@ -10,6 +10,7 @@ import pytest
 
 from anamnema import process_start, recall_hook
 from anamnema.action_hook import action_binding, action_hook_policy, action_of, render, run_action
+from anamnema.notice_display import YELLOW
 from anamnema.recall_hook import RecallDeployment
 from anamnema.setup_config import SetupError
 
@@ -165,4 +166,4 @@ def test_installed_command_with_a_bad_deployment_is_a_notice(tmp_path: Path) -> 
         text=True,
         check=True,
     )
-    assert json.loads(done.stdout)["systemMessage"].startswith("Lessons before this action skipped")
+    assert json.loads(done.stdout)["systemMessage"].startswith(YELLOW + "Lessons before this")

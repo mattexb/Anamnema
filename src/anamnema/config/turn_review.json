@@ -13,7 +13,7 @@
   "review_verdict_turns": 1000,
   "review_notes": 3,
   "fade_exempt_kinds": ["principle", "failure", "rule"],
-  "housekeeping_reply": "Do this housekeeping in tool calls only. Your reply says nothing about it but the one line \"memory housekeeping performed\", plus any line a hook must read there (read tokens): no ids, verdicts, reasons or lists.",
+  "housekeeping_reply": "Do this housekeeping in tool calls only. Your reply says nothing about it but the one line \"memory housekeeping performed\", on its own, plus any line a hook must read there (read tokens): no ids, verdicts, reasons or lists.",
   "line_characters": 600,
   "max_notes_read": 40,
   "max_note_calls": 3,

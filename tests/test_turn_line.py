@@ -11,8 +11,8 @@ from test_graph import note
 
 from anamnema.archive_models import digest
 from anamnema.delivery_log import ACTION_CHANNEL, PROMPT_CHANNEL, record_delivery
-from anamnema.delivery_receipt import YELLOW, paint
 from anamnema.hook_session import SessionState, load_session, save_session
+from anamnema.notice_display import YELLOW, paint
 from anamnema.recall_hook import RecallDeployment
 from anamnema.turn_cli import last_message
 from anamnema.turn_line import Turn, line, owner_line

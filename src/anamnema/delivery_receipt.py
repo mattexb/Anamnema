@@ -33,13 +33,10 @@ from anamnema.delivery_log import (
     row_ids,
 )
 from anamnema.file_lock import posix_lock
+from anamnema.notice_display import paint
 
 OPENING = "memory: brought "
 SEPARATOR = ", "
-# The receipt is drawn in yellow (ANSI SGR 33) so it stands apart from the client's grey hook
-# lines.
-YELLOW = "\x1b[33m"
-RESET = "\x1b[0m"
 HELD_SUFFIX = ".receipts.json"
 # Receipts held for calls whose after-hook never came (an interrupted tool) are dropped oldest
 # first past this many.
@@ -106,11 +103,6 @@ def receipt(delivered: Delivered) -> str | None:
     )
     parts = [_count(number, word) for number, word in counted if number > 0]
     return paint(OPENING + SEPARATOR.join(parts)) if parts else None
-
-
-def paint(text: str) -> str:
-    """``text`` in the receipt's colour, reset at its end."""
-    return YELLOW + text + RESET
 
 
 @contextmanager

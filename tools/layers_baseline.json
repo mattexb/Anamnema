@@ -110,7 +110,7 @@
   "src/anamnema/model_choice.py::pass-through": 1,
   "src/anamnema/naming_policy.py::pass-through": 1,
   "src/anamnema/native_commands.py::pass-through": 1,
-  "src/anamnema/note_clean.py::single-caller": 2,
+  "src/anamnema/note_clean.py::single-caller": 1,
   "src/anamnema/note_clean_graph.py::pass-through": 6,
   "src/anamnema/notes_policy.py::pass-through": 1,
   "src/anamnema/notes_request.py::pass-through": 2,

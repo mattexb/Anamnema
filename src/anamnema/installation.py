@@ -45,7 +45,7 @@ from anamnema.runtime_install import RuntimeInstaller
 from anamnema.service_config import load_service
 from anamnema.setup_config import SetupError
 from anamnema.snapshot_policy import producer_policy, worker_config
-from anamnema.turn_review import review_binding, turn_review_policy
+from anamnema.turn_review import display_binding, review_binding, turn_review_policy
 from anamnema.user_services import UserServiceInstaller
 from anamnema.web_capture import web_capture_binding, web_capture_policy, web_kick_binding
 from anamnema.web_extract import web_extract_policy
@@ -364,6 +364,7 @@ class NativeInstaller:
                 p.refresh_deployment_file,
                 turn_review_policy(),
             ),
+            display_binding(r.executable, p.state_root / "display", turn_review_policy()),
         )
 
     def _reads(self) -> tuple[str, ...]:

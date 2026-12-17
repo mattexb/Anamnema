@@ -28,6 +28,7 @@ from anamnema.installed import complete
 from anamnema.keyring_cli import add_keyring, run_keyring
 from anamnema.memory_cli import COMMANDS, add_memory_commands, run_memory
 from anamnema.native_judge import safe_details
+from anamnema.notice_display import add_display_hook, coloured, run_display_hook
 from anamnema.oddities import (
     add_oddities_arguments,
     add_oddity_arguments,
@@ -136,6 +137,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_review_hook(
         commands.add_parser("review-hook", help="Stop: memory checks to settle; JSON on stdin")
+    )
+    add_display_hook(
+        commands.add_parser(
+            "display-hook", help="MessageDisplay: colour the memory's lines; JSON on stdin"
+        )
     )
     add_flag(commands.add_parser("flag", help="queue a suspect note, or defer its check"))
     add_oddity_arguments(commands.add_parser("oddity", help="log one thing the memory did oddly"))
@@ -326,6 +332,7 @@ _ROUTES: dict[str, Callable[[argparse.Namespace], _Outcome]] = {
     "settings": lambda a: ({"stopped": "settings page"}, None, run_settings(a)),
     "uninstall": lambda a: (run_uninstall(a), None, 0),
     "briefing-refresh": lambda a: (run_briefing_refresh(a, sys.stdin), None, 0),
+    "display-hook": lambda a: (run_display_hook(a, sys.stdin), None, 0),
     "process": lambda a: _partial(run_process(a)),
     "import": lambda a: _partial(run_import(a)),
 }
@@ -374,7 +381,7 @@ def _run_command(args: argparse.Namespace) -> int:
     if outcome is None:
         return _run_setup(args)
     payload, indent, code = outcome
-    print(json.dumps(payload, indent=indent))
+    print(json.dumps(coloured(payload), indent=indent))
     return code
 
 

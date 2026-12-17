@@ -44,6 +44,7 @@ from anamnema.image_policy import image_policy
 from anamnema.images_capture import stop_line
 from anamnema.installed import needs
 from anamnema.lesson_review import lesson_review
+from anamnema.notice_display import EVENT as DISPLAY_EVENT
 from anamnema.private_files import PrivateFiles
 from anamnema.recall_hook import Fetch, RecallDeployment, recall_deployment
 from anamnema.retrieval_config import load_retrieval
@@ -111,6 +112,8 @@ class TurnReviewPolicy(recall_hook.HookPolicy):
     oddity_report: bool = True
     oddity_log_file: Nonempty = "oddities.jsonl"
     oddity_session_env: str = ""
+    # The client waits for the display hook before it draws each batch of the assistant's text.
+    display_timeout_seconds: float = Field(default=2.0, gt=0)
     # The picture policy whose pending_dir keeps pasted pictures; None reads the packaged one,
     # which names no folder, so nothing is saved until the operator names one.
     images_policy: Path | None = None
@@ -142,6 +145,17 @@ def review_binding(
             str(refresh),
         ),
         timeout_seconds=policy.hook_timeout_seconds,
+    )
+
+
+def display_binding(executable: Path, state_dir: Path, policy: TurnReviewPolicy) -> HookBinding:
+    """The group that draws the review's lines in the notices' colour as they are shown."""
+    if not all(p.is_absolute() for p in (executable, state_dir)):
+        raise SetupError("notice display paths must be absolute")
+    return HookBinding(
+        event=DISPLAY_EVENT,
+        command=(str(executable), "display-hook", "--state-dir", str(state_dir)),
+        timeout_seconds=policy.display_timeout_seconds,
     )
 
 
