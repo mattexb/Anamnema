@@ -17,7 +17,10 @@ details durable before the manifest commits. Bundle read-back verifies ownership
 filenames and checksums independently. Building never corrects or votes on notes.
 Source failures are per-note: affected notes remain unread, healthy notes still
 reach the model, and even an all-unavailable build saves an inspectable failed
-report without calling a model.
+report without calling a model. A note whose source cannot be opened is a gap, like
+a note the judge passed over: the review names it, and the briefing is still ready
+while all its gaps together stay within `passed_over_share` of the notes read
+(0.2 in the packaged `briefing.json`). Above that share it is partial.
 
 The deterministic renderer retains whole claims across pages. Contradictions
 and open points stay on the first page even when that exceeds the estimate;
