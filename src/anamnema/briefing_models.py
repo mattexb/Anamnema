@@ -10,7 +10,8 @@ from anamnema.setup_config import Nonempty, SetupError, StrictModel
 UNACCOUNTED = "neither cited nor explicitly left out"
 LOST_IN_COMBINING = "cited in its batch, lost in combining"
 # The only problems a briefing may carry and still be ready, within ``passed_over_share``.
-GAP_PROBLEMS = ("unaccounted note: ", "claim dropped whole: ")
+UNOPENED = "source unavailable: "
+GAP_PROBLEMS = ("unaccounted note: ", "claim dropped whole: ", UNOPENED)
 
 ClaimKind = Literal[
     "fact",
@@ -66,6 +67,9 @@ class BriefLedger:
     # The notes past the read limit: never read by this build, on no page, and no fault of it;
     # the same subject asked again reads them.
     beyond: set[str] = field(default_factory=set[str])
+    # The notes whose source could not be opened: never read, named in the review, and a gap
+    # like the ones below.
+    unopened: set[str] = field(default_factory=set[str])
     # Notes passed over and claims dropped whole leave nothing unsupported: within this share of
     # the notes read they keep the briefing ready, and the header still says them.
     passed_over_share: float = 0.0
@@ -133,12 +137,17 @@ class BriefLedger:
             accepted.append(item.model_copy(update={"note": labels[item.note]}))
         return accepted
 
+    def leave_unopened(self, identity: str, why: str) -> None:
+        """Record a note whose source cannot be opened: it is never judged or cited."""
+        self.unopened.add(identity)
+        self.problems.append(f"{UNOPENED}{identity}: {why}")
+
     @property
     def status(self) -> Literal["failed", "partial", "ready"]:
         """Ready accounts only for notes actually read, never those merely selected."""
         if not self.selected or not self.processed:
             return "failed"
-        if set(self.selected) - self.processed - self.beyond:
+        if set(self.selected) - self.processed - self.beyond - self.unopened:
             return "partial"
         gaps = [p for p in self.problems if p.startswith(GAP_PROBLEMS)]
         if len(gaps) < len(self.problems):

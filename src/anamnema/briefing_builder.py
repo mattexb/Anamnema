@@ -190,7 +190,7 @@ class BriefBuilder:
             try:
                 sources[identity] = self._rows(instance, note)
             except SetupError as exc:
-                ledger.problems.append("source unavailable: " + identity + ": " + str(exc))
+                ledger.leave_unopened(identity, str(exc))
                 continue
             eligible.append(note)
         return sources, eligible

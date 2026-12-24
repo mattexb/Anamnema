@@ -113,6 +113,26 @@ def test_a_passed_over_note_within_the_share_keeps_the_briefing_ready():
     assert strict.status == "partial"
 
 
+def test_notes_that_cannot_be_opened_keep_it_ready_only_within_the_share():
+    ids = tuple(f"note{i}" for i in range(12))
+    labels = {f"n{i}": identity for i, identity in enumerate(ids[:10])}
+    ledger = BriefLedger(ids, passed_over_share=0.2)
+    ledger.read(answer(*(claim(label) for label in labels)), labels)
+    assert ledger.status == "partial"  # two notes never read, for no recorded reason
+    for identity in ids[10:]:
+        ledger.leave_unopened(identity, "no source")
+    assert ledger.status == "ready"
+    assert ledger.problems[0] == "source unavailable: note10: no source"
+    ledger.problems.append("unaccounted note: note0")
+    assert ledger.status == "partial"  # every kind of gap counts towards the one share
+
+
+def test_a_briefing_with_no_note_it_could_open_is_failed():
+    ledger = BriefLedger(("first",), passed_over_share=1.0)
+    ledger.leave_unopened("first", "no source")
+    assert ledger.status == "failed"
+
+
 def test_too_many_gaps_or_any_other_problem_keep_it_partial():
     ids = ("first", "second")
     labels = {"n1": "first", "n2": "second"}
