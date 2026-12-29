@@ -439,6 +439,8 @@ answers in every folder Claude works in: the deployment `cwd` is where the servi
 and workers run, not the one project the memory serves. The clean VM test of 0.3.0
 found recall, capture and compaction silent or blocked in every real project while
 the hooks were tied to it.
+Inside a sub-agent (the hook input names one with `agent_id`) this hook and `result-hook` stay
+silent: a sub-agent starts fresh, with the task it was given and nothing of the memory.
 
 What the memory sent is visible (the turn line, delivery log, `turn`, `loop-check`, `usage`). Every road writes one row per delivery to the session's delivery log
 (`<session>.deliveries.jsonl`, 0600, beside the hook state): the prompt's notes with those the

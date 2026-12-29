@@ -146,6 +146,17 @@ def test_no_failure_line_or_no_session_asks_nothing(
     assert run_result(stream, without_state, result_hook_policy(), ask) == {}
 
 
+def test_a_sub_agents_failure_brings_nothing(tmp_path: Path, bearer: None) -> None:
+    asked: list[dict[str, Any]] = []
+    out = run_result(
+        _event(tmp_path, "PostToolUseFailure", "permission denied", agent_id="a1"),
+        _deployment(tmp_path),
+        result_hook_policy(),
+        _asked(asked),
+    )
+    assert (out, asked) == ({}, [])
+
+
 def test_an_outage_is_a_visible_notice(tmp_path: Path, bearer: None) -> None:
     def ask(*_args: Any) -> dict[str, Any]:
         raise recall_hook.SetupError("memory service unreachable (URLError)")
