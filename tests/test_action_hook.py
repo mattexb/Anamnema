@@ -98,6 +98,14 @@ def test_harmless_reads_and_hooks_without_a_folder_ask_nothing(
     assert run_action(stream, _deployment(tmp_path), action_hook_policy(), ask) == {}
 
 
+def test_a_sub_agent_gets_no_lesson(tmp_path: Path) -> None:
+    def ask(url: str, body: dict[str, Any], token: str, _policy: Any) -> dict[str, Any]:
+        pytest.fail(f"asked {url}")
+
+    stream = _payload(tmp_path, "Bash", {"command": "./check"}, agent_id="a1", agent_type="helper")
+    assert run_action(stream, _deployment(tmp_path), action_hook_policy(), ask) == {}
+
+
 def test_action_text_names_the_tool_and_only_configured_text_fields(tmp_path: Path) -> None:
     payload = {
         "hook_event_name": "PreToolUse",

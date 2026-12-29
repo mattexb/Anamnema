@@ -227,6 +227,11 @@ def in_session_folder(cwd: object) -> bool:
     return isinstance(cwd, str) and bool(cwd) and Path(cwd).is_absolute()
 
 
+def in_sub_agent(data: dict[str, Any]) -> bool:
+    """Whether a hook fires inside a sub-agent, which starts fresh: no notes and no lessons."""
+    return bool(data.get("agent_id"))
+
+
 def question_of(payload: object, deployment: RecallDeployment, policy: RecallPolicy) -> str | None:
     """The prompt to search for, or None when this prompt asks for no recall."""
     prompt = prompt_of(payload, deployment, policy)

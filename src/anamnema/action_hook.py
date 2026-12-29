@@ -89,14 +89,14 @@ def action_binding(
 def action_of(
     payload: object, deployment: RecallDeployment, policy: ActionHookPolicy
 ) -> str | None:
-    """The action text to match lessons against, or None for a skipped tool or project."""
+    """The action text to match lessons against, or None for a skipped tool, project or agent."""
     if not isinstance(payload, dict):
         raise SetupError("Claude hook input must be an object")
     data = cast(dict[str, Any], payload)
     fields = policy.native_fields
     if data.get(fields["event"]) != policy.native_event:
         raise SetupError("Claude hook event does not match the action handler")
-    if not recall_hook.in_session_folder(data.get(fields["cwd"])):
+    if recall_hook.in_sub_agent(data) or not recall_hook.in_session_folder(data.get(fields["cwd"])):
         return None
     tool = data.get(fields["tool"])
     if not isinstance(tool, str) or not tool:
