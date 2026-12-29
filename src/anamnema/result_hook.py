@@ -135,7 +135,8 @@ def failure_of(
         raise SetupError("Claude hook event does not match the result handler")
     if not recall_hook.in_session_folder(data.get(fields["cwd"])) or not deployment.state_dir:
         return None
-    if recall_hook.in_sub_agent(data) or data.get(fields["tool"]) not in policy.action_tools:
+    # A sub-agent starts fresh: it gets no notes and no lessons.
+    if data.get("agent_id") or data.get(fields["tool"]) not in policy.action_tools:
         return None
     path = state_path(deployment.state_dir, data.get(fields["session"]))
     lines = result_lines(data, policy)
